@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beaucoup de fournisseurs IPTV n'offrent que HTTP : le trafic en clair est autorisé,
+     et l'application le signale clairement lors de la configuration de la source.
+     Pour HTTPS, seule la validation normale des certificats système s'applique
+     (aucun certificat utilisateur, aucun contournement). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

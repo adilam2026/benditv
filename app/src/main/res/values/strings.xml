@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZapTV</string>
+
+    <!-- Lecteur -->
+    <string name="prev">◀ Précédente</string>
+    <string name="next">Suivante ▶</string>
+    <string name="fav_add">☆ Favori</string>
+    <string name="fav_remove">★ Favori</string>
+    <string name="aspect">Format d\'image</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Sous-titres</string>
+    <string name="back_to_list">Liste des chaînes</string>
+    <string name="retry">Réessayer</string>
+    <string name="zap_hint">▲ ▼ pour changer de chaîne · Retour pour la liste</string>
+
+    <!-- Accueil -->
+    <string name="search_hint">Rechercher une chaîne…</string>
+    <string name="settings">Réglages</string>
+    <string name="add_source">Ajouter une source</string>
+    <string name="no_source">Aucune source configurée.\nAjoutez votre playlist M3U ou votre compte Xtream Codes.</string>
+    <string name="empty_favorites">Aucun favori.\nAppui long (OK maintenu) sur une chaîne pour l\'ajouter.</string>
+    <string name="empty_resume">Aucune chaîne regardée récemment.</string>
+    <string name="empty_search">Aucune chaîne ne correspond.</string>
+    <string name="empty_list">Aucune chaîne dans cette liste.</string>
+    <string name="refresh">Actualiser</string>
+
+    <!-- Sources -->
+    <string name="sources">Sources</string>
+    <string name="source_name">Nom de la source</string>
+    <string name="source_type">Type</string>
+    <string name="m3u_url">URL de la playlist M3U / M3U8</string>
+    <string name="m3u_file">Fichier M3U</string>
+    <string name="pick_file">Choisir un fichier…</string>
+    <string name="no_file_picker">Aucun sélecteur de fichiers sur cet appareil : utilisez l\'ajout par URL.</string>
+    <string name="xtream_server">Adresse du serveur (ex. http://exemple.com:8080)</string>
+    <string name="username">Identifiant</string>
+    <string name="password">Mot de passe</string>
+    <string name="epg_url">URL du guide XMLTV (facultatif, .xml ou .xml.gz)</string>
+    <string name="test">Tester</string>
+    <string name="save">Enregistrer</string>
+    <string name="cancel">Annuler</string>
+    <string name="http_warning">⚠ Connexion HTTP non chiffrée : vos identifiants et l\'adresse de la playlist circulent en clair sur le réseau.</string>
+
+    <!-- Réglages -->
+    <string name="diagnostic">Diagnostic</string>
+    <string name="reset_metrics">Réinitialiser les mesures</string>
+    <string name="back">Retour</string>
+</resources>

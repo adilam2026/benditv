@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/pad_large">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="@string/settings"
+            android:textColor="@color/accent"
+            android:textSize="@dimen/text_title"
+            android:textStyle="bold" />
+
+        <Button android:id="@+id/btnSources" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:gravity="start|center_vertical" android:text="Sources : ajouter, modifier, actualiser" />
+
+        <Button android:id="@+id/btnProfile" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="start|center_vertical" />
+        <TextView
+            android:id="@+id/profileDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:textColor="@color/text_dim"
+            android:textSize="@dimen/text_small" />
+
+        <Button android:id="@+id/btnAutostart" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:gravity="start|center_vertical" />
+
+        <Button android:id="@+id/btnRefresh" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:gravity="start|center_vertical" android:text="Actualiser la source active et son guide" />
+
+        <Button android:id="@+id/btnDiagnostic" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:gravity="start|center_vertical" android:text="@string/diagnostic" />
+
+        <Button android:id="@+id/btnBack" style="@style/ZapButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp" android:gravity="start|center_vertical" android:text="@string/back" />
+
+        <TextView
+            android:id="@+id/aboutText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_dim"
+            android:textSize="@dimen/text_small" />
+    </LinearLayout>
+</ScrollView>

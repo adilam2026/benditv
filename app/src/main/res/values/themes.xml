@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ZapTV" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/brand_bg</item>
+        <item name="colorPrimaryDark">@color/black</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/text_dim</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:navigationBarColor">@color/black</item>
+        <item name="buttonStyle">@style/ZapButton</item>
+        <item name="android:buttonStyle">@style/ZapButton</item>
+        <item name="alertDialogTheme">@style/ZapDialog</item>
+    </style>
+
+    <style name="Theme.ZapTV.Player">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <style name="ZapDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+
+    <style name="ZapButton" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_button</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="ZapField">
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textColorHint">@color/text_dim</item>
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:layout_marginBottom">10dp</item>
+    </style>
+
+    <style name="ZapLabel">
+        <item name="android:textColor">@color/text_dim</item>
+        <item name="android:textSize">@dimen/text_small</item>
+        <item name="android:layout_marginBottom">4dp</item>
+    </style>
+</resources>

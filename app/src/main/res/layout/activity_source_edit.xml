@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/pad_large">
+
+        <TextView
+            android:id="@+id/formTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="@string/add_source"
+            android:textColor="@color/accent"
+            android:textSize="@dimen/text_title"
+            android:textStyle="bold" />
+
+        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/source_name" />
+        <EditText
+            android:id="@+id/nameField"
+            style="@style/ZapField"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:imeOptions="actionNext"
+            android:importantForAutofill="no"
+            android:inputType="textCapSentences" />
+
+        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/source_type" />
+        <RadioGroup
+            android:id="@+id/typeGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical">
+
+            <RadioButton android:id="@+id/typeUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Playlist M3U / M3U8 par URL" android:textColor="@color/text" android:textSize="@dimen/text_body" />
+            <RadioButton android:id="@+id/typeXtream" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Xtream Codes (serveur, identifiant, mot de passe)" android:textColor="@color/text" android:textSize="@dimen/text_body" />
+            <RadioButton android:id="@+id/typeFile" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Fichier M3U sur l’appareil" android:textColor="@color/text" android:textSize="@dimen/text_body" />
+        </RadioGroup>
+
+        <LinearLayout android:id="@+id/urlSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/m3u_url" />
+            <EditText
+                android:id="@+id/urlField"
+                style="@style/ZapField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="https://…/playlist.m3u"
+                android:imeOptions="actionNext"
+                android:importantForAutofill="no"
+                android:inputType="textUri" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/fileSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/m3u_file" />
+            <Button android:id="@+id/pickFileButton" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/pick_file" />
+            <TextView
+                android:id="@+id/fileLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="10dp"
+                android:textColor="@color/text_dim"
+                android:textSize="@dimen/text_small" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/xtreamSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/xtream_server" />
+            <EditText android:id="@+id/serverField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="textUri" />
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/username" />
+            <EditText android:id="@+id/userField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="text" />
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/password" />
+            <EditText android:id="@+id/passField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="textPassword" />
+        </LinearLayout>
+
+        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/epg_url" />
+        <EditText
+            android:id="@+id/epgField"
+            style="@style/ZapField"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Laisser vide pour le guide annoncé par la source"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="textUri" />
+
+        <TextView
+            android:id="@+id/httpWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="@string/http_warning"
+            android:textColor="@color/warning"
+            android:textSize="@dimen/text_small"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/testButton" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/test" />
+            <Button android:id="@+id/saveButton" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/save" />
+            <Button android:id="@+id/cancelButton" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/cancel" />
+            <ProgressBar android:id="@+id/progress" android:layout_width="32dp" android:layout_height="32dp" android:indeterminateTint="@color/accent" android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/resultText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:textColor="@color/text"
+            android:textSize="@dimen/text_body" />
+    </LinearLayout>
+</ScrollView>
