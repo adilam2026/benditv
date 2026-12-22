@@ -128,7 +128,8 @@ object Ui {
     }
 
     /** Badge des playlists à accès privé : « 🔒 Premium ». */
-    fun premiumBadge(c: Context) = badge(c, "🔒 Premium", R.color.accent).apply {
+    fun premiumBadge(c: Context) = badge(c, "🔒 Premium", R.color.text).apply {
+        background = ContextCompat.getDrawable(c, R.drawable.bg_badge_new)
         setTypeface(typeface, Typeface.BOLD)
         contentDescription = "Accès privé, Premium"
     }

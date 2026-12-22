@@ -78,7 +78,7 @@ object Hero {
     /** Dégradé de gauche, sous le texte (TV et accueil). */
     fun leftFade(c: Context, strength: Int = 235) = View(c).apply {
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(withAlpha(BG, strength), withAlpha(BG, strength * 150 / 255), Color.TRANSPARENT))
+            intArrayOf(withAlpha(BG, strength), withAlpha(BG, strength * 235 / 255), withAlpha(BG, strength * 150 / 255), Color.TRANSPARENT))
     }
 
     /** Léger voile en haut, pour que les boutons posés sur l'image restent lisibles. */

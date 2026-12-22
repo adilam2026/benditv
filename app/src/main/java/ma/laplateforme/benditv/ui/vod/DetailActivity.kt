@@ -337,7 +337,12 @@ class DetailActivity : AppCompatActivity() {
         val visual = if (isTv) Hero.visual(this, poster, backdrop, posterOnRight = true, posterMarginDp = 72, posterTopExtraDp = 20, posterBottomExtraDp = 20)
         else Hero.visual(this, poster, backdrop, posterOnRight = false, posterMarginDp = 24, posterTopExtraDp = 36, posterBottomExtraDp = 70)
         heroFrame.addView(visual, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (isTv) return
+        if (isTv) {
+            // Image horizontale claire : léger voile pour garder le texte lisible de loin.
+            if (wide) heroFrame.addView(View(this).apply { setBackgroundColor(android.graphics.Color.argb(80, 0, 0, 0)) },
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            return
+        }
         val h = heroFrame.layoutParams?.height?.takeIf { it > 0 } ?: dp(320)
         heroFrame.addView(Hero.topFade(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90), Gravity.TOP))
         heroFrame.addView(Hero.bottomFade(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -661,7 +666,7 @@ class DetailActivity : AppCompatActivity() {
         }
 
         val num = Ui.text(this, "${e.episode}.", if (isTv) 16f else 14f, R.color.text_faint, bold = true)
-        val name = e.title.takeIf { it.isNotBlank() && !it.equals(item?.name, true) } ?: "Épisode ${e.episode}"
+        val name = episodeName(e)
         val ttl = Ui.text(this, name, if (isTv) 16f else 14f, if (seen) R.color.text_dim else R.color.text, bold = true).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
@@ -721,7 +726,23 @@ class DetailActivity : AppCompatActivity() {
 
     private fun label(e: VodRepository.Episode): String {
         val num = if (e.season > 0) "S${e.season} E${e.episode}" else "E${e.episode}"
-        return if (e.title.isNotBlank() && !e.title.equals(item?.name, true)) "$num · ${e.title}" else num
+        val n = episodeName(e)
+        return if (n != "Épisode ${e.episode}") "$num · $n" else num
+    }
+
+    /**
+     * Titre d'épisode lisible : on retire le nom de la série et le code « S01E04 » que beaucoup de
+     * playlists répètent ; s'il ne reste rien, « Épisode 4 ».
+     */
+    private fun episodeName(e: VodRepository.Episode): String {
+        var t = e.title.trim()
+        val series = (item?.titleClean?.takeIf { it.isNotBlank() } ?: item?.name).orEmpty().trim()
+        if (series.isNotEmpty() && t.startsWith(series, ignoreCase = true)) t = t.substring(series.length)
+        t = t.replace(Regex("""(?i)\bS\d{1,2}\s*[ .x-]?\s*E\d{1,3}\b"""), " ")
+            .replace(Regex("""(?i)^\s*(saison|season)\s*\d+\s*"""), "")
+            .trim(' ', '-', '–', '·', ':', '|', '.')
+            .trim()
+        return t.ifBlank { "Épisode ${e.episode}" }
     }
 
     companion object {

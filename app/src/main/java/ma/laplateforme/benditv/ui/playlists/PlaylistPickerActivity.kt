@@ -132,7 +132,7 @@ class PlaylistPickerActivity : AppCompatActivity() {
         if (s.privateAccess) top.addView(Ui.premiumBadge(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = Ui.dp(this@PlaylistPickerActivity, 8)
         })
-        if (active) top.addView(Ui.badge(this, "Active", R.color.accent))
+        if (active) top.addView(Ui.badge(this, "● Active", R.color.success))
         main.addView(top)
         main.addView(Ui.text(this, SourceType.of(s.type).label + counts(s), 13f, R.color.text_dim).apply { setPadding(0, Ui.dp(this@PlaylistPickerActivity, 2), 0, 0) })
         val (status, color) = status(s, busy)
