@@ -33,10 +33,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.ChannelRow
@@ -48,6 +46,7 @@ import ma.laplateforme.benditv.player.PlaybackIssue
 import ma.laplateforme.benditv.player.PlaybackProfile
 import ma.laplateforme.benditv.player.ZapEngine
 import ma.laplateforme.benditv.player.ZapMetrics
+import ma.laplateforme.benditv.ui.vod.VodPlayer
 import ma.laplateforme.benditv.util.Device
 import java.text.DateFormat
 import java.util.Date
@@ -75,6 +74,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         private const val LOADING_DELAY_MS = 400L
         private const val BANNER_MS = 5_000L
         private const val CONTROLS_MS = 9_000L
+        /** Délai avant de précharger la chaîne suivante, une fois l'image affichée. */
+        private const val PRELOAD_DELAY_MS = 1_500L
 
         private val ATTEMPTS = AtomicLong(0)
 
@@ -89,6 +90,10 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private lateinit var app: ZapApp
     private lateinit var engine: ZapEngine
+    /** Moteur de réserve qui précharge la chaîne suivante (abonnements à 2 connexions ou plus). */
+    private var spare: ZapEngine? = null
+    private var preloadEnabled = false
+    private lateinit var profile: PlaybackProfile
     private lateinit var playerView: PlayerView
     private lateinit var loading: ProgressBar
     private lateinit var overlay: LinearLayout
@@ -128,6 +133,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private val hideOverlayRunnable = Runnable { hideOverlay() }
     private val showLoadingRunnable = Runnable { loading.visibility = View.VISIBLE }
+    private val preloadRunnable = Runnable { preloadNext() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -138,7 +144,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         bindViews()
         enterImmersive()
 
-        val profile = PlaybackProfile.of(intent.getStringExtra(EXTRA_PROFILE))
+        profile = PlaybackProfile.of(intent.getStringExtra(EXTRA_PROFILE))
         engine = ZapEngine(this, profile, this)
         playerView.player = engine.player
         playerView.setKeepContentOnPlayerReset(false)
@@ -158,6 +164,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
             val src = app.catalog.source(sourceId)
             if (src == null) { finish(); return@launch }
             source = src
+            preloadEnabled = app.user.preloadEnabled && src.maxConnections >= 2
             var list = app.catalog.rows(src, filter)
             var i = list.indexOfFirst { it.id == channelId }
             if (i < 0) {
@@ -204,6 +211,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         btnAudio.setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) }
         btnSubs.setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) }
         btnRetry.setOnClickListener { retry() }
+        findViewById<Button>(R.id.btnVlc).setOnClickListener { playWithVlc() }
 
         // Téléphone : un appui sur l'image affiche ou masque bandeau et commandes.
         playerView.setOnClickListener {
@@ -228,7 +236,9 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         // V1 : la lecture s'arrête quand l'utilisateur quitte l'application.
         wasStopped = true
         cancelPendingLoad()
+        handler.removeCallbacks(preloadRunnable)
         engine.stop()
+        spare?.stop()
         ZapMetrics.cancel()
         unregisterNetwork()
         handler.removeCallbacks(showLoadingRunnable)
@@ -239,6 +249,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         handler.removeCallbacksAndMessages(null)
         playerView.player = null
         engine.release()
+        spare?.release()
         super.onDestroy()
     }
 
@@ -304,6 +315,13 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
      */
     private fun selectChannel(i: Int, kind: ZapMetrics.Kind, selectedAt: Long) {
         val row = rows.getOrNull(i) ?: return
+        handler.removeCallbacks(preloadRunnable)
+        val preloaded = spare?.takeIf { kind == ZapMetrics.Kind.ZAP && it.preloadedFor == row.id }
+        if (preloaded != null) {
+            swapTo(preloaded, i, row, selectedAt)
+            return
+        }
+        spare?.stop() // libère la connexion de réserve avant d'en ouvrir une autre
         index = i
         val id = ATTEMPTS.incrementAndGet()
         currentAttempt = id
@@ -324,6 +342,57 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
             handler.postDelayed(r, SETTLE_MS)
         } else {
             startLoad(row, id)
+        }
+    }
+
+    /** Zapping instantané : la chaîne suivante était déjà préchargée, on bascule de moteur. */
+    private fun swapTo(next: ZapEngine, i: Int, row: ChannelRow, selectedAt: Long) {
+        index = i
+        cancelPendingLoad()
+        val old = engine
+        old.stop()
+        engine = next
+        spare = old
+        playerView.player = engine.player
+        currentAttempt = engine.attempt
+        ZapMetrics.begin(currentAttempt, selectedAt, ZapMetrics.Kind.ZAP, local = false)
+        lastPressAt = SystemClock.elapsedRealtime()
+        hideError()
+        showBanner(row)
+        scheduleLoadingIndicator()
+        engine.activate()
+        updateTrackButtons()
+        val src = source ?: return
+        app.appScope.launch {
+            app.catalog.markWatched(src.id, row.channelKey)
+            app.prefs.setLastChannel(src.id, row.channelKey, row.name, filter.encode())
+        }
+    }
+
+    /** Ouvre en pause la chaîne suivante de la liste sur le moteur de réserve. */
+    private fun preloadNext() {
+        if (!preloadEnabled || rows.size < 2 || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val src = source ?: return
+        val next = rows[(index + 1) % rows.size]
+        val s = spare ?: ZapEngine(this, profile, this).also { spare = it }
+        if (s.preloadedFor == next.id) return
+        val forIndex = index
+        lifecycleScope.launch {
+            val ch = app.catalog.channel(next.id) ?: return@launch
+            val url = runCatching { app.catalog.resolve(src, ch.streamEnc) }.getOrNull() ?: return@launch
+            if (index != forIndex || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            s.preload(ZapEngine.StreamRequest(url, ch.userAgent, ch.referrer), ATTEMPTS.incrementAndGet(), next.id)
+        }
+    }
+
+    /** Repli : la chaîne en cours dans le lecteur VLC (formats et serveurs qu'ExoPlayer refuse). */
+    private fun playWithVlc() {
+        val src = source ?: return
+        val row = rows.getOrNull(index) ?: return
+        lifecycleScope.launch {
+            val ch = app.catalog.channel(row.id) ?: return@launch
+            engine.stop()
+            VodPlayer.liveWithVlc(this@PlayerActivity, src.id, ch.channelKey, ch.streamEnc, ch.name, ch.userAgent, ch.referrer)
         }
     }
 
@@ -425,6 +494,10 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     override fun onFirstFrame() {
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
+        if (preloadEnabled) {
+            handler.removeCallbacks(preloadRunnable)
+            handler.postDelayed(preloadRunnable, PRELOAD_DELAY_MS)
+        }
     }
 
     override fun onBufferingChanged(buffering: Boolean) {

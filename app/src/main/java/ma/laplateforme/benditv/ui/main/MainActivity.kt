@@ -14,6 +14,17 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import ma.laplateforme.benditv.data.db.ChannelRow
+import ma.laplateforme.benditv.player.PlaybackIssue
+import ma.laplateforme.benditv.player.ZapEngine
+import ma.laplateforme.benditv.ui.common.Nav
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -31,7 +42,14 @@ import ma.laplateforme.benditv.ui.settings.SettingsActivity
 import ma.laplateforme.benditv.ui.sources.SourceEditActivity
 import ma.laplateforme.benditv.util.Device
 
+@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        /** Posé par l'accueil au démarrage : ouvrir directement la dernière chaîne si l'option est active. */
+        const val EXTRA_AUTOSTART = "autostart"
+        private const val PREVIEW_DELAY_MS = 800L
+    }
 
     private val vm: MainViewModel by viewModels()
     private lateinit var app: ZapApp
@@ -58,6 +76,14 @@ class MainActivity : AppCompatActivity() {
     private var pendingFocusFirst = false
     private var focusSelectRunnable: Runnable? = null
 
+    // Aperçu vidéo (TV) : la chaîne sous le curseur se lance en petit, sans le son.
+    private var previewEngine: ZapEngine? = null
+    private var previewView: PlayerView? = null
+    private var previewTitle: TextView? = null
+    private var previewRunnable: Runnable? = null
+    private var previewRowId = -1L
+    private var previewJob: kotlinx.coroutines.Job? = null
+
     private val playerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val id = res.data?.getLongExtra(PlayerActivity.RESULT_CHANNEL, -1L) ?: -1L
         if (id > 0) pendingFocusChannelId = id
@@ -68,7 +94,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
         isTv = Device.isTv(this)
-        setContentView(if (isTv) R.layout.activity_main_tv else R.layout.activity_main_phone)
+        val content = layoutInflater.inflate(if (isTv) R.layout.activity_main_tv else R.layout.activity_main_phone, null)
+        Nav.setContent(this, content, Nav.Tab.LIVE)
+        autoStartChecked = !intent.getBooleanExtra(EXTRA_AUTOSTART, false)
         if (savedInstanceState != null) {
             autoStartChecked = true
             initialFocusDone = true
@@ -84,14 +112,17 @@ class MainActivity : AppCompatActivity() {
         emptyText = findViewById(R.id.emptyText)
         emptyAction = findViewById(R.id.emptyAction)
 
-        findViewById<Button>(R.id.settingsButton).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+        findViewById<Button>(R.id.settingsButton).apply {
+            // Les réglages sont dans la barre de navigation ; le bouton reste comme raccourci sur téléphone.
+            if (isTv) visibility = View.GONE
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
         emptyAction.setOnClickListener { startActivity(Intent(this, SourceEditActivity::class.java)) }
 
         setupCategories()
         setupChannels()
         setupSearch()
+        if (isTv && app.user.previewEnabled) setupPreview()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -151,6 +182,7 @@ class MainActivity : AppCompatActivity() {
                     focusCategory(categoryAdapter.selected); true
                 } else false
             },
+            onFocus = if (isTv) { item -> schedulePreview(item.row) } else null,
         )
         channelList.layoutManager = LinearLayoutManager(this)
         channelList.adapter = channelAdapter
@@ -255,6 +287,7 @@ class MainActivity : AppCompatActivity() {
             val ch = app.catalog.channelByKey(src, key) ?: return@launch
             var filter = ChannelFilter.decode(st.lastFilter)
             if (filter.kind == ChannelFilter.Kind.SEARCH) filter = ChannelFilter.ALL
+            stopPreview()
             playerLauncher.launch(PlayerActivity.intent(this@MainActivity, src.id, filter, ch.id, st.profile))
         }
     }
@@ -273,6 +306,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, "Cette chaîne n'existe plus dans la source.", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            stopPreview()
             playerLauncher.launch(PlayerActivity.intent(this@MainActivity, src.id, ChannelFilter.RESUME, ch.id, s.settings.profile))
         }
     }
@@ -281,6 +315,7 @@ class MainActivity : AppCompatActivity() {
         val s = vm.state.value
         val src = s.source ?: return
         pendingFocusChannelId = channelId
+        stopPreview() // une seule connexion au serveur pendant la lecture
         playerLauncher.launch(PlayerActivity.intent(this, src.id, s.filter, channelId, s.settings.profile))
     }
 
@@ -312,8 +347,87 @@ class MainActivity : AppCompatActivity() {
         categoryList.post { categoryList.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus() }
     }
 
+    // ------------------------------------------------------------------ Aperçu (TV)
+
+    private fun setupPreview() {
+        val side = categoryList.parent as? LinearLayout ?: return
+        val d = resources.displayMetrics.density
+        val view = PlayerView(this).apply {
+            useController = false
+            isFocusable = false
+            setShutterBackgroundColor(0xFF000000.toInt())
+            setKeepContentOnPlayerReset(false)
+        }
+        val frame = FrameLayout(this).apply {
+            setBackgroundResource(R.drawable.bg_field)
+            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val title = TextView(this).apply {
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text_dim))
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            text = "Aperçu : placez-vous sur une chaîne"
+        }
+        val w = (side.layoutParams?.width ?: (260 * d).toInt()).takeIf { it > 0 } ?: (260 * d).toInt()
+        side.addView(frame, 2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, w * 9 / 16))
+        side.addView(title, 3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = (4 * d).toInt(); bottomMargin = (8 * d).toInt()
+        })
+        previewView = view
+        previewTitle = title
+    }
+
+    private fun schedulePreview(row: ChannelRow) {
+        val view = previewView ?: return
+        previewRunnable?.let { handler.removeCallbacks(it) }
+        if (row.id == previewRowId) return
+        previewTitle?.text = row.name
+        val r = Runnable { startPreview(row, view) }
+        previewRunnable = r
+        handler.postDelayed(r, PREVIEW_DELAY_MS)
+    }
+
+    private fun startPreview(row: ChannelRow, view: PlayerView) {
+        val src = vm.state.value.source ?: return
+        previewJob?.cancel()
+        previewJob = lifecycleScope.launch {
+            val ch = app.catalog.channel(row.id) ?: return@launch
+            val url = runCatching { app.catalog.resolve(src, ch.streamEnc) }.getOrNull() ?: return@launch
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+            val engine = previewEngine ?: ZapEngine(this@MainActivity, vm.state.value.settings.profile, object : ZapEngine.Callbacks {
+                override fun onFirstFrame() = Unit
+                override fun onBufferingChanged(buffering: Boolean) = Unit
+                override fun onIssue(issue: PlaybackIssue) { previewTitle?.text = "${row.name} · aperçu indisponible" }
+                override fun onTracksChanged() = Unit
+            }).also {
+                it.recordMetrics = false
+                it.player.volume = 0f
+                it.player.setAudioAttributes(AudioAttributes.DEFAULT, false)
+                previewEngine = it
+            }
+            view.player = engine.player
+            previewRowId = row.id
+            engine.load(ZapEngine.StreamRequest(url, ch.userAgent, ch.referrer), -row.id)
+        }
+    }
+
+    private fun stopPreview() {
+        previewRunnable?.let { handler.removeCallbacks(it) }
+        previewJob?.cancel()
+        previewEngine?.stop()
+        previewRowId = -1L
+    }
+
+    override fun onPause() {
+        super.onPause()
+        stopPreview()
+    }
+
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        previewView?.player = null
+        previewEngine?.release()
         super.onDestroy()
     }
 }

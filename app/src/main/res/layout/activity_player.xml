@@ -169,6 +169,7 @@
             android:orientation="horizontal">
 
             <Button android:id="@+id/btnRetry" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="@string/retry" />
+            <Button android:id="@+id/btnVlc" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Lire avec VLC" />
             <Button android:id="@+id/btnErrorList" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/back_to_list" />
         </LinearLayout>
 

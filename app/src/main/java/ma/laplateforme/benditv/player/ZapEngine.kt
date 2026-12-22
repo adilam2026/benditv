@@ -73,6 +73,16 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     private var firstFrameShown = false
     private val retryRunnable = Runnable { prepareCurrent() }
 
+    /** Moteur au premier plan : seul lui joue, prévient l'écran et alimente le diagnostic. */
+    var active = true
+        private set
+    /** Faux pour l'aperçu de la liste : ne touche pas aux mesures du diagnostic. */
+    var recordMetrics = true
+    /** Ligne de chaîne préchargée par ce moteur de réserve (-1 si aucune). */
+    var preloadedFor = -1L
+    val attempt: Long get() = attemptId
+    private val metrics get() = active && recordMetrics
+
     init {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -98,7 +108,6 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             .build()
         player.addListener(playerListener())
         player.addAnalyticsListener(analyticsListener())
-        ZapMetrics.profile = profile
     }
 
     /** Lance une nouvelle tentative. Toute tentative précédente est abandonnée. */
@@ -109,8 +118,40 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
         retries = 0
         forceHls = false
         firstFrameShown = false
-        ZapMetrics.markLocal(id, isLocal(req.url))
+        if (metrics) {
+            ZapMetrics.profile = profile
+            ZapMetrics.markLocal(id, isLocal(req.url))
+        }
         prepareCurrent()
+    }
+
+    /**
+     * Préchargement : connexion ouverte et premières images en mémoire, lecture en pause, aucun son.
+     * [activate] la fait passer au premier plan instantanément (zapping sans attente).
+     */
+    fun preload(req: StreamRequest, id: Long, rowId: Long) {
+        active = false
+        preloadedFor = rowId
+        load(req, id)
+    }
+
+    /** Passe le moteur préchargé au premier plan. */
+    fun activate() {
+        active = true
+        preloadedFor = -1
+        ZapMetrics.profile = profile
+        request?.let { ZapMetrics.markLocal(attemptId, isLocal(it.url)) }
+        player.playWhenReady = true
+        if (player.playerError != null || player.playbackState == Player.STATE_IDLE) {
+            retry()
+            return
+        }
+        if (firstFrameShown) {
+            ZapMetrics.firstFrame(attemptId)
+            callbacks.onFirstFrame()
+        } else {
+            callbacks.onBufferingChanged(player.playbackState == Player.STATE_BUFFERING)
+        }
     }
 
     /** Relance la tentative courante (bouton « Réessayer », retour du réseau). */
@@ -124,6 +165,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     fun stop() {
         handler.removeCallbacks(retryRunnable)
         request = null
+        preloadedFor = -1
         player.stop()
         player.clearMediaItems()
     }
@@ -138,10 +180,10 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     private fun prepareCurrent() {
         val req = request ?: return
         val hls = forceHls || isHls(req.url)
-        ZapMetrics.streamType = if (hls) "HLS" else "MPEG-TS / HTTP progressif"
+        if (metrics) ZapMetrics.streamType = if (hls) "HLS" else "MPEG-TS / HTTP progressif"
         player.setMediaSource(buildSource(req, attemptId, hls), true)
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = active
     }
 
     private fun buildSource(req: StreamRequest, id: Long, hls: Boolean): MediaSource {
@@ -175,18 +217,20 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     private fun markFirstFrame() {
         if (firstFrameShown) return
         firstFrameShown = true
-        ZapMetrics.firstFrame(attemptId)
+        if (!active) return
+        if (metrics) ZapMetrics.firstFrame(attemptId)
         callbacks.onFirstFrame()
     }
 
     private fun handleIssue(issue: PlaybackIssue) {
         if (issue.autoRetry && retries < profile.autoRetries) {
             retries++
-            callbacks.onBufferingChanged(true)
+            if (active) callbacks.onBufferingChanged(true)
             handler.postDelayed(retryRunnable, 800L * retries)
             return
         }
-        ZapMetrics.failed(attemptId)
+        if (!active) return
+        if (metrics) ZapMetrics.failed(attemptId)
         callbacks.onIssue(issue)
     }
 
@@ -199,12 +243,12 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             if (!isCurrent()) return
             when (state) {
                 Player.STATE_BUFFERING -> {
-                    if (firstFrameShown) ZapMetrics.rebuffer()
-                    callbacks.onBufferingChanged(true)
+                    if (firstFrameShown && metrics) ZapMetrics.rebuffer()
+                    if (active) callbacks.onBufferingChanged(true)
                 }
                 Player.STATE_READY -> {
                     retries = 0
-                    callbacks.onBufferingChanged(false)
+                    if (active) callbacks.onBufferingChanged(false)
                     if (!hasVideo()) markFirstFrame() // flux radio / audio seul
                 }
                 Player.STATE_ENDED -> {
@@ -235,7 +279,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            callbacks.onTracksChanged()
+            if (active) callbacks.onTracksChanged()
         }
     }
 
@@ -245,6 +289,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            if (!metrics) return
             val parts = ArrayList<String>()
             if (format.width > 0 && format.height > 0) parts += "${format.width}×${format.height}"
             (format.codecs ?: format.sampleMimeType)?.let { parts += it }
@@ -259,6 +304,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             initializedTimestampMs: Long,
             initializationDurationMs: Long,
         ) {
+            if (!metrics) return
             val software = decoderName.startsWith("OMX.google.") || decoderName.startsWith("c2.android.")
             ZapMetrics.decoderName = decoderName + if (software) " (logiciel)" else " (matériel)"
         }
@@ -269,6 +315,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             totalBytesLoaded: Long,
             bitrateEstimate: Long,
         ) {
+            if (!metrics) return
             ZapMetrics.bitrateEstimate = bitrateEstimate
         }
     }

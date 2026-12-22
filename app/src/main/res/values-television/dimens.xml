@@ -8,6 +8,6 @@
     <dimen name="logo_size">56dp</dimen>
     <dimen name="pad">14dp</dimen>
     <dimen name="pad_large">32dp</dimen>
-    <dimen name="side_width">300dp</dimen>
+    <dimen name="side_width">260dp</dimen>
     <dimen name="banner_name">30sp</dimen>
 </resources>

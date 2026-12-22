@@ -81,6 +81,7 @@ class ChannelAdapter(
     private val onClick: (MainViewModel.ChannelItem) -> Unit,
     private val onLongClick: (MainViewModel.ChannelItem) -> Unit,
     private val onLeftEdge: () -> Boolean,
+    private val onFocus: ((MainViewModel.ChannelItem) -> Unit)? = null,
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
     var items: List<MainViewModel.ChannelItem> = emptyList()
@@ -129,6 +130,10 @@ class ChannelAdapter(
         }
         v.setOnKeyListener { _, keyCode, event ->
             event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT && onLeftEdge()
+        }
+        if (onFocus != null) v.setOnFocusChangeListener { _, has ->
+            val p = h.bindingAdapterPosition
+            if (has && p != RecyclerView.NO_POSITION) onFocus.invoke(items[p])
         }
         return h
     }

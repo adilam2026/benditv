@@ -23,18 +23,45 @@
         android:theme="@style/Theme.BendiTV"
         tools:targetApi="34">
 
+        <!-- Accueil : écran de lancement (téléphone et Android TV). -->
         <activity
-            android:name=".ui.main.MainActivity"
+            android:name=".ui.home.HomeActivity"
             android:exported="true"
             android:banner="@drawable/banner"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="stateAlwaysHidden|adjustPan">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.main.MainActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustPan" />
+        <activity android:name=".ui.vod.MoviesActivity" android:exported="false" />
+        <activity android:name=".ui.vod.SeriesActivity" android:exported="false" />
+        <activity android:name=".ui.vod.DetailActivity" android:exported="false" />
+        <activity
+            android:name=".ui.vod.SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+        <activity
+            android:name=".ui.pairing.PairingActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.vod.VodPlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.BendiTV.Player" />
+        <activity
+            android:name=".ui.vod.VlcPlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.BendiTV.Player" />
 
         <!-- configChanges : la rotation ne recrée pas l'activité, la lecture continue sans redémarrer. -->
         <activity
