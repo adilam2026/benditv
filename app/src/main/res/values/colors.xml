@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_bg">#121826</color>
-    <color name="bg">#0E1320</color>
-    <color name="panel">#182033</color>
-    <color name="panel_focus">#2A3552</color>
-    <color name="accent">#FFB020</color>
-    <color name="text">#F0F4FA</color>
-    <color name="text_dim">#A6B0C3</color>
+    <color name="brand_bg">#0A0E17</color>
+    <color name="bg">#0A0E17</color>
+    <color name="panel">#131A28</color>
+    <color name="panel_focus">#1E2A40</color>
+    <color name="accent">#2FD4C0</color>
+    <color name="text">#EEF2F8</color>
+    <color name="text_dim">#9AA6BC</color>
     <color name="danger">#FF6B6B</color>
     <color name="warning">#FFC857</color>
     <color name="overlay">#CC0B0F1A</color>
+    <color name="accent_dark">#0A0E17</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
 </resources>

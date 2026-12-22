@@ -28,6 +28,15 @@ data class SourceEntity(
     val epgRefreshAt: Long = 0,
     val epgStatus: String? = null,
     val createdAt: Long = 0,
+    /** Films et séries : génération séparée, importée après le direct (le direct est utilisable tout de suite). */
+    val vodGeneration: Int = 0,
+    val movieCount: Int = 0,
+    val seriesCount: Int = 0,
+    /** Abonnement (Xtream / portail) : date d'expiration en ms (0 = inconnue ou illimitée). */
+    val expiresAt: Long = 0,
+    /** Connexions simultanées autorisées (0 = inconnu). Le préchargement exige au moins 2. */
+    val maxConnections: Int = 0,
+    val accountStatus: String? = null,
 )
 
 @Entity(
@@ -71,12 +80,108 @@ data class GroupRow(
     @ColumnInfo(name = "count") val count: Int,
 )
 
-/** Favoris indexés par clé stable : ils survivent aux actualisations du catalogue. */
-@Entity(tableName = "favorites", primaryKeys = ["sourceId", "channelKey"])
-data class FavoriteEntity(val sourceId: Long, val channelKey: String, val addedAt: Long)
+/**
+ * Favoris indexés par clé stable : ils survivent aux actualisations du catalogue.
+ * Une clé de chaîne (direct) ou de film / série (« m: », « s: »). Propres à chaque profil.
+ */
+@Entity(tableName = "favorites", primaryKeys = ["profileId", "sourceId", "channelKey"])
+data class FavoriteEntity(val profileId: Long, val sourceId: Long, val channelKey: String, val addedAt: Long)
 
-@Entity(tableName = "recents", primaryKeys = ["sourceId", "channelKey"])
-data class RecentEntity(val sourceId: Long, val channelKey: String, val watchedAt: Long)
+@Entity(tableName = "recents", primaryKeys = ["profileId", "sourceId", "channelKey"])
+data class RecentEntity(val profileId: Long, val sourceId: Long, val channelKey: String, val watchedAt: Long)
+
+/** Profil : favoris, reprise et historique séparés. Un profil enfant ne voit jamais les catégories adultes. */
+@Entity(tableName = "profiles")
+data class ProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val kids: Boolean = false,
+    val color: Int = 0,
+    val createdAt: Long = 0,
+)
+
+/** Film (kind = MOVIE) ou série (kind = SERIES) d'une source. */
+@Entity(
+    tableName = "vod",
+    indices = [
+        Index(value = ["sourceId", "generation", "kind", "sortIndex"]),
+        Index(value = ["sourceId", "generation", "kind", "category"]),
+        Index(value = ["sourceId", "generation", "itemKey"]),
+    ]
+)
+data class VodEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceId: Long,
+    val generation: Int,
+    val kind: Int,
+    val sortIndex: Int,
+    val itemKey: String,
+    val name: String,
+    val nameNorm: String,
+    val category: String,
+    val poster: String?,
+    val rating: String?,
+    val year: String?,
+    val addedAt: Long,
+    /** Film : URL du flux chiffrée. Série : identifiant Xtream ou clé de série M3U (non sensible). */
+    val streamEnc: String,
+    val plot: String? = null,
+) {
+    companion object {
+        const val MOVIE = 0
+        const val SERIES = 1
+    }
+}
+
+/** Ligne légère pour les grilles d'affiches (sans URL de flux). */
+data class VodRow(
+    val id: Long,
+    val kind: Int,
+    val itemKey: String,
+    val name: String,
+    val category: String,
+    val poster: String?,
+    val rating: String?,
+    val year: String?,
+)
+
+/** Épisode d'une série issue d'une playlist M3U (pour Xtream, les épisodes sont lus à la demande). */
+@Entity(
+    tableName = "episodes",
+    indices = [Index(value = ["sourceId", "generation", "seriesKey"])]
+)
+data class EpisodeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceId: Long,
+    val generation: Int,
+    val seriesKey: String,
+    val season: Int,
+    val episode: Int,
+    val title: String,
+    val streamEnc: String,
+    val sortIndex: Int,
+)
+
+/** Position de lecture d'un film ou d'un épisode, par profil (« Continuer à regarder »). */
+@Entity(
+    tableName = "progress",
+    primaryKeys = ["profileId", "sourceId", "itemKey"],
+    indices = [Index(value = ["profileId", "sourceId", "updatedAt"])]
+)
+data class ProgressEntity(
+    val profileId: Long,
+    val sourceId: Long,
+    val itemKey: String,
+    val title: String,
+    val subtitle: String?,
+    val poster: String?,
+    /** Clé de la série pour un épisode (reprise de la série), sinon null. */
+    val seriesKey: String?,
+    val streamEnc: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+)
 
 @Entity(
     tableName = "programmes",

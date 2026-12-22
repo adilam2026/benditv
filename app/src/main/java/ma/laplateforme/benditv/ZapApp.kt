@@ -13,7 +13,11 @@ import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.db.ZapDatabase
 import ma.laplateforme.benditv.data.epg.EpgRepository
+import ma.laplateforme.benditv.data.db.ProfileEntity
 import ma.laplateforme.benditv.data.prefs.AppPrefs
+import ma.laplateforme.benditv.data.prefs.UserPrefs
+import ma.laplateforme.benditv.data.source.Session
+import ma.laplateforme.benditv.data.source.VodRepository
 import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.Http
 import ma.laplateforme.benditv.security.Crypto
@@ -23,6 +27,8 @@ class ZapApp : Application(), ImageLoaderFactory {
     lateinit var prefs: AppPrefs private set
     lateinit var catalog: CatalogRepository private set
     lateinit var epg: EpgRepository private set
+    lateinit var vod: VodRepository private set
+    lateinit var user: UserPrefs private set
 
     /** Portée applicative pour les tâches d'arrière-plan (actualisations), indépendante de la lecture. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -34,6 +40,30 @@ class ZapApp : Application(), ImageLoaderFactory {
         prefs = AppPrefs(this)
         catalog = CatalogRepository(this, db)
         epg = EpgRepository(db)
+        vod = VodRepository(db, catalog)
+        user = UserPrefs(this)
+        // Profil et contrôle parental appliqués avant le premier écran.
+        Session.profileId = user.profileId
+        Session.hideAdult = user.profileKids || user.hasPin
+        appScope.launch {
+            val profiles = db.profiles()
+            if (profiles.get(user.profileId) == null) {
+                val first = profiles.all().firstOrNull()
+                val id = first?.id ?: profiles.insert(ProfileEntity(name = "Principal", createdAt = System.currentTimeMillis()))
+                user.profileId = id
+                user.profileKids = first?.kids ?: false
+                Session.profileId = id
+                Session.hideAdult = user.profileKids || user.hasPin
+            }
+        }
+    }
+
+    /** Change de profil (favoris, reprise et historique séparés). */
+    fun switchProfile(p: ProfileEntity) {
+        user.profileId = p.id
+        user.profileKids = p.kids
+        Session.profileId = p.id
+        Session.hideAdult = p.kids || user.hasPin
     }
 
     /** Logos chargés à la taille d'affichage, cache mémoire limité (Mi Box : peu de RAM). */

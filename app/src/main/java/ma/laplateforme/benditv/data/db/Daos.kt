@@ -32,6 +32,12 @@ interface SourceDao {
     @Query("UPDATE sources SET epgStatus = :status WHERE id = :id")
     suspend fun setEpgStatus(id: Long, status: String)
 
+    @Query("UPDATE sources SET vodGeneration = :g, movieCount = :movies, seriesCount = :series WHERE id = :id")
+    suspend fun commitVod(id: Long, g: Int, movies: Int, series: Int)
+
+    @Query("UPDATE sources SET expiresAt = :exp, maxConnections = :max, accountStatus = :status WHERE id = :id")
+    suspend fun setAccount(id: Long, exp: Long, max: Int, status: String?)
+
     @Query("UPDATE sources SET autoEpgUrlEnc = :enc WHERE id = :id")
     suspend fun setAutoEpg(id: Long, enc: String?)
 
@@ -56,15 +62,15 @@ interface ChannelDao {
 
     @Query(
         "SELECT $ROW_COLUMNS FROM channels c INNER JOIN favorites f ON f.sourceId = c.sourceId AND f.channelKey = c.channelKey " +
-            "WHERE c.sourceId = :s AND c.generation = :g GROUP BY c.channelKey ORDER BY f.addedAt"
+            "WHERE f.profileId = :p AND c.sourceId = :s AND c.generation = :g GROUP BY c.channelKey ORDER BY f.addedAt"
     )
-    suspend fun favorites(s: Long, g: Int): List<ChannelRow>
+    suspend fun favorites(p: Long, s: Long, g: Int): List<ChannelRow>
 
     @Query(
         "SELECT $ROW_COLUMNS FROM channels c INNER JOIN recents r ON r.sourceId = c.sourceId AND r.channelKey = c.channelKey " +
-            "WHERE c.sourceId = :s AND c.generation = :g GROUP BY c.channelKey ORDER BY r.watchedAt DESC LIMIT 50"
+            "WHERE r.profileId = :p AND c.sourceId = :s AND c.generation = :g GROUP BY c.channelKey ORDER BY r.watchedAt DESC LIMIT 50"
     )
-    suspend fun recents(s: Long, g: Int): List<ChannelRow>
+    suspend fun recents(p: Long, s: Long, g: Int): List<ChannelRow>
 
     @Query("SELECT groupTitle AS title, COUNT(*) AS count FROM channels WHERE sourceId = :s AND generation = :g GROUP BY groupTitle ORDER BY MIN(sortIndex)")
     suspend fun groups(s: Long, g: Int): List<GroupRow>
@@ -77,6 +83,9 @@ interface ChannelDao {
 
     @Query("SELECT * FROM channels WHERE sourceId = :s AND generation = :g AND channelKey = :key ORDER BY sortIndex LIMIT 1")
     suspend fun byKey(s: Long, g: Int, key: String): ChannelEntity?
+
+    @Query("SELECT $ROW_COLUMNS FROM channels c WHERE c.sourceId = :s AND c.generation = :g AND c.channelKey IN (:keys)")
+    suspend fun byKeys(s: Long, g: Int, keys: List<String>): List<ChannelRow>
 
     @Query("SELECT DISTINCT LOWER(tvgId) FROM channels WHERE sourceId = :s AND generation = :g AND tvgId IS NOT NULL AND tvgId != ''")
     suspend fun tvgIds(s: Long, g: Int): List<String>
@@ -99,29 +108,146 @@ interface ChannelDao {
 
 @Dao
 interface UserListDao {
-    @Query("SELECT channelKey FROM favorites WHERE sourceId = :s")
-    fun observeFavoriteKeys(s: Long): Flow<List<String>>
+    @Query("SELECT channelKey FROM favorites WHERE profileId = :p AND sourceId = :s")
+    fun observeFavoriteKeys(p: Long, s: Long): Flow<List<String>>
 
-    @Query("SELECT COUNT(*) FROM favorites WHERE sourceId = :s AND channelKey = :key")
-    suspend fun isFavorite(s: Long, key: String): Int
+    @Query("SELECT COUNT(*) FROM favorites WHERE profileId = :p AND sourceId = :s AND channelKey = :key")
+    suspend fun isFavorite(p: Long, s: Long, key: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addFavorite(f: FavoriteEntity)
 
-    @Query("DELETE FROM favorites WHERE sourceId = :s AND channelKey = :key")
-    suspend fun removeFavorite(s: Long, key: String)
+    @Query("DELETE FROM favorites WHERE profileId = :p AND sourceId = :s AND channelKey = :key")
+    suspend fun removeFavorite(p: Long, s: Long, key: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun touchRecent(r: RecentEntity)
 
-    @Query("DELETE FROM recents WHERE sourceId = :s AND channelKey NOT IN (SELECT channelKey FROM recents WHERE sourceId = :s ORDER BY watchedAt DESC LIMIT 50)")
-    suspend fun trimRecents(s: Long)
+    @Query(
+        "DELETE FROM recents WHERE profileId = :p AND sourceId = :s AND channelKey NOT IN " +
+            "(SELECT channelKey FROM recents WHERE profileId = :p AND sourceId = :s ORDER BY watchedAt DESC LIMIT 50)"
+    )
+    suspend fun trimRecents(p: Long, s: Long)
 
     @Query("DELETE FROM favorites WHERE sourceId = :s")
     suspend fun deleteFavorites(s: Long)
 
     @Query("DELETE FROM recents WHERE sourceId = :s")
     suspend fun deleteRecents(s: Long)
+
+    @Query("DELETE FROM favorites WHERE profileId = :p")
+    suspend fun deleteProfileFavorites(p: Long)
+
+    @Query("DELETE FROM recents WHERE profileId = :p")
+    suspend fun deleteProfileRecents(p: Long)
+}
+
+private const val VOD_COLUMNS = "v.id, v.kind, v.itemKey, v.name, v.category, v.poster, v.rating, v.year"
+
+@Dao
+interface VodDao {
+    @Insert
+    fun insertAllBlocking(items: List<VodEntity>)
+
+    @Insert
+    fun insertEpisodesBlocking(items: List<EpisodeEntity>)
+
+    @Query("SELECT $VOD_COLUMNS FROM vod v WHERE v.sourceId = :s AND v.generation = :g AND v.kind = :kind ORDER BY v.sortIndex LIMIT :limit")
+    suspend fun all(s: Long, g: Int, kind: Int, limit: Int): List<VodRow>
+
+    @Query("SELECT $VOD_COLUMNS FROM vod v WHERE v.sourceId = :s AND v.generation = :g AND v.kind = :kind AND v.category = :cat ORDER BY v.sortIndex")
+    suspend fun inCategory(s: Long, g: Int, kind: Int, cat: String): List<VodRow>
+
+    @Query("SELECT $VOD_COLUMNS FROM vod v WHERE v.sourceId = :s AND v.generation = :g AND v.kind = :kind ORDER BY v.addedAt DESC, v.sortIndex LIMIT :limit")
+    suspend fun latest(s: Long, g: Int, kind: Int, limit: Int): List<VodRow>
+
+    @Query("SELECT $VOD_COLUMNS FROM vod v WHERE v.sourceId = :s AND v.generation = :g AND v.nameNorm LIKE '%' || :q || '%' ORDER BY v.kind, v.sortIndex LIMIT :limit")
+    suspend fun search(s: Long, g: Int, q: String, limit: Int): List<VodRow>
+
+    @Query(
+        "SELECT $VOD_COLUMNS FROM vod v INNER JOIN favorites f ON f.sourceId = v.sourceId AND f.channelKey = v.itemKey " +
+            "WHERE f.profileId = :p AND v.sourceId = :s AND v.generation = :g AND v.kind = :kind GROUP BY v.itemKey ORDER BY f.addedAt DESC"
+    )
+    suspend fun favorites(p: Long, s: Long, g: Int, kind: Int): List<VodRow>
+
+    @Query("SELECT category AS title, COUNT(*) AS count FROM vod WHERE sourceId = :s AND generation = :g AND kind = :kind GROUP BY category ORDER BY MIN(sortIndex)")
+    suspend fun categories(s: Long, g: Int, kind: Int): List<GroupRow>
+
+    @Query("SELECT * FROM vod WHERE id = :id")
+    suspend fun get(id: Long): VodEntity?
+
+    @Query("SELECT * FROM vod WHERE sourceId = :s AND generation = :g AND itemKey = :key LIMIT 1")
+    suspend fun byKey(s: Long, g: Int, key: String): VodEntity?
+
+    @Query("SELECT * FROM episodes WHERE sourceId = :s AND generation = :g AND seriesKey = :key ORDER BY season, episode, sortIndex")
+    suspend fun episodes(s: Long, g: Int, key: String): List<EpisodeEntity>
+
+    @Query("DELETE FROM vod WHERE sourceId = :s AND generation != :keep")
+    suspend fun deleteOtherGenerations(s: Long, keep: Int)
+
+    @Query("DELETE FROM episodes WHERE sourceId = :s AND generation != :keep")
+    suspend fun deleteOtherEpisodes(s: Long, keep: Int)
+
+    @Query("DELETE FROM vod WHERE sourceId = :s AND generation = :g")
+    suspend fun deleteGeneration(s: Long, g: Int)
+
+    @Query("DELETE FROM episodes WHERE sourceId = :s AND generation = :g")
+    suspend fun deleteEpisodeGeneration(s: Long, g: Int)
+
+    @Query("DELETE FROM vod WHERE sourceId = :s")
+    suspend fun deleteSource(s: Long)
+
+    @Query("DELETE FROM episodes WHERE sourceId = :s")
+    suspend fun deleteSourceEpisodes(s: Long)
+}
+
+@Dao
+interface ProgressDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun save(p: ProgressEntity)
+
+    @Query("SELECT * FROM progress WHERE profileId = :p AND sourceId = :s AND itemKey = :key")
+    suspend fun get(p: Long, s: Long, key: String): ProgressEntity?
+
+    /** « Continuer à regarder » : ni à peine commencé, ni terminé. */
+    @Query("SELECT * FROM progress WHERE profileId = :p AND sourceId = :s AND positionMs > 30000 AND (durationMs = 0 OR positionMs < durationMs * 95 / 100) ORDER BY updatedAt DESC LIMIT :limit")
+    suspend fun continueWatching(p: Long, s: Long, limit: Int): List<ProgressEntity>
+
+    @Query("SELECT * FROM progress WHERE profileId = :p AND sourceId = :s AND seriesKey = :series ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun lastOfSeries(p: Long, s: Long, series: String): ProgressEntity?
+
+    @Query("SELECT itemKey FROM progress WHERE profileId = :p AND sourceId = :s AND seriesKey = :series AND durationMs > 0 AND positionMs >= durationMs * 95 / 100")
+    suspend fun watchedEpisodes(p: Long, s: Long, series: String): List<String>
+
+    @Query("DELETE FROM progress WHERE profileId = :p AND sourceId = :s AND itemKey = :key")
+    suspend fun delete(p: Long, s: Long, key: String)
+
+    @Query("DELETE FROM progress WHERE sourceId = :s")
+    suspend fun deleteSource(s: Long)
+
+    @Query("DELETE FROM progress WHERE profileId = :p")
+    suspend fun deleteProfile(p: Long)
+}
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM profiles ORDER BY createdAt, id")
+    fun observeAll(): Flow<List<ProfileEntity>>
+
+    @Query("SELECT * FROM profiles ORDER BY createdAt, id")
+    suspend fun all(): List<ProfileEntity>
+
+    @Query("SELECT * FROM profiles WHERE id = :id")
+    suspend fun get(id: Long): ProfileEntity?
+
+    @Insert
+    suspend fun insert(p: ProfileEntity): Long
+
+    @Update
+    suspend fun update(p: ProfileEntity)
+
+    @Query("DELETE FROM profiles WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Dao

@@ -13,10 +13,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import ma.laplateforme.benditv.data.db.ChannelEntity
 import ma.laplateforme.benditv.data.db.ChannelRow
+import ma.laplateforme.benditv.data.db.EpisodeEntity
 import ma.laplateforme.benditv.data.db.FavoriteEntity
 import ma.laplateforme.benditv.data.db.GroupRow
 import ma.laplateforme.benditv.data.db.RecentEntity
 import ma.laplateforme.benditv.data.db.SourceEntity
+import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.db.ZapDatabase
 import ma.laplateforme.benditv.security.Crypto
 import ma.laplateforme.benditv.util.Redact
@@ -26,7 +28,7 @@ import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
 
-/** Saisie d'une source, en clair, uniquement en mémoire le temps de l'enregistrer. */
+/** Saisie d'une source, en clair, uniquement en mémoire le temps de l'enregistrer. Pour un portail, username = adresse MAC. */
 data class SourceForm(
     val name: String,
     val type: SourceType,
@@ -37,15 +39,28 @@ data class SourceForm(
 ) {
     val usesHttp: Boolean
         get() = listOf(url, epgUrl).any { it.trim().startsWith("http://", ignoreCase = true) } ||
-            (type == SourceType.XTREAM && !url.trim().startsWith("https://", ignoreCase = true))
+            ((type == SourceType.XTREAM || type == SourceType.STALKER) && !url.trim().startsWith("https://", ignoreCase = true))
 }
 
 data class Outcome(val ok: Boolean, val message: String, val details: List<String> = emptyList())
+
+/** Session de l'utilisateur : profil courant et masquage des catégories adultes. */
+object Session {
+    @Volatile var profileId: Long = 1
+    @Volatile var hideAdult: Boolean = false
+}
+
+/** Contrôle parental : catégories adultes reconnues à leur nom. */
+object Parental {
+    private val ADULT = "(?i)(adult|xxx|porn|\\+ ?18|18 ?\\+|for adults)".toRegex()
+    fun isAdult(category: String?): Boolean = category != null && ADULT.containsMatchIn(category)
+}
 
 class CatalogRepository(private val context: Context, private val db: ZapDatabase) {
     private val sources = db.sources()
     private val channels = db.channels()
     private val lists = db.userLists()
+    private val vod = db.vod()
 
     private val refreshMutex = Mutex()
     private val _refreshing = MutableStateFlow<Set<Long>>(emptySet())
@@ -104,6 +119,9 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     suspend fun deleteSource(id: Long) = withContext(Dispatchers.IO) {
         db.withTransaction {
             channels.deleteSource(id)
+            vod.deleteSource(id)
+            vod.deleteSourceEpisodes(id)
+            db.progress().deleteSource(id)
             lists.deleteFavorites(id)
             lists.deleteRecents(id)
             db.epg().deleteProgrammes(id)
@@ -117,7 +135,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     /**
      * Actualise le catalogue. Les nouvelles chaînes sont écrites dans une nouvelle génération ;
      * l'ancienne n'est supprimée qu'en cas de succès. En cas d'échec, le dernier catalogue
-     * valide et les favoris restent intacts.
+     * valide et les favoris restent intacts. Pour Xtream, le direct est validé d'abord
+     * (utilisable tout de suite), puis les films et séries sont importés.
      */
     suspend fun refresh(sourceId: Long): Outcome = withContext(Dispatchers.IO) {
         if (sourceId in _refreshing.value) return@withContext Outcome(false, "Actualisation déjà en cours.")
@@ -137,32 +156,66 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     private suspend fun doRefresh(sourceId: Long): Outcome {
         val src = sources.get(sourceId) ?: return Outcome(false, "Source introuvable.")
         val newGen = src.generation + 1
+        val newVodGen = src.vodGeneration + 1
         channels.deleteAbove(sourceId, src.generation) // restes d'une tentative interrompue
-        return try {
-            val result = importInto(src, newGen, dryRun = false)
-            db.withTransaction {
-                channels.deleteOtherGenerations(sourceId, newGen)
-                val fresh = sources.get(sourceId) ?: src
-                sources.update(
-                    fresh.copy(
-                        generation = newGen,
-                        channelCount = result.count,
-                        lastRefreshAt = System.currentTimeMillis(),
-                        lastStatus = result.summary,
-                        lastErrorCount = result.errors,
-                        autoEpgUrlEnc = result.autoEpg?.let { Crypto.encrypt(it) } ?: fresh.autoEpgUrlEnc,
-                    )
-                )
-            }
-            Outcome(true, result.summary, result.samples)
+        vod.deleteGeneration(sourceId, newVodGen)
+        vod.deleteEpisodeGeneration(sourceId, newVodGen)
+        val result = try {
+            importInto(src, newGen, newVodGen, dryRun = false)
         } catch (e: Exception) {
             channels.deleteGeneration(sourceId, newGen)
+            vod.deleteGeneration(sourceId, newVodGen)
+            vod.deleteEpisodeGeneration(sourceId, newVodGen)
             val msg = userMessage(e)
             val kept = if (src.channelCount > 0) " Le catalogue précédent (${src.channelCount} chaînes) est conservé." else ""
             sources.setStatus(sourceId, "Échec : $msg", src.lastRefreshAt)
             SafeLog.w("Actualisation échouée : ${e.javaClass.simpleName}")
-            Outcome(false, "Échec de l'actualisation : $msg$kept")
+            return Outcome(false, "Échec de l'actualisation : $msg$kept")
         }
+        db.withTransaction {
+            channels.deleteOtherGenerations(sourceId, newGen)
+            val fresh = sources.get(sourceId) ?: src
+            sources.update(
+                fresh.copy(
+                    generation = newGen,
+                    channelCount = result.count,
+                    lastRefreshAt = System.currentTimeMillis(),
+                    lastStatus = result.summary,
+                    lastErrorCount = result.errors,
+                    autoEpgUrlEnc = result.autoEpg?.let { Crypto.encrypt(it) } ?: fresh.autoEpgUrlEnc,
+                    expiresAt = result.expiresAt ?: fresh.expiresAt,
+                    maxConnections = result.maxConnections ?: fresh.maxConnections,
+                    accountStatus = result.accountStatus ?: fresh.accountStatus,
+                )
+            )
+            if (result.vodDone) {
+                vod.deleteOtherGenerations(sourceId, newVodGen)
+                vod.deleteOtherEpisodes(sourceId, newVodGen)
+                sources.commitVod(sourceId, newVodGen, result.movies, result.series)
+            }
+        }
+        var vodNote = ""
+        if (!result.vodDone && SourceType.of(src.type) == SourceType.XTREAM) {
+            // Deuxième temps : films et séries, sans bloquer le direct déjà disponible.
+            vodNote = try {
+                val (m, s) = importXtreamVod(src, newVodGen)
+                db.withTransaction {
+                    vod.deleteOtherGenerations(sourceId, newVodGen)
+                    vod.deleteOtherEpisodes(sourceId, newVodGen)
+                    sources.commitVod(sourceId, newVodGen, m, s)
+                }
+                if (m + s > 0) ", $m films et $s séries" else ""
+            } catch (e: Exception) {
+                vod.deleteGeneration(sourceId, newVodGen)
+                SafeLog.w("Films et séries non importés : ${e.javaClass.simpleName}")
+                ". Films et séries non chargés : " + userMessage(e)
+            }
+        } else if (result.vodDone && result.movies + result.series > 0) {
+            vodNote = ", ${result.movies} films et ${result.series} séries"
+        }
+        val summary = result.summary + vodNote
+        sources.setStatus(sourceId, summary, System.currentTimeMillis())
+        return Outcome(true, summary, result.samples)
     }
 
     /** Teste une source saisie sans rien enregistrer. */
@@ -171,17 +224,25 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             when (form.type) {
                 SourceType.XTREAM -> {
                     val c = XtreamClient(form.url, form.username, form.password)
-                    c.authenticate()
+                    val acc = c.authenticate()
                     val cats = c.categories()
-                    Outcome(true, "Connexion réussie : ${cats.size} catégories de chaînes en direct.")
+                    Outcome(true, "Connexion réussie : ${cats.size} catégories de chaînes en direct." + accountText(acc.expiresAt, acc.maxConnections))
+                }
+                SourceType.STALKER -> {
+                    val c = StalkerClient(form.url, form.username)
+                    c.token(forceNew = true)
+                    val genres = c.genres()
+                    val acc = runCatching { c.account() }.getOrNull()
+                    Outcome(true, "Portail joignable : ${genres.size} catégories de chaînes." + accountText(acc?.expiresAt ?: 0, 0))
                 }
                 else -> {
                     val fake = SourceEntity(
                         name = form.name, type = form.type.name,
                         urlEnc = form.url.trim(), // non chiffré : test en mémoire uniquement
                     )
-                    val r = importInto(fake, 0, dryRun = true, plainUrl = form.url.trim())
-                    Outcome(true, "Source valide : ${r.summary}", r.samples)
+                    val r = importInto(fake, 0, 0, dryRun = true, plainUrl = form.url.trim())
+                    val extra = if (r.movies + r.series > 0) ", ${r.movies} films et ${r.series} séries" else ""
+                    Outcome(true, "Source valide : ${r.summary}$extra", r.samples)
                 }
             }
         } catch (e: Exception) {
@@ -189,13 +250,17 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         }
     }
 
-    private class ImportResult(val count: Int, val errors: Int, val samples: List<String>, val autoEpg: String?) {
+    private class ImportResult(
+        val count: Int, val errors: Int, val samples: List<String>, val autoEpg: String?,
+        val movies: Int = 0, val series: Int = 0, val vodDone: Boolean = false,
+        val expiresAt: Long? = null, val maxConnections: Int? = null, val accountStatus: String? = null,
+    ) {
         val summary: String
             get() = "$count chaîne${if (count > 1) "s" else ""} importée${if (count > 1) "s" else ""}" +
                 if (errors > 0) ", $errors ligne${if (errors > 1) "s" else ""} ignorée${if (errors > 1) "s" else ""}" else ""
     }
 
-    private fun importInto(src: SourceEntity, gen: Int, dryRun: Boolean, plainUrl: String? = null): ImportResult {
+    private fun importInto(src: SourceEntity, gen: Int, vodGen: Int, dryRun: Boolean, plainUrl: String? = null): ImportResult {
         val type = SourceType.of(src.type)
         val location = plainUrl ?: Crypto.decrypt(src.urlEnc)
             ?: throw SourceException.Format("Identifiants illisibles : modifiez la source et ressaisissez-les.")
@@ -212,35 +277,116 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             if (batch.size >= BATCH) flush(batch)
         }
 
-        if (type == SourceType.XTREAM) {
-            val user = Crypto.decrypt(src.usernameEnc) ?: ""
-            val pass = Crypto.decrypt(src.passwordEnc) ?: ""
-            val client = XtreamClient(location, user, pass)
-            client.authenticate()
-            val cats = client.categories()
-            val catName = cats.associate { it.id to it.name }
-            val catOrder = cats.withIndex().associate { it.value.id to it.index }
-            var errors = 0
-            var i = 0
-            client.liveStreams(onError = { errors++ }) { st ->
-                val order = catOrder[st.categoryId] ?: cats.size
-                add(
-                    name = st.name,
-                    group = catName[st.categoryId]?.takeIf { it.isNotBlank() } ?: M3uParser.DEFAULT_GROUP,
-                    logo = st.icon, tvgId = st.epgId, url = client.streamUrl(st.id),
-                    ua = null, ref = null, key = "x:${st.id}", sort = order * 100_000 + (i++),
+        when (type) {
+            SourceType.XTREAM -> {
+                val user = Crypto.decrypt(src.usernameEnc) ?: ""
+                val pass = Crypto.decrypt(src.passwordEnc) ?: ""
+                val client = XtreamClient(location, user, pass)
+                val acc = client.authenticate()
+                val cats = client.categories()
+                val catName = cats.associate { it.id to it.name }
+                val catOrder = cats.withIndex().associate { it.value.id to it.index }
+                var errors = 0
+                var i = 0
+                client.liveStreams(onError = { errors++ }) { st ->
+                    val order = catOrder[st.categoryId] ?: cats.size
+                    add(
+                        name = st.name,
+                        group = catName[st.categoryId]?.takeIf { it.isNotBlank() } ?: M3uParser.DEFAULT_GROUP,
+                        logo = st.icon, tvgId = st.epgId, url = client.streamUrl(st.id),
+                        ua = null, ref = null, key = "x:${st.id}", sort = order * 100_000 + (i++),
+                    )
+                }
+                if (!dryRun) flush(batch)
+                if (index == 0) throw SourceException.Format("Aucune chaîne en direct sur ce compte.")
+                return ImportResult(
+                    index, errors, emptyList(), client.epgUrl(),
+                    expiresAt = acc.expiresAt, maxConnections = acc.maxConnections, accountStatus = acc.status,
                 )
             }
-            if (!dryRun) flush(batch)
-            if (index == 0) throw SourceException.Format("Aucune chaîne en direct sur ce compte.")
-            return ImportResult(index, errors, emptyList(), client.epgUrl())
+            SourceType.STALKER -> {
+                val mac = Crypto.decrypt(src.usernameEnc) ?: ""
+                val client = StalkerClient(location, mac)
+                client.token(forceNew = true)
+                val genres = client.genres()
+                val genreName = genres.associate { it.id to it.title }
+                val genreOrder = genres.withIndex().associate { it.value.id to it.index }
+                var errors = 0
+                var i = 0
+                client.channels(onError = { errors++ }) { ch ->
+                    val order = genreOrder[ch.genreId] ?: genres.size
+                    add(
+                        name = ch.name,
+                        group = genreName[ch.genreId]?.takeIf { it.isNotBlank() } ?: M3uParser.DEFAULT_GROUP,
+                        logo = ch.logo, tvgId = ch.xmltvId, url = STALKER_PREFIX + ch.cmd,
+                        ua = StalkerClient.STB_UA, ref = null, key = "st:${ch.id}", sort = order * 100_000 + (i++),
+                    )
+                }
+                if (!dryRun) flush(batch)
+                if (index == 0) throw SourceException.Format("Aucune chaîne sur ce portail.")
+                val acc = runCatching { client.account() }.getOrNull()
+                return ImportResult(index, errors, emptyList(), null, expiresAt = acc?.expiresAt, accountStatus = acc?.status)
+            }
+            else -> Unit
         }
 
+        // Playlist M3U : direct, films (/movie/) et épisodes de séries (/series/) triés en une seule lecture.
+        val vodBatch = ArrayList<VodEntity>(BATCH)
+        val epBatch = ArrayList<EpisodeEntity>(BATCH)
+        val seenSeries = HashMap<String, Int>()
+        var movies = 0
+        var vodIndex = 0
+        fun flushVod() {
+            if (vodBatch.isNotEmpty()) {
+                val copy = ArrayList(vodBatch); vodBatch.clear()
+                db.runInTransaction(Runnable { vod.insertAllBlocking(copy) })
+            }
+            if (epBatch.isNotEmpty()) {
+                val copy = ArrayList(epBatch); epBatch.clear()
+                db.runInTransaction(Runnable { vod.insertEpisodesBlocking(copy) })
+            }
+        }
         val (stream, base) = openPlaylist(type, location)
         val stats = stream.use { input ->
             val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 64 * 1024)
             M3uParser.parse(reader, base) { c ->
-                add(c.name, c.group, c.logo, c.tvgId, c.url, c.userAgent, c.referrer, c.key, index)
+                when (VodClassifier.kindOf(c.url)) {
+                    VodClassifier.Kind.MOVIE -> {
+                        movies++
+                        if (!dryRun) {
+                            vodBatch += VodEntity(
+                                sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE, sortIndex = vodIndex++,
+                                itemKey = "m:" + Text.norm(c.name), name = c.name, nameNorm = Text.norm(c.name),
+                                category = c.group, poster = c.logo, rating = null, year = XtreamClient.yearOf(c.name),
+                                addedAt = 0, streamEnc = Crypto.encrypt(c.url)!!,
+                            )
+                        }
+                    }
+                    VodClassifier.Kind.EPISODE -> {
+                        val ep = VodClassifier.episodeOf(c.name)
+                        val seriesKey = "s:" + Text.norm(ep.series)
+                        val count = seenSeries[seriesKey]
+                        if (count == null && !dryRun) {
+                            vodBatch += VodEntity(
+                                sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES, sortIndex = vodIndex++,
+                                itemKey = seriesKey, name = ep.series, nameNorm = Text.norm(ep.series),
+                                category = c.group, poster = c.logo, rating = null, year = XtreamClient.yearOf(ep.series),
+                                addedAt = 0, streamEnc = M3U_SERIES_PREFIX + seriesKey,
+                            )
+                        }
+                        val n = (count ?: 0) + 1
+                        seenSeries[seriesKey] = n
+                        if (!dryRun) {
+                            epBatch += EpisodeEntity(
+                                sourceId = src.id, generation = vodGen, seriesKey = seriesKey,
+                                season = ep.season, episode = if (ep.episode > 0) ep.episode else n,
+                                title = ep.title ?: c.name, streamEnc = Crypto.encrypt(c.url)!!, sortIndex = n,
+                            )
+                        }
+                    }
+                    VodClassifier.Kind.LIVE -> add(c.name, c.group, c.logo, c.tvgId, c.url, c.userAgent, c.referrer, c.key, index)
+                }
+                if (!dryRun && (vodBatch.size >= BATCH || epBatch.size >= BATCH)) flushVod()
             }
         }
         if (stats.isHlsManifest) {
@@ -250,12 +396,65 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             // URL M3U8 = flux HLS direct : une seule chaîne.
             add(src.name.ifBlank { "Flux HLS" }, "Flux direct", null, null, location, null, null, "hls:" + Text.norm(src.name), 0)
         }
-        if (!dryRun) flush(batch)
-        if (index == 0) {
+        if (!dryRun) { flush(batch); flushVod() }
+        if (index == 0 && movies == 0 && seenSeries.isEmpty()) {
             val hint = stats.errorSamples.firstOrNull()?.let { " ($it)" } ?: ""
             throw SourceException.Format("Aucune chaîne valide trouvée dans la playlist$hint.")
         }
-        return ImportResult(index, stats.errors, stats.errorSamples, stats.headerEpgUrl)
+        return ImportResult(index, stats.errors, stats.errorSamples, stats.headerEpgUrl, movies, seenSeries.size, vodDone = true)
+    }
+
+    /** Films et séries d'un compte Xtream, écrits dans la génération [vodGen]. */
+    private fun importXtreamVod(src: SourceEntity, vodGen: Int): Pair<Int, Int> {
+        val client = xtream(src)
+        val batch = ArrayList<VodEntity>(BATCH)
+        fun push(v: VodEntity) {
+            batch += v
+            if (batch.size >= BATCH) {
+                val copy = ArrayList(batch); batch.clear()
+                db.runInTransaction(Runnable { vod.insertAllBlocking(copy) })
+            }
+        }
+        var movies = 0
+        runCatching {
+            val cats = client.movieCategories()
+            val name = cats.associate { it.id to it.name }
+            val order = cats.withIndex().associate { it.value.id to it.index.coerceAtMost(1999) }
+            client.movies(onError = {}) { m ->
+                push(
+                    VodEntity(
+                        sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE,
+                        sortIndex = (order[m.categoryId] ?: 1999) * 1_000_000 + movies,
+                        itemKey = "m:x:${m.id}", name = m.name, nameNorm = Text.norm(m.name),
+                        category = name[m.categoryId]?.takeIf { it.isNotBlank() } ?: "Films",
+                        poster = m.icon, rating = m.rating, year = m.year, addedAt = m.added,
+                        streamEnc = XTREAM_MOVIE_PREFIX + m.id + "." + m.ext,
+                    )
+                )
+                movies++
+            }
+        }.onFailure { if (it is SourceException.Auth) throw it }
+        var series = 0
+        runCatching {
+            val cats = client.seriesCategories()
+            val name = cats.associate { it.id to it.name }
+            val order = cats.withIndex().associate { it.value.id to it.index.coerceAtMost(1999) }
+            client.series(onError = {}) { s ->
+                push(
+                    VodEntity(
+                        sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES,
+                        sortIndex = (order[s.categoryId] ?: 1999) * 1_000_000 + series,
+                        itemKey = "s:x:${s.id}", name = s.name, nameNorm = Text.norm(s.name),
+                        category = name[s.categoryId]?.takeIf { it.isNotBlank() } ?: "Séries",
+                        poster = s.cover, rating = s.rating, year = s.year, addedAt = s.added,
+                        streamEnc = XTREAM_SERIES_PREFIX + s.id, plot = s.plot,
+                    )
+                )
+                series++
+            }
+        }.onFailure { if (it is SourceException.Auth) throw it }
+        if (batch.isNotEmpty()) db.runInTransaction(Runnable { vod.insertAllBlocking(ArrayList(batch)) })
+        return movies to series
     }
 
     private fun flush(batch: ArrayList<ChannelEntity>) {
@@ -284,7 +483,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     // ---------------------------------------------------------------- Lecture du catalogue
 
     suspend fun groups(src: SourceEntity): List<GroupRow> = withContext(Dispatchers.IO) {
-        channels.groups(src.id, src.generation)
+        val all = channels.groups(src.id, src.generation)
+        if (Session.hideAdult) all.filterNot { Parental.isAdult(it.title) } else all
     }
 
     suspend fun count(src: SourceEntity): Int = withContext(Dispatchers.IO) { channels.count(src.id, src.generation) }
@@ -292,16 +492,19 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     suspend fun rows(src: SourceEntity, filter: ChannelFilter): List<ChannelRow> = withContext(Dispatchers.IO) {
         val s = src.id
         val g = src.generation
-        when (filter.kind) {
-            ChannelFilter.Kind.RESUME -> channels.recents(s, g)
-            ChannelFilter.Kind.FAVORITES -> channels.favorites(s, g)
+        val p = Session.profileId
+        val list = when (filter.kind) {
+            ChannelFilter.Kind.RESUME -> channels.recents(p, s, g)
+            ChannelFilter.Kind.FAVORITES -> channels.favorites(p, s, g)
             ChannelFilter.Kind.ALL -> channels.all(s, g)
-            ChannelFilter.Kind.GROUP -> channels.inGroup(s, g, filter.value)
+            ChannelFilter.Kind.GROUP ->
+                if (Session.hideAdult && Parental.isAdult(filter.value)) emptyList() else channels.inGroup(s, g, filter.value)
             ChannelFilter.Kind.SEARCH -> {
                 val q = Text.norm(filter.value)
                 if (q.isEmpty()) emptyList() else channels.search(s, g, q)
             }
         }
+        if (Session.hideAdult && filter.kind != ChannelFilter.Kind.GROUP) list.filterNot { Parental.isAdult(it.groupTitle) } else list
     }
 
     suspend fun channel(id: Long): ChannelEntity? = withContext(Dispatchers.IO) { channels.get(id) }
@@ -309,27 +512,74 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     suspend fun channelByKey(src: SourceEntity, key: String): ChannelEntity? =
         withContext(Dispatchers.IO) { channels.byKey(src.id, src.generation, key) }
 
-    fun observeFavoriteKeys(sourceId: Long): Flow<List<String>> = lists.observeFavoriteKeys(sourceId)
+    fun observeFavoriteKeys(sourceId: Long): Flow<List<String>> = lists.observeFavoriteKeys(Session.profileId, sourceId)
 
-    suspend fun isFavorite(sourceId: Long, key: String) = withContext(Dispatchers.IO) { lists.isFavorite(sourceId, key) > 0 }
+    suspend fun isFavorite(sourceId: Long, key: String) =
+        withContext(Dispatchers.IO) { lists.isFavorite(Session.profileId, sourceId, key) > 0 }
 
-    /** Bascule le favori ; renvoie le nouvel état. */
+    /** Bascule le favori (chaîne, film ou série) ; renvoie le nouvel état. */
     suspend fun toggleFavorite(sourceId: Long, key: String): Boolean = withContext(Dispatchers.IO) {
-        if (lists.isFavorite(sourceId, key) > 0) {
-            lists.removeFavorite(sourceId, key); false
+        val p = Session.profileId
+        if (lists.isFavorite(p, sourceId, key) > 0) {
+            lists.removeFavorite(p, sourceId, key); false
         } else {
-            lists.addFavorite(FavoriteEntity(sourceId, key, System.currentTimeMillis())); true
+            lists.addFavorite(FavoriteEntity(p, sourceId, key, System.currentTimeMillis())); true
         }
     }
 
     suspend fun markWatched(sourceId: Long, key: String) = withContext(Dispatchers.IO) {
-        lists.touchRecent(RecentEntity(sourceId, key, System.currentTimeMillis()))
-        lists.trimRecents(sourceId)
+        val p = Session.profileId
+        lists.touchRecent(RecentEntity(p, sourceId, key, System.currentTimeMillis()))
+        lists.trimRecents(p, sourceId)
     }
+
+    /**
+     * URL réelle à lire pour une référence de lecture : lien chiffré, film ou épisode Xtream
+     * (reconstruit à partir des identifiants de la source), ou chaîne de portail (lien créé à la demande).
+     */
+    suspend fun resolve(src: SourceEntity, ref: String): String = withContext(Dispatchers.IO) {
+        when {
+            ref.startsWith(XTREAM_MOVIE_PREFIX) || ref.startsWith(XTREAM_EPISODE_PREFIX) -> {
+                val c = xtream(src)
+                val rest = ref.substringAfter(':')
+                val id = rest.substringBeforeLast('.')
+                val ext = rest.substringAfterLast('.', "mp4")
+                if (ref.startsWith(XTREAM_MOVIE_PREFIX)) c.movieUrl(id.toLongOrNull() ?: 0, ext) else c.episodeUrl(id, ext)
+            }
+            else -> {
+                val url = Crypto.decrypt(ref) ?: throw SourceException.Format("Lien du flux illisible : actualisez la source.")
+                if (url.startsWith(STALKER_PREFIX)) stalker(src).createLink(url.removePrefix(STALKER_PREFIX)) else url
+            }
+        }
+    }
+
+    fun xtream(src: SourceEntity): XtreamClient = XtreamClient(
+        Crypto.decrypt(src.urlEnc) ?: throw SourceException.Format("Source illisible : ressaisissez-la."),
+        Crypto.decrypt(src.usernameEnc) ?: "", Crypto.decrypt(src.passwordEnc) ?: "",
+    )
+
+    private fun stalker(src: SourceEntity): StalkerClient = StalkerClient(
+        Crypto.decrypt(src.urlEnc) ?: throw SourceException.Format("Source illisible : ressaisissez-la."),
+        Crypto.decrypt(src.usernameEnc) ?: "",
+    )
 
     companion object {
         private const val BATCH = 500
         const val STALE_CATALOG_MS = 12 * 3600_000L
+        const val STALKER_PREFIX = "stalker:"
+        const val XTREAM_MOVIE_PREFIX = "xm:"
+        const val XTREAM_EPISODE_PREFIX = "xe:"
+        const val XTREAM_SERIES_PREFIX = "xs:"
+        const val M3U_SERIES_PREFIX = "ms:"
+
+        fun accountText(expiresAt: Long, max: Int): String {
+            val parts = ArrayList<String>()
+            if (expiresAt > 0) {
+                parts += "expire le " + java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(expiresAt))
+            }
+            if (max > 0) parts += "$max connexion${if (max > 1) "s" else ""} simultanée${if (max > 1) "s" else ""}"
+            return if (parts.isEmpty()) "" else " Abonnement : " + parts.joinToString(", ") + "."
+        }
 
         fun userMessage(e: Throwable): String = when (e) {
             is SourceException -> e.message ?: "Erreur de source."
@@ -338,5 +588,29 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             is OutOfMemoryError -> "Fichier trop volumineux pour cet appareil."
             else -> "Erreur inattendue (${e.javaClass.simpleName}). " + Redact.text(e.message).take(120)
         }
+    }
+}
+
+/** Classement des entrées d'une playlist : direct, film ou épisode, d'après la forme de l'URL et du nom. */
+object VodClassifier {
+    enum class Kind { LIVE, MOVIE, EPISODE }
+    data class Ep(val series: String, val season: Int, val episode: Int, val title: String?)
+
+    private val EP_RE = "(?i)^(.*?)[\\s._\\-|]*S(\\d{1,2})\\s*[._\\- ]?E(\\d{1,3})(.*)$".toRegex()
+
+    fun kindOf(url: String): Kind {
+        val l = url.lowercase()
+        return when {
+            l.contains("/movie/") -> Kind.MOVIE
+            l.contains("/series/") -> Kind.EPISODE
+            else -> Kind.LIVE
+        }
+    }
+
+    fun episodeOf(name: String): Ep {
+        val m = EP_RE.find(name.trim()) ?: return Ep(name.trim(), 1, 0, null)
+        val series = m.groupValues[1].trim().trimEnd('-', '|', '.', ':').trim().ifEmpty { name.trim() }
+        val rest = m.groupValues[4].trim().trimStart('-', '|', '.', ':').trim()
+        return Ep(series, m.groupValues[2].toInt(), m.groupValues[3].toInt(), rest.ifEmpty { null })
     }
 }

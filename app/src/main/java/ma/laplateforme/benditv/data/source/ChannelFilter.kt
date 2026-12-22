@@ -27,7 +27,8 @@ data class ChannelFilter(val kind: Kind, val value: String = "") {
 enum class SourceType(val label: String) {
     M3U_URL("Playlist M3U (URL)"),
     M3U_FILE("Fichier M3U local"),
-    XTREAM("Xtream Codes");
+    XTREAM("Xtream Codes"),
+    STALKER("Portail MAC (Stalker)");
 
     companion object {
         fun of(s: String?) = entries.firstOrNull { it.name == s } ?: M3U_URL

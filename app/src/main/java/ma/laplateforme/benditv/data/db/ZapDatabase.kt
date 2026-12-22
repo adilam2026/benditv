@@ -9,8 +9,9 @@ import androidx.room.RoomDatabase
     entities = [
         SourceEntity::class, ChannelEntity::class, FavoriteEntity::class,
         RecentEntity::class, ProgrammeEntity::class, EpgAliasEntity::class,
+        ProfileEntity::class, VodEntity::class, EpisodeEntity::class, ProgressEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class ZapDatabase : RoomDatabase() {
@@ -18,6 +19,9 @@ abstract class ZapDatabase : RoomDatabase() {
     abstract fun channels(): ChannelDao
     abstract fun userLists(): UserListDao
     abstract fun epg(): EpgDao
+    abstract fun vod(): VodDao
+    abstract fun progress(): ProgressDao
+    abstract fun profiles(): ProfileDao
 
     companion object {
         fun create(context: Context): ZapDatabase =

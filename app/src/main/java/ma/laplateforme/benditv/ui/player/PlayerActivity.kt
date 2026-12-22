@@ -42,12 +42,12 @@ import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.epg.NowNext
+import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.player.PlaybackIssue
 import ma.laplateforme.benditv.player.PlaybackProfile
 import ma.laplateforme.benditv.player.ZapEngine
 import ma.laplateforme.benditv.player.ZapMetrics
-import ma.laplateforme.benditv.security.Crypto
 import ma.laplateforme.benditv.util.Device
 import java.text.DateFormat
 import java.util.Date
@@ -338,11 +338,13 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         val src = source ?: return
         loadJob = lifecycleScope.launch {
             val ch = app.catalog.channel(row.id)
-            val url = withContext(Dispatchers.Default) { ch?.let { Crypto.decrypt(it.streamEnc) } }
+            val resolved = ch?.let { runCatching { app.catalog.resolve(src, it.streamEnc) } }
+            val url = resolved?.getOrNull()
             if (id != currentAttempt) return@launch // une pression plus récente a gagné
             if (ch == null || url == null) {
                 ZapMetrics.failed(id)
-                onIssue(PlaybackIssue(PlaybackIssue.Kind.UNKNOWN, "Chaîne illisible", "Lien du flux illisible : actualisez la source.", false))
+                val why = resolved?.exceptionOrNull()?.let { CatalogRepository.userMessage(it) } ?: "Lien du flux illisible : actualisez la source."
+                onIssue(PlaybackIssue(PlaybackIssue.Kind.UNKNOWN, "Chaîne illisible", why, false))
                 return@launch
             }
             engine.load(ZapEngine.StreamRequest(url, ch.userAgent, ch.referrer), id)

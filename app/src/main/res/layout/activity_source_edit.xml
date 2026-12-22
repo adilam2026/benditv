@@ -41,6 +41,7 @@
 
             <RadioButton android:id="@+id/typeUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Playlist M3U / M3U8 par URL" android:textColor="@color/text" android:textSize="@dimen/text_body" />
             <RadioButton android:id="@+id/typeXtream" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Xtream Codes (serveur, identifiant, mot de passe)" android:textColor="@color/text" android:textSize="@dimen/text_body" />
+            <RadioButton android:id="@+id/typeStalker" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Portail MAC (Stalker / Ministra)" android:textColor="@color/text" android:textSize="@dimen/text_body" />
             <RadioButton android:id="@+id/typeFile" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_item" android:padding="10dp" android:text="Fichier M3U sur l’appareil" android:textColor="@color/text" android:textSize="@dimen/text_body" />
         </RadioGroup>
 
@@ -78,6 +79,22 @@
             <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/password" />
             <EditText android:id="@+id/passField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="textPassword" />
         </LinearLayout>
+
+        <LinearLayout android:id="@+id/stalkerSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Adresse du portail" />
+            <EditText android:id="@+id/portalField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="http://serveur:8080/c/" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="textUri" />
+            <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Adresse MAC activée chez le fournisseur" />
+            <EditText android:id="@+id/macField" style="@style/ZapField" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="00:1A:79:XX:XX:XX" android:imeOptions="actionNext" android:importantForAutofill="no" android:inputType="textCapCharacters" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/detectNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textColor="@color/accent"
+            android:textSize="@dimen/text_small"
+            android:visibility="gone" />
 
         <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/epg_url" />
         <EditText
