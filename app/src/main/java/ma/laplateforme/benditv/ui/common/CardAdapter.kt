@@ -98,9 +98,13 @@ class CardAdapter(
         }
         h.image.scaleType = if (c.wide) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         if (c.image.isNullOrBlank()) {
+            // Sans affiche : un fond beige avec la petite icône au centre, plutôt qu'un cadre vide.
             h.image.dispose()
+            h.image.setBackgroundResource(R.color.panel_2)
+            h.image.scaleType = ImageView.ScaleType.CENTER
             h.image.setImageResource(R.drawable.ic_channel_placeholder)
         } else {
+            h.image.background = null
             h.image.load(c.image) {
                 placeholder(R.drawable.ic_channel_placeholder)
                 error(R.drawable.ic_channel_placeholder)

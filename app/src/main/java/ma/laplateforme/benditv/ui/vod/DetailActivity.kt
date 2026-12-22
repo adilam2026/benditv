@@ -94,7 +94,12 @@ class DetailActivity : AppCompatActivity() {
         info = text(14f, R.color.text_dim).apply { visibility = View.GONE }
         playButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "Lire", primary = true) {}.apply { isEnabled = false }
         favButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "☆ Favori") { toggleFavorite() }
-        restartButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "Depuis le début") {}.apply { visibility = View.GONE }
+        restartButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "Depuis le début") {}.apply {
+            visibility = View.GONE
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding((8 * d).toInt(), paddingTop, (8 * d).toInt(), paddingBottom)
+        }
         val bh = ((if (isTv) 50 else 48) * d).toInt()
         buttons = if (isTv) LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -259,7 +264,7 @@ class DetailActivity : AppCompatActivity() {
         val ep = episodes[index]
         playButton.text = when {
             last == null -> "Lire ${label(ep)}"
-            position > 0 -> "Reprendre ${label(ep)} · ${VodPlayer.format(position)}"
+            position > 0 -> "Reprendre ${shortLabel(ep)} · ${VodPlayer.format(position)}"
             else -> "Continuer : ${label(ep)}"
         }
         playButton.setOnClickListener { play(index, position) }
@@ -304,6 +309,9 @@ class DetailActivity : AppCompatActivity() {
         val items = slice.map { VodPlayer.Item(it.key, it.ref, v.name, label(it)) }
         VodPlayer.start(this, s.id, items, 0, position, v.poster, v.itemKey)
     }
+
+    /** Version courte pour le bouton : « S1 · Ép. 4 ». */
+    private fun shortLabel(e: VodRepository.Episode) = if (e.season > 0) "S${e.season} · Ép. ${e.episode}" else "Ép. ${e.episode}"
 
     private fun label(e: VodRepository.Episode): String {
         val num = if (e.season > 0) "S${e.season} E${e.episode}" else "E${e.episode}"
