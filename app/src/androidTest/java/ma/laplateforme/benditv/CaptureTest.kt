@@ -397,7 +397,14 @@ class CaptureTest {
                 p?.positionMs ?: 1_800_000, p?.durationMs ?: 5_400_000, p?.backdrop)
             return true
         }
-        if (resumeFirst("nosferatu")) {
+        // Film qui a reçu une vraie image horizontale (selon ce que le script a pu télécharger).
+        var wide = "nosferatu"
+        for (q in listOf("nosferatu", "mecano de la general", "metropolis", "sherlock junior")) {
+            val row = app.vod.search(src, q).firstOrNull() ?: continue
+            if (app.vod.progressOf(src, row.itemKey)?.backdrop != null) { wide = q; break }
+        }
+        println("BENDITV image horizontale réelle utilisée pour : $wide")
+        if (resumeFirst(wide)) {
             open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
             shot("06a-accueil-reprendre-image-horizontale")
         }
@@ -447,7 +454,7 @@ class CaptureTest {
         val gardiens = app.vod.search(src, "gardiens du desert").first { it.kind == VodEntity.SERIES }
         open(DetailActivity.intent(app, src.id, gardiens.id), 5000)
         shot("14-fiche-serie")
-        app.vod.search(src, "nosferatu").firstOrNull()?.let {
+        app.vod.search(src, wide).firstOrNull()?.let {
             open(DetailActivity.intent(app, src.id, it.id), 4500)
             shot("13a-fiche-image-horizontale")
         }
