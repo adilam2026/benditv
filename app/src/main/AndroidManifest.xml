@@ -28,6 +28,7 @@
             android:name=".ui.home.HomeActivity"
             android:exported="true"
             android:banner="@drawable/banner"
+            android:theme="@style/Theme.BendiTV.Starting"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -36,6 +37,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.playlists.PlaylistPickerActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.playlists.AddPlaylistActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="false"

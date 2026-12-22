@@ -105,5 +105,11 @@ class ZapApp : Application(), ImageLoaderFactory {
 
     companion object {
         fun get(context: Context): ZapApp = context.applicationContext as ZapApp
+
+        /** Vrai une fois la playlist choisie pendant ce lancement (le sélecteur ne s'affiche qu'une fois). */
+        @Volatile var playlistChosen = false
+
+        /** Vrai après l'animation d'ouverture (une seule fois par démarrage à froid). */
+        @Volatile var launchAnimated = false
     }
 }

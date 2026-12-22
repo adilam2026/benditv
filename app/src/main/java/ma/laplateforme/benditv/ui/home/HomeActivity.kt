@@ -1,70 +1,92 @@
 package ma.laplateforme.benditv.ui.home
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
-import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
+import ma.laplateforme.benditv.data.db.ProgressEntity
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.db.VodRow
-import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.ChannelFilter
+import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
+import ma.laplateforme.benditv.ui.common.Header
 import ma.laplateforme.benditv.ui.common.Nav
+import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.main.MainActivity
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
 import ma.laplateforme.benditv.ui.player.PlayerActivity
-import ma.laplateforme.benditv.ui.sources.SourceEditActivity
+import ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity
+import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
 import ma.laplateforme.benditv.ui.vod.DetailActivity
 import ma.laplateforme.benditv.ui.vod.VodPlayer
 import ma.laplateforme.benditv.util.Device
 
 /**
- * Accueil : tout ce qui compte en un coup d'œil, chargé depuis la base locale (instantané).
- * Reprendre, favoris, films et séries récents. Le catalogue s'actualise en arrière-plan.
+ * Accueil. Au lancement :
+ * - aucune playlist → logo et « Ajouter ma première playlist » ;
+ * - une seule → elle s'ouvre directement ;
+ * - plusieurs → « Choisir ma playlist » d'abord (la dernière utilisée est présélectionnée).
+ * Le démarrage automatique sur la dernière chaîne ne vient qu'après ce choix.
+ * Rangées : Reprendre, Mes chaînes favorites, Vus récemment, Derniers films, Dernières séries.
  */
 class HomeActivity : AppCompatActivity() {
     private lateinit var app: ZapApp
     private lateinit var rows: LinearLayout
-    private lateinit var header: TextView
+    private lateinit var header: Header
     private var isTv = false
     private var autoStartDone = false
     private var staleChecked = false
+    private var pickerShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
         isTv = Device.isTv(this)
         autoStartDone = savedInstanceState != null
-        val pad = Nav.dp(this, if (isTv) 32 else 14)
+        if (intent.getBooleanExtra(EXTRA_PLAYLIST_CHOSEN, false)) ZapApp.playlistChosen = true
+        val pad = Ui.dp(this, if (isTv) 28 else 14)
         rows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        header = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@HomeActivity, R.color.text_dim))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(pad, Ui.dp(this@HomeActivity, 4), pad, pad)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(rows)
         }
-        Nav.setContent(this, scroll, Nav.Tab.HOME)
+        header = Nav.setContent(this, scroll, Nav.Tab.HOME)
+        if (savedInstanceState == null && !ZapApp.launchAnimated) {
+            ZapApp.launchAnimated = true
+            playLaunchAnimation()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_PLAYLIST_CHOSEN, false)) {
+            ZapApp.playlistChosen = true
+            autoStartDone = false
+            staleChecked = false
+        }
     }
 
     override fun onResume() {
@@ -72,16 +94,73 @@ class HomeActivity : AppCompatActivity() {
         load()
     }
 
+    // ------------------------------------------------------------------ Animation de lancement
+
+    /**
+     * Environ une seconde au démarrage à froid : le logo se dessine au centre puis glisse vers
+     * sa place dans l'en-tête. Rien si l'utilisateur a désactivé les animations du système.
+     */
+    private fun playLaunchAnimation() {
+        if (LogoView.reducedMotion(this)) return
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Ui.color(this@HomeActivity, R.color.bg))
+            isClickable = true
+        }
+        val big = LogoView(this, withWordmark = true)
+        val h = Ui.dp(this, if (isTv) 96 else 72)
+        overlay.addView(big, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h, Gravity.CENTER))
+        addContentView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        header.logo.alpha = 0f
+        overlay.post {
+            big.play(650) {
+                val target = header.logo
+                val from = IntArray(2).also { big.getLocationInWindow(it) }
+                val to = IntArray(2).also { target.getLocationInWindow(it) }
+                val scale = if (big.height > 0) target.height.toFloat() / big.height else 1f
+                big.pivotX = 0f; big.pivotY = 0f
+                AnimatorSet().apply {
+                    playTogether(
+                        ObjectAnimator.ofFloat(big, View.TRANSLATION_X, (to[0] - from[0]).toFloat()),
+                        ObjectAnimator.ofFloat(big, View.TRANSLATION_Y, (to[1] - from[1]).toFloat()),
+                        ObjectAnimator.ofFloat(big, View.SCALE_X, scale),
+                        ObjectAnimator.ofFloat(big, View.SCALE_Y, scale),
+                        ObjectAnimator.ofArgb(overlay, "backgroundColor", Ui.color(this@HomeActivity, R.color.bg), 0x00000000),
+                    )
+                    duration = 350
+                    interpolator = DecelerateInterpolator()
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            target.alpha = 1f
+                            (overlay.parent as? ViewGroup)?.removeView(overlay)
+                        }
+                    })
+                    start()
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Choix de la playlist
+
     private fun load() {
         lifecycleScope.launch {
             val settings = app.prefs.current()
             val sources = app.catalog.allSources()
-            val src = sources.firstOrNull { it.id == settings.activeSourceId } ?: sources.firstOrNull()
             rows.removeAllViews()
-            if (src == null) {
-                showWelcome()
+            rows.gravity = Gravity.NO_GRAVITY
+            if (sources.isEmpty()) { showWelcome(); return@launch }
+            if (sources.size == 1) {
+                val only = sources[0]
+                if (settings.activeSourceId != only.id) app.prefs.setActiveSource(only.id)
+                ZapApp.playlistChosen = true
+            } else if (!ZapApp.playlistChosen) {
+                // Retour depuis le sélecteur sans choix : on quitte plutôt que de boucler.
+                if (pickerShown) { finish(); return@launch }
+                pickerShown = true
+                startActivity(Intent(this@HomeActivity, PlaylistPickerActivity::class.java))
                 return@launch
             }
+            val src = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.first()
             if (!staleChecked) {
                 staleChecked = true
                 app.refreshIfStale(src)
@@ -92,55 +171,76 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(Intent(this@HomeActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_AUTOSTART, true))
                 }
             }
-            header.text = buildString {
-                append(src.name)
-                append(" · ${src.channelCount} chaînes")
-                if (src.movieCount > 0) append(" · ${src.movieCount} films")
-                if (src.seriesCount > 0) append(" · ${src.seriesCount} séries")
-                CatalogRepository.accountText(src.expiresAt, src.maxConnections).takeIf { it.isNotEmpty() }?.let { append("\n" + it.trim()) }
-            }
-            rows.addView(header)
-            buildRows(src, settings.lastChannelKey?.takeIf { settings.lastSourceId == src.id }, settings.lastChannelName)
+            buildRows(src)
         }
     }
 
-    private suspend fun buildRows(src: SourceEntity, lastKey: String?, lastName: String?) {
-        // Reprendre : dernière chaîne + films et épisodes en cours.
-        val resume = ArrayList<Card>()
-        if (lastKey != null) {
-            app.catalog.channelByKey(src, lastKey)?.let { ch ->
-                resume += Card("live:${ch.id}", lastName ?: ch.name, "Direct · ${ch.groupTitle}", ch.logo, wide = true, badge = "EN DIRECT", payload = ch.id)
-            }
-        }
-        for (p in app.vod.continueWatching(src)) {
+    // ------------------------------------------------------------------ Rangées
+
+    private suspend fun buildRows(src: SourceEntity) {
+        // Reprendre : films et épisodes en cours, une seule entrée par série.
+        val seenSeries = HashSet<String>()
+        val resume = app.vod.continueWatching(src).filter { p -> p.seriesKey == null || seenSeries.add(p.seriesKey) }
+        addRow("Reprendre", resume.map { p ->
             val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
-            resume += Card("p:${p.itemKey}", p.title, p.subtitle ?: "Reprendre", p.poster, progress = pct, wide = true, payload = p)
+            Card("p:${p.itemKey}", p.title, resumeLabel(p), p.poster, progress = pct, wide = true, payload = p)
+        })
+
+        val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
+        addRow("Mes chaînes favorites", fav.map { Card("live:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) })
+
+        // Vus récemment : chaînes réellement regardées. Une fiche consultée ne compte pas, et les films
+        // ou épisodes en cours restent dans Reprendre : aucun doublon entre les deux rangées.
+        val recent = app.catalog.rows(src, ChannelFilter.RESUME).take(20)
+        addRow("Vus récemment", recent.map { Card("r:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) })
+
+        // Derniers ajouts : uniquement quand la date d'ajout est connue (jamais inventée).
+        addRow("Derniers films ajoutés", app.vod.latest(src, VodEntity.MOVIE).filter { it.addedAt > 0 }.map(::vodCard)) {
+            Nav.open(this, Nav.Tab.MOVIES)
         }
-        addRow("Reprendre", resume)
-
-        val favChannels = app.catalog.rows(src, ChannelFilter.FAVORITES).take(30)
-        addRow("Chaînes favorites", favChannels.map { Card("live:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = it.id) })
-
-        addRow("Films favoris", app.vod.favorites(src, VodEntity.MOVIE).map(::vodCard))
-        addRow("Séries favorites", app.vod.favorites(src, VodEntity.SERIES).map(::vodCard))
-        addRow("Films récemment ajoutés", app.vod.latest(src, VodEntity.MOVIE).map(::vodCard))
-        addRow("Séries récemment ajoutées", app.vod.latest(src, VodEntity.SERIES).map(::vodCard))
-
-        if (rows.childCount <= 1) {
-            rows.addView(text("Votre catalogue est prêt. Ouvrez Direct, Films ou Séries pour commencer.", 16f))
+        addRow("Dernières séries ajoutées", app.vod.latest(src, VodEntity.SERIES).filter { it.addedAt > 0 }.map(::vodCard)) {
+            Nav.open(this, Nav.Tab.SERIES)
         }
-        // Premier élément focalisable sur TV.
-        if (isTv) rows.post { (rows.getChildAt(2) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } } }
+
+        if (rows.childCount == 0) {
+            rows.addView(Ui.text(this, "Votre playlist est prête. Ouvrez Direct, Films ou Séries pour commencer.", 16f, R.color.text_dim).apply {
+                setPadding(0, Ui.dp(this@HomeActivity, 24), 0, 0)
+            })
+        }
+        if (isTv) rows.post { (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } } }
     }
+
+    /** « Reprendre S1 · Ép. 4 » pour un épisode, sinon le temps restant. */
+    private fun resumeLabel(p: ProgressEntity): String {
+        if (p.seriesKey != null) {
+            EP.find(p.subtitle.orEmpty())?.let { m ->
+                val s = m.groupValues[1]; val e = m.groupValues[2]
+                return if (s.isNotEmpty()) "Reprendre S$s · Ép. $e" else "Reprendre Ép. $e"
+            }
+            return "Reprendre l'épisode"
+        }
+        val left = (p.durationMs - p.positionMs) / 60_000
+        return if (p.durationMs > 0 && left > 0) "Reste $left min" else "Reprendre"
+    }
+
+    private data class LiveCard(val id: Long, val filter: ChannelFilter)
 
     private fun vodCard(v: VodRow) = Card(
-        "v:${v.id}", v.name, listOfNotNull(v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }).joinToString(" · "),
+        "v:${v.id}", v.displayTitle,
+        listOfNotNull(v.releaseYear?.toString() ?: v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }).joinToString(" · "),
         v.poster, payload = v,
     )
 
-    private fun addRow(title: String, cards: List<Card>) {
+    private fun addRow(title: String, cards: List<Card>, seeAll: (() -> Unit)? = null) {
         if (cards.isEmpty()) return
-        rows.addView(text(title, 18f, bold = true).apply { setPadding(0, Nav.dp(this@HomeActivity, 16), 0, Nav.dp(this@HomeActivity, 6)) })
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@HomeActivity, 16), 0, Ui.dp(this@HomeActivity, 6))
+            addView(Ui.title(this@HomeActivity, title, if (isTv) 20f else 18f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (seeAll != null) addView(Ui.button(this@HomeActivity, "Tout voir") { seeAll() })
+        }
+        rows.addView(line)
         val adapter = CardAdapter(onClick = ::open, widthDp = if (isTv) 130 else 104)
         val rv = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
@@ -159,43 +259,38 @@ class HomeActivity : AppCompatActivity() {
             val settings = app.prefs.current()
             val src = app.catalog.source(settings.activeSourceId) ?: app.catalog.allSources().firstOrNull() ?: return@launch
             when (val p = card.payload) {
-                is Long -> startActivity(PlayerActivity.intent(this@HomeActivity, src.id, ChannelFilter.FAVORITES, p, settings.profile))
+                is LiveCard -> startActivity(PlayerActivity.intent(this@HomeActivity, src.id, p.filter, p.id, settings.profile))
                 is VodRow -> startActivity(DetailActivity.intent(this@HomeActivity, src.id, p.id))
-                is ma.laplateforme.benditv.data.db.ProgressEntity -> VodPlayer.resume(this@HomeActivity, src, p)
+                is ProgressEntity -> VodPlayer.resume(this@HomeActivity, src, p)
             }
         }
     }
 
+    // ------------------------------------------------------------------ Aucune playlist
+
     private fun showWelcome() {
-        rows.gravity = Gravity.CENTER
-        rows.addView(text("Bienvenue sur BendiTV", 26f, bold = true).apply { gravity = Gravity.CENTER })
-        rows.addView(text("Ajoutez votre abonnement IPTV : lien M3U, compte Xtream ou portail MAC. BendiTV ne fournit aucune chaîne.", 15f).apply {
+        rows.gravity = Gravity.CENTER_HORIZONTAL
+        rows.addView(View(this), LinearLayout.LayoutParams(1, Ui.dp(this, if (isTv) 60 else 80)))
+        rows.addView(LogoView(this, withWordmark = true).apply { progress = 1f },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, if (isTv) 80 else 64)))
+        rows.addView(Ui.text(this, "Ajoutez votre abonnement IPTV pour commencer. BendiTV est un lecteur : il ne fournit aucune chaîne.", 15f, R.color.text_dim).apply {
             gravity = Gravity.CENTER
-            setPadding(0, Nav.dp(this@HomeActivity, 10), 0, Nav.dp(this@HomeActivity, 20))
+            setPadding(0, Ui.dp(this@HomeActivity, 18), 0, Ui.dp(this@HomeActivity, 22))
         })
-        val add = Button(this).apply {
-            text = "Ajouter une source"
-            setOnClickListener { startActivity(Intent(this@HomeActivity, SourceEditActivity::class.java)) }
+        val add = Ui.button(this, "Ajouter ma première playlist", primary = true) {
+            startActivity(Intent(this, AddPlaylistActivity::class.java))
         }
-        val qr = Button(this).apply {
-            text = "Ajouter depuis mon téléphone (QR code)"
-            setOnClickListener { startActivity(Intent(this@HomeActivity, PairingActivity::class.java)) }
-        }
-        rows.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Nav.dp(this@HomeActivity, 10) })
-        rows.addView(qr)
+        rows.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@HomeActivity, 10)
+        })
+        if (isTv) rows.addView(Ui.button(this, "Ajouter depuis mon téléphone") {
+            startActivity(Intent(this, PairingActivity::class.java))
+        })
         add.requestFocus()
     }
 
-    private fun text(s: String, size: Float, bold: Boolean = false) = TextView(this).apply {
-        text = s
-        setTextColor(ContextCompat.getColor(this@HomeActivity, R.color.text))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+    companion object {
+        const val EXTRA_PLAYLIST_CHOSEN = "playlist_chosen"
+        private val EP = "(?:S(\\d+)\\s*)?E(\\d+)".toRegex()
     }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-    }
-
 }

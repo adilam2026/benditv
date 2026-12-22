@@ -117,7 +117,7 @@ class MainActivity : AppCompatActivity() {
             if (isTv) visibility = View.GONE
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
-        emptyAction.setOnClickListener { startActivity(Intent(this, SourceEditActivity::class.java)) }
+        emptyAction.setOnClickListener { startActivity(Intent(this, ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity::class.java)) }
 
         setupCategories()
         setupChannels()

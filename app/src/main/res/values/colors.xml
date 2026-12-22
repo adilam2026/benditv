@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Palette BendiTV 2.1 : fond prune-ardoise, surfaces plus claires, texte ivoire,
+     accents orange et corail. Contrastes vérifiés pour la lecture à 3 m (TV). -->
 <resources>
-    <color name="brand_bg">#0A0E17</color>
-    <color name="bg">#0A0E17</color>
-    <color name="panel">#131A28</color>
-    <color name="panel_focus">#1E2A40</color>
-    <color name="accent">#2FD4C0</color>
-    <color name="text">#EEF2F8</color>
-    <color name="text_dim">#9AA6BC</color>
-    <color name="danger">#FF6B6B</color>
+    <color name="brand_bg">#1E1A26</color>
+    <color name="bg">#1E1A26</color>
+    <color name="bg_deep">#16131D</color>
+    <color name="panel">#2A2433</color>
+    <color name="panel_2">#352E40</color>
+    <color name="panel_focus">#433950</color>
+    <color name="accent">#FF8A3D</color>
+    <color name="accent_2">#FF6B5E</color>
+    <color name="accent_soft">#33FF8A3D</color>
+    <color name="text">#F7F0E3</color>
+    <color name="text_dim">#C2B8AA</color>
+    <color name="text_faint">#8F8597</color>
+    <color name="danger">#FF6B5E</color>
+    <color name="success">#7FD49B</color>
     <color name="warning">#FFC857</color>
-    <color name="overlay">#CC0B0F1A</color>
-    <color name="accent_dark">#0A0E17</color>
+    <color name="overlay">#E61E1A26</color>
+    <color name="accent_dark">#1E1A26</color>
+    <color name="focus_inner">#16131D</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
 </resources>

@@ -8,11 +8,19 @@
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/text_dim</item>
         <item name="android:textColor">@color/text</item>
-        <item name="android:statusBarColor">@color/black</item>
-        <item name="android:navigationBarColor">@color/black</item>
+        <item name="android:statusBarColor">@color/bg_deep</item>
+        <item name="android:navigationBarColor">@color/bg_deep</item>
         <item name="buttonStyle">@style/ZapButton</item>
         <item name="android:buttonStyle">@style/ZapButton</item>
         <item name="alertDialogTheme">@style/ZapDialog</item>
+    </style>
+
+    <!-- Écran de démarrage système (Android 12+ natif, rétroporté avant) : fond prune et logo,
+         relayé ensuite par l'animation du logo dans l'accueil. -->
+    <style name="Theme.BendiTV.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.BendiTV</item>
     </style>
 
     <style name="Theme.BendiTV.Player">

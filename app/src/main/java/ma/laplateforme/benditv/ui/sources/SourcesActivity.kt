@@ -41,7 +41,7 @@ class SourcesActivity : AppCompatActivity() {
         val addButton = findViewById<Button>(R.id.addButton)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
-        addButton.setOnClickListener { startActivity(Intent(this, SourceEditActivity::class.java)) }
+        addButton.setOnClickListener { startActivity(Intent(this, ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity::class.java)) }
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
 
         lifecycleScope.launch {
