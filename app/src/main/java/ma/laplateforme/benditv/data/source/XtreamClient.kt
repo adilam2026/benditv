@@ -17,11 +17,11 @@ class XtreamClient(server: String, private val username: String, private val pas
     data class Account(val expiresAt: Long, val maxConnections: Int, val status: String?)
     data class Movie(
         val id: Long, val name: String, val categoryId: String, val icon: String?,
-        val rating: String?, val ext: String, val added: Long, val year: String?,
+        val rating: String?, val ext: String, val added: Long, val year: String?, val genre: String? = null,
     )
     data class Series(
         val id: Long, val name: String, val categoryId: String, val cover: String?,
-        val rating: String?, val plot: String?, val year: String?, val added: Long,
+        val rating: String?, val plot: String?, val year: String?, val added: Long, val genre: String? = null,
     )
     data class Episode(
         val id: String, val season: Int, val episode: Int, val title: String, val ext: String,
@@ -167,6 +167,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                 ext = m["container_extension"].orEmpty().ifBlank { "mp4" },
                 added = (m["added"]?.toLongOrNull() ?: 0L) * 1000L,
                 year = m["year"]?.takeIf { it.isNotBlank() } ?: yearOf(m["name"]),
+                genre = m["genre"]?.takeIf { it.isNotBlank() },
             )
         )
         true
@@ -185,6 +186,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                 plot = m["plot"]?.takeIf { it.isNotBlank() },
                 year = (m["releaseDate"] ?: m["release_date"])?.take(4)?.takeIf { it.length == 4 } ?: yearOf(m["name"]),
                 added = (m["last_modified"]?.toLongOrNull() ?: 0L) * 1000L,
+                genre = m["genre"]?.takeIf { it.isNotBlank() },
             )
         )
         true

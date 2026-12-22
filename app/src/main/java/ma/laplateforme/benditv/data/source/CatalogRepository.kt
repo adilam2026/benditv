@@ -71,6 +71,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     suspend fun allSources() = sources.all()
     suspend fun source(id: Long) = sources.get(id)
 
+    /** Mémorise la playlist ouverte en dernier (présélection du sélecteur). */
+    suspend fun markUsed(id: Long) = withContext(Dispatchers.IO) { sources.touchUsed(id, System.currentTimeMillis()) }
+
+    suspend fun rename(id: Long, name: String) = withContext(Dispatchers.IO) { sources.rename(id, name.trim()) }
+
     // ---------------------------------------------------------------- Sources
 
     suspend fun addSource(form: SourceForm): Long = withContext(Dispatchers.IO) {
@@ -122,6 +127,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             vod.deleteSource(id)
             vod.deleteSourceEpisodes(id)
             db.progress().deleteSource(id)
+            db.pinned().deleteSource(id)
             lists.deleteFavorites(id)
             lists.deleteRecents(id)
             db.epg().deleteProgrammes(id)
@@ -169,6 +175,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val msg = userMessage(e)
             val kept = if (src.channelCount > 0) " Le catalogue précédent (${src.channelCount} chaînes) est conservé." else ""
             sources.setStatus(sourceId, "Échec : $msg", src.lastRefreshAt)
+            sources.setErrorKind(sourceId, errorKind(e))
             SafeLog.w("Actualisation échouée : ${e.javaClass.simpleName}")
             return Outcome(false, "Échec de l'actualisation : $msg$kept")
         }
@@ -186,6 +193,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                     expiresAt = result.expiresAt ?: fresh.expiresAt,
                     maxConnections = result.maxConnections ?: fresh.maxConnections,
                     accountStatus = result.accountStatus ?: fresh.accountStatus,
+                    lastErrorKind = null,
                 )
             )
             if (result.vodDone) {
@@ -336,6 +344,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         val seenSeries = HashMap<String, Int>()
         var movies = 0
         var vodIndex = 0
+        // Une playlist M3U ne donne pas de date d'ajout : on date seulement ce qui apparaît
+        // après un premier import (jamais de date inventée au premier chargement).
+        val previous = if (dryRun) emptyMap() else vod.previousAddedBlocking(src.id, src.vodGeneration).associate { it.itemKey to it.addedAt }
+        val now = System.currentTimeMillis()
+        fun addedFor(key: String): Long = if (previous.isEmpty()) 0L else previous[key] ?: now
         fun flushVod() {
             if (vodBatch.isNotEmpty()) {
                 val copy = ArrayList(vodBatch); vodBatch.clear()
@@ -354,12 +367,13 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                     VodClassifier.Kind.MOVIE -> {
                         movies++
                         if (!dryRun) {
-                            vodBatch += VodEntity(
+                            val key = "m:" + Text.norm(c.name)
+                            vodBatch += withMeta(VodEntity(
                                 sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE, sortIndex = vodIndex++,
-                                itemKey = "m:" + Text.norm(c.name), name = c.name, nameNorm = Text.norm(c.name),
+                                itemKey = key, name = c.name, nameNorm = Text.norm(c.name),
                                 category = c.group, poster = c.logo, rating = null, year = XtreamClient.yearOf(c.name),
-                                addedAt = 0, streamEnc = Crypto.encrypt(c.url)!!,
-                            )
+                                addedAt = addedFor(key), streamEnc = Crypto.encrypt(c.url)!!,
+                            ), null)
                         }
                     }
                     VodClassifier.Kind.EPISODE -> {
@@ -367,12 +381,12 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         val seriesKey = "s:" + Text.norm(ep.series)
                         val count = seenSeries[seriesKey]
                         if (count == null && !dryRun) {
-                            vodBatch += VodEntity(
+                            vodBatch += withMeta(VodEntity(
                                 sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES, sortIndex = vodIndex++,
                                 itemKey = seriesKey, name = ep.series, nameNorm = Text.norm(ep.series),
                                 category = c.group, poster = c.logo, rating = null, year = XtreamClient.yearOf(ep.series),
-                                addedAt = 0, streamEnc = M3U_SERIES_PREFIX + seriesKey,
-                            )
+                                addedAt = addedFor(seriesKey), streamEnc = M3U_SERIES_PREFIX + seriesKey,
+                            ), null)
                         }
                         val n = (count ?: 0) + 1
                         seenSeries[seriesKey] = n
@@ -422,14 +436,14 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val order = cats.withIndex().associate { it.value.id to it.index.coerceAtMost(1999) }
             client.movies(onError = {}) { m ->
                 push(
-                    VodEntity(
+                    withMeta(VodEntity(
                         sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE,
                         sortIndex = (order[m.categoryId] ?: 1999) * 1_000_000 + movies,
                         itemKey = "m:x:${m.id}", name = m.name, nameNorm = Text.norm(m.name),
                         category = name[m.categoryId]?.takeIf { it.isNotBlank() } ?: "Films",
                         poster = m.icon, rating = m.rating, year = m.year, addedAt = m.added,
                         streamEnc = XTREAM_MOVIE_PREFIX + m.id + "." + m.ext,
-                    )
+                    ), m.genre)
                 )
                 movies++
             }
@@ -441,20 +455,30 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val order = cats.withIndex().associate { it.value.id to it.index.coerceAtMost(1999) }
             client.series(onError = {}) { s ->
                 push(
-                    VodEntity(
+                    withMeta(VodEntity(
                         sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES,
                         sortIndex = (order[s.categoryId] ?: 1999) * 1_000_000 + series,
                         itemKey = "s:x:${s.id}", name = s.name, nameNorm = Text.norm(s.name),
                         category = name[s.categoryId]?.takeIf { it.isNotBlank() } ?: "Séries",
                         poster = s.cover, rating = s.rating, year = s.year, addedAt = s.added,
                         streamEnc = XTREAM_SERIES_PREFIX + s.id, plot = s.plot,
-                    )
+                    ), s.genre)
                 )
                 series++
             }
         }.onFailure { if (it is SourceException.Auth) throw it }
         if (batch.isNotEmpty()) db.runInTransaction(Runnable { vod.insertAllBlocking(ArrayList(batch)) })
         return movies to series
+    }
+
+    /** Titre propre, étiquettes (langue, qualité), genres, année et regroupement des versions. */
+    private fun withMeta(v: VodEntity, sourceGenre: String?): VodEntity {
+        val info = VodMeta.parse(v.name, v.category, sourceGenre, v.year)
+        return v.copy(
+            titleClean = info.title.ifBlank { v.name }.ifBlank { "?" },
+            tags = info.tagsField, genres = info.genresField, releaseYear = info.year,
+            ratingNum = VodMeta.rating(v.rating), groupKey = info.groupKey,
+        )
     }
 
     private fun flush(batch: ArrayList<ChannelEntity>) {
@@ -579,6 +603,20 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             }
             if (max > 0) parts += "$max connexion${if (max > 1) "s" else ""} simultanée${if (max > 1) "s" else ""}"
             return if (parts.isEmpty()) "" else " Abonnement : " + parts.joinToString(", ") + "."
+        }
+
+        const val ERR_NETWORK = "network"
+        const val ERR_AUTH = "auth"
+        const val ERR_SERVER = "server"
+        const val ERR_FORMAT = "format"
+
+        /** Nature d'un échec, pour l'état affiché sur la carte de la playlist. */
+        fun errorKind(e: Throwable): String = when (e) {
+            is SourceException.Auth -> ERR_AUTH
+            is SourceException.HttpStatus -> ERR_SERVER
+            is SourceException.Format -> ERR_FORMAT
+            is java.io.IOException -> ERR_NETWORK
+            else -> ERR_FORMAT
         }
 
         fun userMessage(e: Throwable): String = when (e) {

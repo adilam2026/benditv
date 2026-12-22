@@ -43,6 +43,9 @@ jobs:
           export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/zaptv-release.jks"
           ./gradlew --no-daemon assembleRelease
           rm -f "$RUNNER_TEMP/zaptv-release.jks"
+          # Empreinte publique du certificat (non secrète) : permet de vérifier la clé utilisée.
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | grep -i 'SHA-256' || true
 
       - name: Publier la Release
         env:

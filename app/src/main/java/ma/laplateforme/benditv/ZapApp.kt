@@ -56,6 +56,8 @@ class ZapApp : Application(), ImageLoaderFactory {
                 Session.hideAdult = user.profileKids || user.hasPin
             }
         }
+        // Après une mise à jour : complète titres propres, genres et années du catalogue existant.
+        appScope.launch { runCatching { vod.backfillMeta() } }
     }
 
     /** Change de profil (favoris, reprise et historique séparés). */

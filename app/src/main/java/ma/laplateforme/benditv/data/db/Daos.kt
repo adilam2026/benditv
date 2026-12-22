@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -43,6 +45,15 @@ interface SourceDao {
 
     @Query("DELETE FROM sources WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("UPDATE sources SET lastUsedAt = :at WHERE id = :id")
+    suspend fun touchUsed(id: Long, at: Long)
+
+    @Query("UPDATE sources SET lastErrorKind = :kind WHERE id = :id")
+    suspend fun setErrorKind(id: Long, kind: String?)
+
+    @Query("UPDATE sources SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
 }
 
 @Dao
@@ -142,7 +153,7 @@ interface UserListDao {
     suspend fun deleteProfileRecents(p: Long)
 }
 
-private const val VOD_COLUMNS = "v.id, v.kind, v.itemKey, v.name, v.category, v.poster, v.rating, v.year"
+const val VOD_COLUMNS = "v.id, v.kind, v.itemKey, v.name, v.category, v.poster, v.rating, v.year, v.titleClean, v.tags, v.releaseYear, v.addedAt, v.groupKey, 1 AS versions"
 
 @Dao
 interface VodDao {
@@ -196,6 +207,35 @@ interface VodDao {
 
     @Query("DELETE FROM vod WHERE sourceId = :s")
     suspend fun deleteSource(s: Long)
+
+    /** Parcours filtré, trié et paginé (catalogue complet, sans limite fixe). */
+    @RawQuery
+    suspend fun browse(q: SupportSQLiteQuery): List<VodRow>
+
+    @RawQuery
+    suspend fun count(q: SupportSQLiteQuery): Int
+
+    @RawQuery
+    suspend fun intList(q: SupportSQLiteQuery): List<Int>
+
+    @Query("SELECT COUNT(*) FROM vod WHERE sourceId = :s AND generation = :g AND kind = :kind")
+    suspend fun total(s: Long, g: Int, kind: Int): Int
+
+    @Query("SELECT genres FROM vod WHERE sourceId = :s AND generation = :g AND kind = :kind AND genres IS NOT NULL GROUP BY genres")
+    suspend fun genreFields(s: Long, g: Int, kind: Int): List<String>
+
+    @Query("SELECT $VOD_COLUMNS FROM vod v WHERE v.sourceId = :s AND v.generation = :g AND v.groupKey = :group AND v.groupKey != '' ORDER BY v.sortIndex")
+    suspend fun versions(s: Long, g: Int, group: String): List<VodRow>
+
+    /** Clés et dates d'ajout du catalogue précédent (pour dater les nouveautés d'une playlist M3U). */
+    @Query("SELECT itemKey, addedAt FROM vod WHERE sourceId = :s AND generation = :g")
+    fun previousAddedBlocking(s: Long, g: Int): List<KeyDate>
+
+    @Query("SELECT id, name, category, year, rating, plot FROM vod WHERE titleClean = '' LIMIT :limit")
+    suspend fun missingMeta(limit: Int): List<MetaInput>
+
+    @Query("UPDATE vod SET titleClean = :title, tags = :tags, genres = :genres, releaseYear = :year, ratingNum = :rating, groupKey = :group WHERE id = :id")
+    fun setMeta(id: Long, title: String, tags: String?, genres: String?, year: Int?, rating: Double?, group: String)
 
     @Query("DELETE FROM episodes WHERE sourceId = :s")
     suspend fun deleteSourceEpisodes(s: Long)
@@ -287,4 +327,25 @@ interface EpgDao {
 
     @Query("UPDATE sources SET epgGeneration = :g, epgRefreshAt = :at, epgStatus = :status WHERE id = :s")
     suspend fun commitGeneration(s: Long, g: Int, at: Long, status: String)
+}
+
+data class KeyDate(val itemKey: String, val addedAt: Long)
+data class MetaInput(val id: Long, val name: String, val category: String, val year: String?, val rating: String?, val plot: String?)
+
+@Dao
+interface PinnedDao {
+    @Query("SELECT groupTitle FROM pinned_groups WHERE profileId = :p AND sourceId = :s ORDER BY pinnedAt")
+    suspend fun titles(p: Long, s: Long): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun pin(e: PinnedGroupEntity)
+
+    @Query("DELETE FROM pinned_groups WHERE profileId = :p AND sourceId = :s AND groupTitle = :g")
+    suspend fun unpin(p: Long, s: Long, g: String)
+
+    @Query("DELETE FROM pinned_groups WHERE sourceId = :s")
+    suspend fun deleteSource(s: Long)
+
+    @Query("DELETE FROM pinned_groups WHERE profileId = :p")
+    suspend fun deleteProfile(p: Long)
 }

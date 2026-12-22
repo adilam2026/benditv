@@ -37,6 +37,10 @@ data class SourceEntity(
     /** Connexions simultanées autorisées (0 = inconnu). Le préchargement exige au moins 2. */
     val maxConnections: Int = 0,
     val accountStatus: String? = null,
+    /** Dernière ouverture par l'utilisateur : présélection dans « Choisir ma playlist ». */
+    val lastUsedAt: Long = 0,
+    /** Nature du dernier échec : « network », « auth », « expired » ou null (succès). */
+    val lastErrorKind: String? = null,
 )
 
 @Entity(
@@ -126,6 +130,16 @@ data class VodEntity(
     /** Film : URL du flux chiffrée. Série : identifiant Xtream ou clé de série M3U (non sensible). */
     val streamEnc: String,
     val plot: String? = null,
+    /** Titre lisible, sans préfixes techniques ni année. */
+    val titleClean: String = "",
+    /** Libellés de langue et qualité extraits du titre (« EN-AR · 4K »). */
+    val tags: String? = null,
+    /** Genres reconnus, forme « |action|drame| » (null si inconnus). */
+    val genres: String? = null,
+    val releaseYear: Int? = null,
+    val ratingNum: Double? = null,
+    /** Regroupement des versions d'une même œuvre (titre + année identiques), sinon la clé de l'élément. */
+    val groupKey: String = "",
 ) {
     companion object {
         const val MOVIE = 0
@@ -143,7 +157,16 @@ data class VodRow(
     val poster: String?,
     val rating: String?,
     val year: String?,
-)
+    val titleClean: String = "",
+    val tags: String? = null,
+    val releaseYear: Int? = null,
+    val addedAt: Long = 0,
+    val groupKey: String = "",
+    /** Nombre de versions regroupées sous cette affiche (1 = une seule). */
+    val versions: Int = 1,
+) {
+    val displayTitle: String get() = titleClean.ifBlank { name }
+}
 
 /** Épisode d'une série issue d'une playlist M3U (pour Xtream, les épisodes sont lus à la demande). */
 @Entity(
@@ -210,3 +233,7 @@ data class ProgrammeRow(
 /** Correspondance nom d'affichage XMLTV → identifiant, pour les chaînes sans tvg-id. */
 @Entity(tableName = "epg_aliases", primaryKeys = ["sourceId", "gen", "nameNorm"])
 data class EpgAliasEntity(val sourceId: Long, val gen: Int, val nameNorm: String, val epgChannel: String)
+
+/** Bouquet (groupe de chaînes) épinglé par un profil, pour une playlist donnée. */
+@Entity(tableName = "pinned_groups", primaryKeys = ["profileId", "sourceId", "groupTitle"])
+data class PinnedGroupEntity(val profileId: Long, val sourceId: Long, val groupTitle: String, val pinnedAt: Long)
