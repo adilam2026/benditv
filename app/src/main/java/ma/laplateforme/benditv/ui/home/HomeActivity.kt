@@ -27,6 +27,8 @@ import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
+import ma.laplateforme.benditv.ui.common.CardStyle
+import ma.laplateforme.benditv.ui.common.Fmt
 import ma.laplateforme.benditv.ui.common.Header
 import ma.laplateforme.benditv.ui.common.Hero
 import ma.laplateforme.benditv.data.db.ChannelRow
@@ -47,7 +49,8 @@ import ma.laplateforme.benditv.util.Device
  * - une seule → elle s'ouvre directement ;
  * - plusieurs → « Choisir ma playlist » d'abord (la dernière utilisée est présélectionnée).
  * Le démarrage automatique sur la dernière chaîne ne vient qu'après ce choix.
- * Rangées : Reprendre, Mes chaînes favorites, Vus récemment, Derniers films, Dernières séries.
+ * Accueil 3.0 : grand visuel Reprendre (carrousel), Chaînes favorites, Continuer à regarder,
+ * Derniers films, Dernières séries, Chaînes vues récemment. Les sections vides sont masquées.
  */
 class HomeActivity : AppCompatActivity() {
     private lateinit var app: ZapApp
@@ -65,10 +68,10 @@ class HomeActivity : AppCompatActivity() {
         isTv = Device.isTv(this)
         autoStartDone = savedInstanceState != null
         if (intent.getBooleanExtra(EXTRA_PLAYLIST_CHOSEN, false)) ZapApp.playlistChosen = true
-        val pad = Ui.dp(this, if (isTv) 28 else 14)
+        // Pas de marge latérale : le grand visuel va d'un bord à l'autre, chaque rangée gère sa marge.
         rows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, Ui.dp(this@HomeActivity, 4), pad, pad)
+            setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 20))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -150,6 +153,7 @@ class HomeActivity : AppCompatActivity() {
             val sources = app.catalog.allSources()
             rows.removeAllViews()
             rows.gravity = Gravity.NO_GRAVITY
+            rows.setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 20))
             if (sources.isEmpty()) { showWelcome(); return@launch }
             if (sources.size == 1) {
                 val only = sources[0]
@@ -179,81 +183,128 @@ class HomeActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Rangées
 
+    private val sidePad get() = Ui.dp(this, if (isTv) 48 else 16)
+
     private suspend fun buildRows(src: SourceEntity) {
         // Reprendre : films et épisodes en cours, une seule entrée par série.
         val seenSeries = HashSet<String>()
         val resume = app.vod.continueWatching(src).filter { p -> p.seriesKey == null || seenSeries.add(p.seriesKey) }
         val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
         val recentLive = app.catalog.rows(src, ChannelFilter.RESUME).take(20)
-        resume.firstOrNull()?.let { first -> addHero(src, first, if (isTv) (fav.map { it to ChannelFilter.FAVORITES } + recentLive.map { it to ChannelFilter.RESUME }).distinctBy { it.first.id }.take(4) else emptyList()) }
-        addRow("Reprendre aussi", resume.drop(1).map { p ->
-            val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
-            Card("p:${p.itemKey}", p.title, resumeLabel(p), p.poster, progress = pct, wide = true, payload = p)
-        })
+        val backdrops = resume.associate { p -> p.itemKey to (p.backdrop ?: app.vod.cachedBackdrop(src, p.seriesKey ?: p.itemKey)) }
+
+        // Grand visuel cinéma : carrousel s'il y a plusieurs reprises.
+        if (resume.isNotEmpty()) addHero(src, resume.take(5), backdrops)
 
         val firstVisit = resume.isEmpty() && fav.isEmpty()
         if (firstVisit) addWelcomePanel()
-        addRow("Mes chaînes favorites", fav.map { Card("live:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) })
 
-        // Vus récemment : chaînes réellement regardées. Une fiche consultée ne compte pas, et les films
-        // ou épisodes en cours restent dans Reprendre : aucun doublon entre les deux rangées.
-        addRow("Vus récemment", recentLive.map { Card("r:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) })
+        // Chaînes favorites : petites cartes arrondies avec logo.
+        addRow("Chaînes favorites", fav.map { Card("live:${it.id}", it.name, null, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) },
+            widthDp = if (isTv) 128 else 96)
+
+        // Continuer à regarder : vignettes horizontales avec progression (dès qu'il y a plus d'une reprise).
+        if (resume.size > 1) addRow("Continuer à regarder", resume.map { p ->
+            val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
+            Card("p:${p.itemKey}", p.title, resumeLabel(p), p.poster, progress = pct, payload = p,
+                style = CardStyle.THUMB, backdrop = backdrops[p.itemKey])
+        }, widthDp = if (isTv) 140 else 104)
 
         // Derniers ajouts : uniquement quand la date d'ajout est connue (jamais inventée).
-        addRow("Derniers films ajoutés", app.vod.latest(src, VodEntity.MOVIE).filter { it.addedAt > 0 }.map(::vodCard)) {
+        addRow("Derniers films", app.vod.latest(src, VodEntity.MOVIE).filter { it.addedAt > 0 }.map(::vodCard)) {
             Nav.open(this, Nav.Tab.MOVIES)
         }
-        addRow("Dernières séries ajoutées", app.vod.latest(src, VodEntity.SERIES).filter { it.addedAt > 0 }.map(::vodCard)) {
+        addRow("Dernières séries", app.vod.latest(src, VodEntity.SERIES).filter { it.addedAt > 0 }.map(::vodCard)) {
             Nav.open(this, Nav.Tab.SERIES)
         }
 
+        // Chaînes réellement regardées. Une fiche consultée ne compte pas, et les films ou épisodes
+        // en cours restent dans les reprises : aucun doublon entre les rangées.
+        addRow("Chaînes vues récemment", recentLive.map { Card("r:${it.id}", it.name, null, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) },
+            widthDp = if (isTv) 128 else 96)
+
         if (rows.childCount == 0) {
-            rows.addView(Ui.text(this, "Votre playlist est prête. Ouvrez Direct, Films ou Séries pour commencer.", 16f, R.color.text_dim).apply {
-                setPadding(0, Ui.dp(this@HomeActivity, 24), 0, 0)
+            rows.addView(Ui.text(this, "Ta playlist est prête. Ouvre Direct, Films ou Séries pour commencer.", 15f, R.color.text_dim).apply {
+                setPadding(sidePad, Ui.dp(this@HomeActivity, 24), sidePad, 0)
             })
         }
         if (isTv && !firstVisit) rows.post {
             val hero = rows.findViewWithTag<View>(HERO_TAG)
-            if (hero != null) hero.requestFocus()
-            else (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } }
+            val play = (hero as? RecyclerView)?.getChildAt(0)?.tag as? View
+            if (play != null) play.requestFocus()
+            else rows.findViewWithTag<RecyclerView>(ROW_TAG)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } }
         }
     }
 
     /**
-     * Grande carte « Reprendre » : image horizontale si elle est connue, sinon affiche entière sur
-     * fond d'ambiance. À la TV : la carte à gauche, quelques chaînes à droite.
+     * Grand visuel « Reprendre » d'un bord à l'autre, fondu dans le fond par un dégradé progressif.
+     * Plusieurs reprises : carrousel horizontal page par page, avec de petits points d'indication.
      */
-    private suspend fun addHero(src: SourceEntity, p: ProgressEntity, channels: List<Pair<ChannelRow, ChannelFilter>>) {
-        val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
-        val backdrop = p.backdrop ?: app.vod.cachedBackdrop(src, p.seriesKey ?: p.itemKey)
-        val card = Hero.resumeCard(this, p.title, p.subtitle, resumeLabel(p), pct, p.poster, backdrop, isTv) {
-            VodPlayer.resume(this, src, p)
+    private fun addHero(src: SourceEntity, items: List<ProgressEntity>, backdrops: Map<String, String?>) {
+        val h = Ui.dp(this, if (isTv) 380 else 330)
+        val pager = RecyclerView(this).apply {
+            tag = HERO_TAG
+            layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
+            itemAnimator = null
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
-        card.tag = HERO_TAG
-        val h = Ui.dp(this, if (isTv) 270 else 210)
-        if (!isTv || channels.isEmpty()) {
-            rows.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = Ui.dp(this@HomeActivity, 10) })
-            return
-        }
-        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        line.addView(card, LinearLayout.LayoutParams(0, h, 1.7f))
-        val side = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@HomeActivity, 16), 0, 0, 0)
-        }
-        side.addView(Ui.title(this, "Mes chaînes", 18f))
-        for ((ch, filter) in channels) {
-            val b = Ui.button(this, ch.name) {
-                open(Card("live:${ch.id}", ch.name, ch.groupTitle, ch.logo, wide = true, payload = LiveCard(ch.id, filter)))
+        androidx.recyclerview.widget.PagerSnapHelper().attachToRecyclerView(pager)
+        pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = items.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : RecyclerView.ViewHolder(FrameLayout(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+                }) {}
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val p = items[position]
+                val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
+                val box = holder.itemView as FrameLayout
+                box.removeAllViews()
+                val page = Hero.resumePage(this@HomeActivity, p.title, heroMeta(p), pct, p.poster, backdrops[p.itemKey], isTv) {
+                    VodPlayer.resume(this@HomeActivity, src, p)
+                }
+                box.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                box.tag = page.tag
             }
-            b.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            b.maxLines = 1
-            side.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@HomeActivity, 6)
+        }
+        val wrap = FrameLayout(this)
+        wrap.addView(pager, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        if (items.size > 1) {
+            val dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val dotViews = items.indices.map { i ->
+                View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dpf(this@HomeActivity, 3f) }
+                }.also { dots.addView(it, LinearLayout.LayoutParams(Ui.dp(this, 6), Ui.dp(this, 6)).apply { marginEnd = Ui.dp(this@HomeActivity, 5) }) }
+            }
+            fun select(i: Int) = dotViews.forEachIndexed { k, d ->
+                (d.background as android.graphics.drawable.GradientDrawable).setColor(if (k == i) Ui.color(this, R.color.text) else 0x55FFFFFF)
+                d.layoutParams = (d.layoutParams as LinearLayout.LayoutParams).apply { width = Ui.dp(this@HomeActivity, if (k == i) 16 else 6) }
+            }
+            select(0)
+            pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+                    if (state == RecyclerView.SCROLL_STATE_IDLE)
+                        (rv.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition().takeIf { it >= 0 }?.let(::select)
+                }
+            })
+            wrap.addView(dots, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, sidePad, Ui.dp(this@HomeActivity, if (isTv) 40 else 34))
             })
         }
-        line.addView(side, LinearLayout.LayoutParams(0, h, 1f))
-        rows.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@HomeActivity, 10) })
+        rows.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+    }
+
+    /** « S1 · Ép. 4 · 38 min restantes » ou « 1 h 12 min restantes ». */
+    private fun heroMeta(p: ProgressEntity): String? {
+        val parts = ArrayList<String>()
+        if (p.seriesKey != null) EP.find(p.subtitle.orEmpty())?.let { m ->
+            val s = m.groupValues[1]; val e = m.groupValues[2]
+            parts += if (s.isNotEmpty()) "S$s · Ép. $e" else "Ép. $e"
+        }
+        Fmt.remaining(p.positionMs, p.durationMs)?.let { parts += it }
+        return parts.joinToString(" · ").ifEmpty { null }
     }
 
     /** Premier passage : rien à reprendre ni aucun favori. Un court texte, puis deux actions dessous. */
@@ -277,7 +328,7 @@ class HomeActivity : AppCompatActivity() {
         })
         panel.addView(actions)
         rows.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@HomeActivity, 12)
+            topMargin = Ui.dp(this@HomeActivity, 12); marginStart = sidePad; marginEnd = sidePad
         })
         if (isTv) live.post { live.requestFocus() }
     }
@@ -291,36 +342,40 @@ class HomeActivity : AppCompatActivity() {
             }
             return "Reprendre l'épisode"
         }
-        val left = (p.durationMs - p.positionMs) / 60_000
-        return if (p.durationMs > 0 && left > 0) "Reste $left min" else "Reprendre"
+        return Fmt.remaining(p.positionMs, p.durationMs) ?: "Reprendre"
     }
 
     private data class LiveCard(val id: Long, val filter: ChannelFilter)
 
     private fun vodCard(v: VodRow) = Card(
         "v:${v.id}", v.displayTitle,
-        listOfNotNull(v.releaseYear?.toString() ?: v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }).joinToString(" · "),
+        listOfNotNull(v.releaseYear?.toString() ?: v.year, Fmt.rating(v.rating)?.let { "★ $it" }).joinToString(" · ").ifEmpty { null },
         v.poster, payload = v,
+        badge = if (v.addedAt > 0 && System.currentTimeMillis() - v.addedAt < 3 * 86_400_000L) "Nouveau" else null,
     )
 
-    private fun addRow(title: String, cards: List<Card>, seeAll: (() -> Unit)? = null) {
-        if (cards.isEmpty()) return
+    private fun addRow(title: String, cards: List<Card>, widthDp: Int = if (isTv) 136 else 108, seeAll: (() -> Unit)? = null) {
+        if (cards.isEmpty()) return // Section vide : masquée, aucun espace perdu.
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(this@HomeActivity, 16), 0, Ui.dp(this@HomeActivity, 6))
-            addView(Ui.title(this@HomeActivity, title, if (isTv) 20f else 18f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (seeAll != null) addView(Ui.link(this@HomeActivity, "Tout voir ›") { seeAll() })
+            setPadding(sidePad, Ui.dp(this@HomeActivity, if (rows.childCount == 0) 8 else 18), Ui.dp(this@HomeActivity, if (isTv) 40 else 8), Ui.dp(this@HomeActivity, 2))
+            addView(Ui.section(this@HomeActivity, title, if (isTv) 21f else 17f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (seeAll != null) addView(Ui.link(this@HomeActivity, "Tout voir") { seeAll() })
         }
         rows.addView(line)
-        val adapter = CardAdapter(onClick = ::open, widthDp = if (isTv) 130 else 104)
+        val adapter = CardAdapter(onClick = ::open, widthDp = widthDp)
         val rv = RecyclerView(this).apply {
+            tag = ROW_TAG
             layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
             this.adapter = adapter
             itemAnimator = null
             clipToPadding = false
+            clipChildren = false
+            setPadding(sidePad - Ui.dp(this@HomeActivity, 5), 0, sidePad, Ui.dp(this@HomeActivity, 4))
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            setHasFixedSize(true)
         }
         adapter.submit(cards)
         rows.addView(rv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -342,6 +397,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun showWelcome() {
         rows.gravity = Gravity.CENTER_HORIZONTAL
+        rows.setPadding(sidePad, 0, sidePad, Ui.dp(this, 20))
         rows.addView(View(this), LinearLayout.LayoutParams(1, Ui.dp(this, if (isTv) 60 else 80)))
         rows.addView(LogoView(this, withWordmark = true).apply { progress = 1f },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, if (isTv) 80 else 64)))
@@ -363,6 +419,7 @@ class HomeActivity : AppCompatActivity() {
 
     companion object {
         private const val HERO_TAG = "hero_reprendre"
+        private const val ROW_TAG = "rangee"
         const val EXTRA_PLAYLIST_CHOSEN = "playlist_chosen"
         private val EP = "(?:S(\\d+)\\s*)?E(\\d+)".toRegex()
     }

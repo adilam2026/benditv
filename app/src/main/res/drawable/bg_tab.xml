@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Onglet de l'en-tête TV : ivoire si actif, contour rouge épais au focus. -->
+<!-- Onglet de l'en-tête TV : actif souligné en rouge, focus = pilule claire à contour blanc. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="21dp" /><solid android:color="@color/accent" /></shape></item>
-            <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
-                <shape android:shape="rectangle"><corners android:radius="18dp" /><solid android:color="@color/panel_focus" /></shape>
+            <item><shape android:shape="rectangle"><corners android:radius="22dp" /><solid android:color="@color/focus_glow" /></shape></item>
+            <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+                <shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="@color/panel_focus" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
             </item>
         </layer-list>
     </item>
     <item android:state_selected="true">
-        <shape android:shape="rectangle"><corners android:radius="21dp" /><solid android:color="@color/panel" /><stroke android:width="1dp" android:color="@color/line" /></shape>
+        <layer-list>
+            <item><shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="#14FFFFFF" /></shape></item>
+            <item android:gravity="bottom|center_horizontal" android:width="18dp" android:height="3dp" android:bottom="4dp">
+                <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/accent" /></shape>
+            </item>
+        </layer-list>
     </item>
     <item android:drawable="@color/transparent" />
 </selector>

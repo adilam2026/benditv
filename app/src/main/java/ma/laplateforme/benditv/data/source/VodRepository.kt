@@ -19,7 +19,13 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
     private val progress = db.progress()
 
     /** Un épisode prêt à lire. */
-    data class Episode(val key: String, val season: Int, val episode: Int, val title: String, val ref: String, val plot: String? = null)
+    data class Episode(
+        val key: String, val season: Int, val episode: Int, val title: String, val ref: String, val plot: String? = null,
+        /** Vignette de l'épisode quand le fournisseur en donne une. */
+        val image: String? = null,
+        /** Durée annoncée par le fournisseur, en secondes (0 si inconnue). */
+        val durationSecs: Int = 0,
+    )
 
     private fun visible(list: List<VodRow>) =
         if (Session.hideAdult) list.filterNot { Parental.isAdult(it.category) } else list
@@ -214,6 +220,7 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
                     Episode(
                         key = "e:x:${it.id}", season = it.season, episode = it.episode,
                         title = it.title, ref = CatalogRepository.XTREAM_EPISODE_PREFIX + it.id + "." + it.ext, plot = it.plot,
+                        image = it.image?.takeIf { u -> u.isNotBlank() }, durationSecs = it.durationSecs,
                     )
                 }
         } else {
@@ -230,6 +237,15 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
 
     suspend fun lastOfSeries(src: SourceEntity, seriesKey: String): ProgressEntity? =
         withContext(Dispatchers.IO) { progress.lastOfSeries(Session.profileId, src.id, seriesKey) }
+
+    /** Progression de chaque épisode d'une série, par clé d'épisode (une seule requête). */
+    suspend fun seriesProgress(src: SourceEntity, seriesKey: String): Map<String, ProgressEntity> =
+        withContext(Dispatchers.IO) { progress.ofSeries(Session.profileId, src.id, seriesKey).associateBy { it.itemKey } }
+
+    /** Autres versions (langue, qualité) de la même œuvre, à partir de la fiche ouverte. */
+    suspend fun versionsOf(src: SourceEntity, item: VodEntity): List<VodRow> = withContext(Dispatchers.IO) {
+        if (item.groupKey.isEmpty()) emptyList() else visible(vod.versions(src.id, src.vodGeneration, item.groupKey))
+    }
 
     suspend fun watched(src: SourceEntity, seriesKey: String): Set<String> =
         withContext(Dispatchers.IO) { progress.watchedEpisodes(Session.profileId, src.id, seriesKey).toHashSet() }

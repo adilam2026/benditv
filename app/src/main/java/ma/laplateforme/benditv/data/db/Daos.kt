@@ -259,6 +259,9 @@ interface ProgressDao {
     @Query("SELECT * FROM progress WHERE profileId = :p AND sourceId = :s AND seriesKey = :series ORDER BY updatedAt DESC LIMIT 1")
     suspend fun lastOfSeries(p: Long, s: Long, series: String): ProgressEntity?
 
+    @Query("SELECT * FROM progress WHERE profileId = :p AND sourceId = :s AND seriesKey = :series")
+    suspend fun ofSeries(p: Long, s: Long, series: String): List<ProgressEntity>
+
     @Query("SELECT itemKey FROM progress WHERE profileId = :p AND sourceId = :s AND seriesKey = :series AND durationMs > 0 AND positionMs >= durationMs * 95 / 100")
     suspend fun watchedEpisodes(p: Long, s: Long, series: String): List<String>
 

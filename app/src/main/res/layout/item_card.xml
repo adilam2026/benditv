@@ -1,50 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Carte : affiche de film / série, logo de chaîne ou reprise avec barre de progression. -->
+<!-- Carte du système de design 3.0 : affiche 2:3, vignette 16:9 ou logo de chaîne, toujours arrondie
+     (découpe réelle de l'image), contour très fin, focus blanc lumineux et léger agrandissement. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_margin="5dp"
-    android:background="@drawable/bg_item"
+    android:layout_marginStart="5dp"
+    android:layout_marginTop="6dp"
+    android:layout_marginEnd="5dp"
+    android:layout_marginBottom="6dp"
     android:clickable="true"
     android:focusable="true"
-    android:orientation="vertical"
-    android:padding="5dp">
+    android:background="@null"
+    android:orientation="vertical">
 
     <FrameLayout
         android:id="@+id/frame"
         android:layout_width="120dp"
-        android:layout_height="180dp">
+        android:layout_height="180dp"
+        android:background="@drawable/bg_poster"
+        android:duplicateParentState="true"
+        android:foreground="@drawable/bg_poster_focus">
 
         <ImageView
             android:id="@+id/image"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/panel"
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
+
+        <ImageView
+            android:id="@+id/inset"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/placeholder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_poster_placeholder"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="4"
+            android:padding="10dp"
+            android:textColor="@color/text"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/shade"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_thumb_shade"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|end"
-            android:layout_margin="4dp"
-            android:background="@color/accent"
-            android:paddingStart="5dp"
-            android:paddingEnd="5dp"
-            android:textStyle="bold"
+            android:layout_gravity="top|start"
+            android:layout_margin="6dp"
+            android:background="@drawable/bg_badge_new"
+            android:paddingStart="6dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="1dp"
             android:textColor="@color/on_accent"
-            android:textSize="11sp"
+            android:textSize="10sp"
+            android:textStyle="bold"
             android:visibility="gone" />
 
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
+            android:layout_height="3dp"
             android:layout_gravity="bottom"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="7dp"
             android:max="100"
-            android:progressTint="@color/accent"
+            android:progressDrawable="@drawable/bg_progress"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -52,18 +96,19 @@
         android:id="@+id/title"
         android:layout_width="120dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="7dp"
         android:ellipsize="end"
         android:maxLines="2"
         android:textColor="@color/text"
-        android:textSize="@dimen/text_small" />
+        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/subtitle"
         android:layout_width="120dp"
         android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/text_dim"
+        android:textColor="@color/text_faint"
         android:textSize="11sp" />
 </LinearLayout>

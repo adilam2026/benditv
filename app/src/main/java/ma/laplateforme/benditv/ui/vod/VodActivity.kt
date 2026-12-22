@@ -27,6 +27,7 @@ import ma.laplateforme.benditv.data.source.VodRepository.Query
 import ma.laplateforme.benditv.data.source.VodRepository.Sort
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
+import ma.laplateforme.benditv.ui.common.Fmt
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Sheet
 import ma.laplateforme.benditv.ui.common.Ui
@@ -76,27 +77,28 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         isTv = Device.isTv(this)
         saved[kind]?.let { query = it }
 
-        val cardWidth = if (isTv) 124 else 104
+        // Largeur des affiches calculée pour remplir exactement la grille (3 colonnes sur téléphone),
+        // avec un espacement régulier : marge de 5 dp de chaque côté de chaque carte.
+        val dm = resources.displayMetrics
+        val contentDp = (dm.widthPixels / dm.density).toInt() - (if (isTv) 96 else 32) + 10
+        val span = if (isTv) maxOf(6, contentDp / 150) else maxOf(3, contentDp / 132)
+        val cardWidth = contentDp / span - 10
         gridAdapter = CardAdapter(onClick = ::open, onLongClick = ::toggleFavorite, widthDp = cardWidth)
         grid = RecyclerView(this).apply {
             adapter = gridAdapter
             itemAnimator = null
             clipToPadding = false
-            setPadding(0, Ui.dp(this@VodActivity, 6), 0, Ui.dp(this@VodActivity, 16))
+            setPadding(0, Ui.dp(this@VodActivity, 2), 0, Ui.dp(this@VodActivity, 16))
+            clipChildren = false
             setHasFixedSize(true)
             setItemViewCacheSize(24)
-            layoutManager = GridLayoutManager(this@VodActivity, if (isTv) 6 else 3)
+            layoutManager = GridLayoutManager(this@VodActivity, span)
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                     val lm = rv.layoutManager as? GridLayoutManager ?: return
                     if (lm.findLastVisibleItemPosition() > rows.size - 30) loadMore()
                 }
             })
-        }
-        grid.post {
-            val perCard = Ui.dp(this, cardWidth + 16)
-            val span = (grid.width / perCard).coerceAtLeast(3)
-            (grid.layoutManager as GridLayoutManager).spanCount = span
         }
         emptyView = Ui.text(this, "", 16f, R.color.text_dim).apply {
             gravity = Gravity.CENTER
@@ -129,6 +131,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         }
 
         val h = Ui.dp(this, if (isTv) 46 else 44)
+        val ph = Ui.dp(this, if (isTv) 42 else 36)
         val gap = Ui.dp(this, 8)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -139,36 +142,39 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     addView(searchField, LinearLayout.LayoutParams(0, h, 1f))
-                    addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginStart = gap * 2 })
-                    addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginStart = gap })
+                    addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap * 2 })
+                    addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                 })
                 addView(LinearLayout(this@VodActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.BOTTOM
                     setPadding(0, gap * 2, 0, 0)
-                    addView(Ui.title(this@VodActivity, label, 24f))
+                    addView(Ui.title(this@VodActivity, label, 28f))
                     addView(countView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap * 2 })
                 })
             } else {
                 addView(LinearLayout(this@VodActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.BOTTOM
-                    setPadding(0, gap, 0, gap)
-                    addView(Ui.title(this@VodActivity, label, 24f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    setPadding(0, gap / 2, 0, gap)
+                    addView(Ui.title(this@VodActivity, label, 26f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(countView)
                 })
                 addView(searchField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+                // Filtres et Tri compacts, côte à côte, sans occuper toute la largeur.
                 addView(LinearLayout(this@VodActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, gap, 0, 0)
-                    addView(filterButton, LinearLayout.LayoutParams(0, h, 1f))
-                    addView(sortButton, LinearLayout.LayoutParams(0, h, 1.3f).apply { marginStart = gap })
+                    addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph))
+                    addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                 })
             }
             addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
             addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
             addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = gap })
+            addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = gap / 2; marginStart = -Ui.dp(this@VodActivity, 5); marginEnd = -Ui.dp(this@VodActivity, 5)
+            })
         }
         Nav.setContent(this, content, tab)
         refreshControls()
@@ -279,9 +285,9 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val n = filterCount()
         val active = n > 0
         filterButton.text = if (active) "Filtres · $n" else "Filtres"
-        filterButton.background = ContextCompat.getDrawable(this, if (active) R.drawable.bg_button_primary else R.drawable.bg_chip)
-        filterButton.setTextColor(Ui.color(this, if (active) R.color.on_accent else R.color.text))
-        filterButton.compoundDrawablesRelative[0]?.setTint(Ui.color(this, if (active) R.color.on_accent else R.color.text))
+        filterButton.isSelected = active
+        filterButton.setTextColor(Ui.color(this, if (active) R.color.on_primary_btn else R.color.text))
+        filterButton.compoundDrawablesRelative[0]?.setTint(Ui.color(this, if (active) R.color.on_primary_btn else R.color.text))
         sortButton.text = "Tri : ${sortLabel(query.sort)}"
         buildFolders()
         buildActive()
@@ -291,6 +297,9 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         folderRow.removeAllViews()
         val h = Ui.dp(this, if (isTv) 40 else 34)
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
+        folderRow.addView(Sheet.chip(this, "Tout", query.category == null && !query.favoritesOnly) {
+            if (query.category != null || query.favoritesOnly) apply(query.copy(category = null, favoritesOnly = false))
+        }, lp())
         folderRow.addView(Sheet.chip(this, "Favoris", query.favoritesOnly) { apply(query.copy(favoritesOnly = !query.favoritesOnly)) }, lp())
         folders.take(MAX_FOLDER_CHIPS).forEach { f ->
             folderRow.addView(Sheet.chip(this, f, query.category == f) {
@@ -376,15 +385,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             v.releaseYear?.let { parts += "Sorti en $it" }
             if (v.addedAt > 0) parts += "ajouté le ${DAY.format(v.addedAt)}"
         } else {
+            // Ligne secondaire : année · note (une décimale). Le reste est dans la fiche.
             (v.releaseYear?.toString() ?: v.year)?.let { parts += it }
-            addedLabel(v.addedAt)?.let { parts += it }
-            if (v.versions > 1) parts += "${v.versions} versions"
+            Fmt.rating(v.rating)?.let { parts += "★ $it" }
+            if (parts.isEmpty()) addedLabel(v.addedAt)?.let { parts += it }
         }
-        val badge = when {
-            v.addedAt > 0 && System.currentTimeMillis() - v.addedAt < 3 * DAY_MS -> "Nouveau"
-            v.versions > 1 -> "${v.versions} versions"
-            else -> null
-        }
+        // Badge discret, seulement quand il a un sens.
+        val badge = if (v.addedAt > 0 && System.currentTimeMillis() - v.addedAt < 3 * DAY_MS) "Nouveau" else null
         return Card("v:${v.id}", v.displayTitle, parts.joinToString(" · ").ifEmpty { null }, v.poster, badge = badge, payload = v)
     }
 

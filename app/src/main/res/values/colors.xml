@@ -1,41 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Palette claire BendiTV 2.1 (identité validée par Adil) : beige lin, ivoire, brun encre,
-     rouge d'action. Appliquée aussi quand le téléphone est en mode sombre. -->
+<!-- Palette sombre premium BendiTV 3.0 : noir profond nuancé d'anthracite et de bleu nuit,
+     rouge BendiTV pour les actions et la sélection, textes blanc et gris clair.
+     Tous les écrans prennent leurs couleurs ici : aucun écran n'a sa propre palette. -->
 <resources>
-    <color name="brand_bg">#F7F1E7</color>
-    <color name="bg">#F7F1E7</color>
-    <color name="bg_deep">#F1E6D6</color>
-    <color name="panel">#FFFDF9</color>
-    <color name="panel_2">#F1E6D6</color>
-    <color name="panel_focus">#FBEDEA</color>
-    <color name="line">#DBD0C2</color>
-    <color name="accent">#B61821</color>
-    <color name="accent_2">#B61821</color>
-    <color name="accent_soft">#1FB61821</color>
+    <!-- Fonds -->
+    <color name="brand_bg">#0A0B0F</color>
+    <color name="bg">#0A0B0F</color>
+    <color name="bg_deep">#060709</color>
+    <color name="bg_night">#0D1220</color>
+    <!-- Surfaces (cartes, panneaux, champs) -->
+    <color name="panel">#14161C</color>
+    <color name="panel_2">#1B1E26</color>
+    <color name="panel_focus">#272B36</color>
+    <color name="line">#262A33</color>
+    <color name="line_soft">#1C1F27</color>
+    <!-- Action et sélection -->
+    <color name="accent">#E3131E</color>
+    <color name="accent_2">#FF2D38</color>
+    <color name="accent_soft">#2EE3131E</color>
+    <color name="accent_glow">#66E3131E</color>
     <color name="logo_red">#FC0310</color>
     <color name="on_accent">#FFFFFF</color>
-    <color name="text">#292320</color>
-    <color name="text_dim">#655B54</color>
-    <color name="text_faint">#8A7F77</color>
-    <color name="danger">#B61821</color>
-    <color name="success">#2E7D4F</color>
-    <color name="warning">#9A6300</color>
+    <!-- Bouton principal blanc, texte noir -->
+    <color name="primary_btn">#FFFFFF</color>
+    <color name="on_primary_btn">#0A0B0F</color>
+    <!-- Anneau de focus (télécommande) -->
+    <color name="focus_ring">#FFFFFF</color>
+    <color name="focus_glow">#40FFFFFF</color>
+    <!-- Textes -->
+    <color name="text">#FFFFFF</color>
+    <color name="text_dim">#B3B8C3</color>
+    <color name="text_faint">#7A808D</color>
+    <!-- États -->
+    <color name="danger">#FF5A60</color>
+    <color name="success">#3DD68C</color>
+    <color name="warning">#F5B544</color>
     <color name="overlay">#E6000000</color>
-    <color name="accent_dark">#292320</color>
-    <color name="focus_inner">#FBEDEA</color>
+    <color name="accent_dark">#0A0B0F</color>
+    <color name="focus_inner">#272B36</color>
     <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
     <color name="transparent">#00000000</color>
-    <!-- Sur la vidéo (lecteur plein écran) : textes clairs, couleurs d'origine conservées. -->
-    <color name="video_text">#FFFDF9</color>
-    <color name="video_text_dim">#D8CFC4</color>
-    <color name="video_accent">#FF4A52</color>
+    <!-- Sur la vidéo (lecteur plein écran) -->
+    <color name="video_text">#FFFFFF</color>
+    <color name="video_text_dim">#C9CDD6</color>
+    <color name="video_accent">#FF2D38</color>
     <color name="video_danger">#FF6B6B</color>
     <color name="video_warning">#FFC857</color>
-    <color name="benditv_fond">#F7F1E7</color>
-    <color name="benditv_surface">#FFFDF9</color>
-    <color name="benditv_texte">#292320</color>
-    <color name="benditv_texte_secondaire">#655B54</color>
-    <color name="benditv_separateur">#DBD0C2</color>
-    <color name="benditv_action">#B61821</color>
+    <!-- Identité -->
+    <color name="benditv_fond">#0A0B0F</color>
+    <color name="benditv_surface">#14161C</color>
+    <color name="benditv_texte">#FFFFFF</color>
+    <color name="benditv_texte_secondaire">#B3B8C3</color>
+    <color name="benditv_separateur">#262A33</color>
+    <color name="benditv_action">#E3131E</color>
     <color name="benditv_logo_rouge">#FC0310</color>
 </resources>

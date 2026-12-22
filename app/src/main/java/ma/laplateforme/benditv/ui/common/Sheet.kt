@@ -45,6 +45,7 @@ object Sheet {
             setPadding(pad, Ui.dp(activity, if (tv) 28 else 12), pad, pad)
             background = GradientDrawable().apply {
                 setColor(Ui.color(activity, R.color.panel))
+                setStroke(1, Ui.color(activity, R.color.line))
                 val r = Ui.dpf(activity, 22f)
                 cornerRadii = if (tv) floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
@@ -59,7 +60,7 @@ object Sheet {
         d.setContentView(root)
         d.window?.let { w ->
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setDimAmount(0.5f)
+            w.setDimAmount(0.65f)
             val dm = activity.resources.displayMetrics
             if (tv) {
                 w.setGravity(Gravity.END or Gravity.TOP)
@@ -82,11 +83,11 @@ object Sheet {
         setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 6))
     }
 
-    /** Puce de filtre ; sélectionnée = fond rose clair et contour rouge. */
+    /** Pilule de filtre ou de catégorie ; sélectionnée = blanche, texte noir. */
     fun chip(c: Context, text: String, on: Boolean, click: () -> Unit) = TextView(c).apply {
         this.text = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (Device.isTv(c)) 15f else 14f)
-        setTextColor(Ui.color(c, if (on) R.color.accent else R.color.text))
+        setTextColor(Ui.color(c, if (on) R.color.on_primary_btn else R.color.text))
         setTypeface(typeface, Typeface.BOLD)
         background = ContextCompat.getDrawable(c, R.drawable.bg_chip)
         isSelected = on
@@ -112,7 +113,7 @@ object Sheet {
             chips.forEachIndexed { i, v ->
                 val on = options[i] == current
                 v.isSelected = on
-                v.setTextColor(Ui.color(c, if (on) R.color.accent else R.color.text))
+                v.setTextColor(Ui.color(c, if (on) R.color.on_primary_btn else R.color.text))
             }
         }
         options.forEach { o ->

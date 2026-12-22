@@ -24,7 +24,7 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
         set(value) { field = value.coerceIn(0f, 1f); invalidate() }
 
     private val logo: Drawable = ContextCompat.getDrawable(
-        context, if (withWordmark) R.drawable.benditv_logo_clair else R.drawable.benditv_icone_premier_plan,
+        context, if (withWordmark) R.drawable.benditv_logo_sombre else R.drawable.benditv_icone_premier_plan,
     )!!.mutate()
 
     /** Rapport largeur / hauteur du dessin vectoriel. */

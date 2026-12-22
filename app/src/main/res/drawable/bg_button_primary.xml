@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bouton principal : rouge plein, texte blanc ; au focus, anneau brun encre autour. -->
+<!-- Action rouge BendiTV (Ajouter, Valider) : au focus, anneau blanc et halo rouge. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#80B61821" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#66E3131E" /></shape>
     </item>
     <item android:state_focused="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/text" /></shape></item>
-            <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
-                <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/accent" /><stroke android:width="2dp" android:color="@color/panel" /></shape>
+            <item><shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/accent_glow" /></shape></item>
+            <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+                <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/accent_2" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
             </item>
         </layer-list>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#8E1219" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#B00E17" /></shape>
     </item>
     <item>
         <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/accent" /></shape>

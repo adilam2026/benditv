@@ -62,9 +62,10 @@ object Nav {
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         if (!tv) {
-            column.addView(View(activity).apply { setBackgroundColor(ContextCompat.getColor(activity, R.color.line)) },
+            // Séparateur très fin au-dessus de la barre, puis barre noire compacte.
+            column.addView(View(activity).apply { setBackgroundColor(0x1AFFFFFF) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-            column.addView(build(activity, current, false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 66)))
+            column.addView(build(activity, current, false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 62)))
         }
         activity.setContentView(column)
         header.load()
@@ -74,14 +75,14 @@ object Nav {
     private fun build(activity: Activity, current: Tab, vertical: Boolean): LinearLayout {
         val bar = LinearLayout(activity).apply {
             orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            setBackgroundColor(ContextCompat.getColor(activity, R.color.panel))
+            setBackgroundColor(ContextCompat.getColor(activity, R.color.bg_deep))
             if (vertical) setPadding(dp(activity, 8), dp(activity, 76), dp(activity, 8), dp(activity, 24))
-            else setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4))
+            else setPadding(dp(activity, 6), dp(activity, 2), dp(activity, 6), dp(activity, 2))
             gravity = if (vertical) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
         }
         for (tab in Tab.entries.filter { it.inBar }) {
             val on = tab == current
-            val tint = ContextCompat.getColor(activity, if (on) R.color.accent else R.color.text_dim)
+            val tint = ContextCompat.getColor(activity, if (on) R.color.accent_2 else R.color.text_faint)
             val item = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -89,25 +90,35 @@ object Nav {
                 isFocusable = true
                 isClickable = true
                 isSelected = on && vertical
-                contentDescription = tab.label
-                setPadding(dp(activity, 4), dp(activity, 8), dp(activity, 4), dp(activity, 8))
+                contentDescription = tab.label + if (on) ", onglet actif" else ""
+                setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), dp(activity, 5))
                 setOnClickListener { if (tab != current) open(activity, tab) }
-                addView(ImageView(activity).apply {
-                    setImageResource(tab.icon)
-                    imageTintList = ColorStateList.valueOf(tint)
-                }, LinearLayout.LayoutParams(dp(activity, if (vertical) 28 else 24), dp(activity, if (vertical) 28 else 24)))
+                // Onglet actif : icône rouge sur un léger halo rouge.
+                val iconBox = android.widget.FrameLayout(activity).apply {
+                    if (on) background = android.graphics.drawable.GradientDrawable().apply {
+                        gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                        gradientRadius = dp(activity, 20).toFloat()
+                        colors = intArrayOf(0x55E3131E, 0x00E3131E)
+                    }
+                    addView(ImageView(activity).apply {
+                        setImageResource(tab.icon)
+                        imageTintList = ColorStateList.valueOf(tint)
+                    }, android.widget.FrameLayout.LayoutParams(dp(activity, 22), dp(activity, 22), Gravity.CENTER))
+                }
+                addView(iconBox, LinearLayout.LayoutParams(dp(activity, 44), dp(activity, 28)))
                 addView(TextView(activity).apply {
                     text = tab.label
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (vertical) 12f else 11f)
-                    setTextColor(tint)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(if (on) ContextCompat.getColor(activity, R.color.text) else tint)
                     if (on) setTypeface(typeface, Typeface.BOLD)
-                    setPadding(0, dp(activity, 3), 0, 0)
+                    maxLines = 1
+                    setPadding(0, dp(activity, 1), 0, 0)
                 })
             }
             val lp = if (vertical) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = dp(activity, 8) }
-            else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(activity, 2), dp(activity, 3), dp(activity, 2), dp(activity, 3)) }
             bar.addView(item, lp)
         }
         return bar
