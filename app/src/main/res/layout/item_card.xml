@@ -29,10 +29,11 @@
             android:layout_height="wrap_content"
             android:layout_gravity="top|end"
             android:layout_margin="4dp"
-            android:background="@color/overlay"
+            android:background="@color/accent"
             android:paddingStart="5dp"
             android:paddingEnd="5dp"
-            android:textColor="@color/accent"
+            android:textStyle="bold"
+            android:textColor="@color/on_accent"
             android:textSize="11sp"
             android:visibility="gone" />
 

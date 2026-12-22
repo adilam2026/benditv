@@ -45,7 +45,7 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var episodeList: RecyclerView
     private lateinit var loading: ProgressBar
     private lateinit var info: TextView
-    private val seasonAdapter by lazy { VodActivity.ChipAdapter(false) { selectSeason(it) } }
+    private val seasonAdapter by lazy { ChipAdapter(false) { selectSeason(it) } }
     private val episodeAdapter by lazy { EpisodeAdapter { playEpisode(it) } }
 
     private var src: SourceEntity? = null
@@ -225,7 +225,7 @@ class DetailActivity : AppCompatActivity() {
             return
         }
         seasons = episodes.map { it.season }.distinct().sorted()
-        seasonAdapter.submit(seasons.map { VodActivity.Chip("s$it", if (it > 0) "Saison $it" else "Épisodes", episodes.count { e -> e.season == it }) }, 0)
+        seasonAdapter.submit(seasons.map { Chip("s$it", if (it > 0) "Saison $it" else "Épisodes", episodes.count { e -> e.season == it }) }, 0)
         seasonRow.visibility = if (seasons.size > 1) View.VISIBLE else View.GONE
         episodeList.visibility = View.VISIBLE
         playButton.isEnabled = true

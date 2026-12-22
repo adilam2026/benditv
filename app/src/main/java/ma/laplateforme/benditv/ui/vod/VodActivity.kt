@@ -1,12 +1,12 @@
 package ma.laplateforme.benditv.ui.vod
 
-import android.annotation.SuppressLint
-import android.graphics.Typeface
 import android.os.Bundle
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -14,103 +14,164 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.db.VodRow
+import ma.laplateforme.benditv.data.source.VodRepository.Query
+import ma.laplateforme.benditv.data.source.VodRepository.Sort
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
 import ma.laplateforme.benditv.ui.common.Nav
+import ma.laplateforme.benditv.ui.common.Sheet
+import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.util.Device
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
-/** Films ou séries : catégories à gauche (TV) ou en haut (téléphone), grille d'affiches à droite. */
+/**
+ * Films ou séries (maquette validée) : à l'entrée, recherche, Filtres et Tri visibles ; dossiers
+ * du fournisseur en raccourcis ; filtres actifs affichés avec « Effacer les filtres » ; grille
+ * paginée qui parcourt tout le catalogue (aucune limite à 5 000).
+ */
 open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private lateinit var app: ZapApp
-    private lateinit var categoryAdapter: ChipAdapter
     private lateinit var gridAdapter: CardAdapter
     private lateinit var grid: RecyclerView
     private lateinit var emptyView: TextView
-    private lateinit var titleView: TextView
+    private lateinit var countView: TextView
+    private lateinit var searchField: EditText
+    private lateinit var filterButton: Button
+    private lateinit var sortButton: Button
+    private lateinit var folderRow: LinearLayout
+    private lateinit var folderScroll: HorizontalScrollView
+    private lateinit var activeRow: LinearLayout
+    private lateinit var activeScroll: HorizontalScrollView
     private var isTv = false
     private var src: SourceEntity? = null
-    private var selected = 0
-    private var categories: List<Chip> = emptyList()
+    private var query = Query(kind, sort = Sort.ADDED)
+    private var total = 0
+    private var matched = 0
+    private val rows = ArrayList<VodRow>()
+    private var loading = false
+    private var endReached = false
     private var loadJob: Job? = null
-
-    data class Chip(val id: String, val title: String, val count: Int?)
+    private var textJob: Job? = null
+    private var folders: List<String> = emptyList()
 
     private val tab get() = if (kind == VodEntity.MOVIE) Nav.Tab.MOVIES else Nav.Tab.SERIES
     private val label get() = if (kind == VodEntity.MOVIE) "Films" else "Séries"
+    private val one get() = if (kind == VodEntity.MOVIE) "film" else "série"
+    private val many get() = if (kind == VodEntity.MOVIE) "films" else "séries"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
         isTv = Device.isTv(this)
+        saved[kind]?.let { query = it }
 
-        categoryAdapter = ChipAdapter(isTv) { index -> select(index) }
-        val categoryList = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@VodActivity, if (isTv) RecyclerView.VERTICAL else RecyclerView.HORIZONTAL, false)
-            adapter = categoryAdapter
-            itemAnimator = null
-        }
-        val cardWidth = if (isTv) 124 else 100
+        val cardWidth = if (isTv) 124 else 104
         gridAdapter = CardAdapter(onClick = ::open, onLongClick = ::toggleFavorite, widthDp = cardWidth)
         grid = RecyclerView(this).apply {
             adapter = gridAdapter
             itemAnimator = null
             clipToPadding = false
+            setPadding(0, Ui.dp(this@VodActivity, 6), 0, Ui.dp(this@VodActivity, 16))
             setHasFixedSize(true)
             setItemViewCacheSize(24)
+            layoutManager = GridLayoutManager(this@VodActivity, if (isTv) 6 else 3)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    val lm = rv.layoutManager as? GridLayoutManager ?: return
+                    if (lm.findLastVisibleItemPosition() > rows.size - 30) loadMore()
+                }
+            })
         }
         grid.post {
-            val perCard = Nav.dp(this, cardWidth + 20)
-            val span = (grid.width / perCard).coerceAtLeast(2)
-            grid.layoutManager = GridLayoutManager(this, span)
+            val perCard = Ui.dp(this, cardWidth + 16)
+            val span = (grid.width / perCard).coerceAtLeast(3)
+            (grid.layoutManager as GridLayoutManager).spanCount = span
         }
-        grid.layoutManager = GridLayoutManager(this, if (isTv) 5 else 3)
-        emptyView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VodActivity, R.color.text_dim))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        emptyView = Ui.text(this, "", 16f, R.color.text_dim).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
+            setPadding(0, Ui.dp(this@VodActivity, 32), 0, 0)
         }
-        titleView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VodActivity, R.color.text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 22f else 18f)
-            setTypeface(typeface, Typeface.BOLD)
+        countView = Ui.text(this, "", if (isTv) 15f else 13f, R.color.text_dim, bold = true)
+
+        searchField = Ui.searchField(this, "Rechercher un $one") { text ->
+            textJob?.cancel()
+            textJob = lifecycleScope.launch {
+                delay(300)
+                if (text.trim() != query.text) apply(query.copy(text = text.trim()))
+            }
+        }
+        searchField.setText(query.text)
+        filterButton = Ui.pill(this, R.drawable.ic_filter, "Filtres") { openFilters() }
+        sortButton = Ui.pill(this, R.drawable.ic_sort, "Tri : ${sortLabel(query.sort)}") { openSort() }
+
+        folderRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        folderScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(folderRow)
+        }
+        activeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        activeScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(activeRow)
+            visibility = View.GONE
         }
 
-        val pad = Nav.dp(this, if (isTv) 20 else 10)
-        val right = LinearLayout(this).apply {
+        val h = Ui.dp(this, if (isTv) 46 else 44)
+        val gap = Ui.dp(this, 8)
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, 0)
-            addView(titleView)
-            addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = pad * 2 })
-            addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
-        val content = if (isTv) {
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(categoryList, LinearLayout.LayoutParams(Nav.dp(this@VodActivity, 250), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                    topMargin = pad
+            val padH = Ui.dp(this@VodActivity, if (isTv) 48 else 16)
+            setPadding(padH, Ui.dp(this@VodActivity, 6), padH, 0)
+            if (isTv) {
+                addView(LinearLayout(this@VodActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(searchField, LinearLayout.LayoutParams(0, h, 1f))
+                    addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginStart = gap * 2 })
+                    addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginStart = gap })
                 })
-                addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }
-        } else {
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(categoryList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = pad
+                addView(LinearLayout(this@VodActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.BOTTOM
+                    setPadding(0, gap * 2, 0, 0)
+                    addView(Ui.title(this@VodActivity, label, 24f))
+                    addView(countView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap * 2 })
                 })
-                addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            } else {
+                addView(LinearLayout(this@VodActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.BOTTOM
+                    setPadding(0, gap, 0, gap)
+                    addView(Ui.title(this@VodActivity, label, 24f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(countView)
+                })
+                addView(searchField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+                addView(LinearLayout(this@VodActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, gap, 0, 0)
+                    addView(filterButton, LinearLayout.LayoutParams(0, h, 1f))
+                    addView(sortButton, LinearLayout.LayoutParams(0, h, 1.3f).apply { marginStart = gap })
+                })
             }
+            addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+            addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+            addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = gap })
         }
         Nav.setContent(this, content, tab)
+        refreshControls()
     }
 
     override fun onResume() {
@@ -122,57 +183,85 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             val changed = s?.id != src?.id || s?.vodGeneration != src?.vodGeneration
             src = s
             if (s == null) {
-                showEmpty("Ajoutez une source dans Réglages pour voir vos $label.")
-                categoryAdapter.submit(emptyList(), 0)
+                showEmpty("Ajoute une playlist pour voir tes $many.")
+                countView.text = ""
                 return@launch
             }
-            val cats = ArrayList<Chip>()
-            cats += Chip(ALL, "Tout", null)
-            cats += Chip(LATEST, "Récemment ajoutés", null)
-            cats += Chip(FAVORITES, "Favoris", null)
-            for (g in app.vod.categories(s, kind)) cats += Chip("c:" + g.title, g.title, g.count)
-            categories = cats
-            if (changed || selected >= cats.size) selected = 0
-            categoryAdapter.submit(cats, selected)
-            if (cats.size == 3 && app.vod.all(s, kind, 1).isEmpty()) {
+            if (!changed && rows.isNotEmpty()) return@launch
+            // Autre playlist : les filtres d'une playlist ne s'appliquent pas à une autre.
+            if (srcOf[kind] != null && srcOf[kind] != s.id) {
+                query = Query(kind, sort = query.sort)
+                saved.remove(kind)
+                searchField.setText("")
+            }
+            srcOf[kind] = s.id
+            total = app.vod.total(s, kind)
+            folders = app.vod.categories(s, kind).map { it.title }
+            refreshControls()
+            if (total == 0) {
                 showEmpty(
-                    if (kind == VodEntity.MOVIE) "Aucun film dans cette source. Les films apparaissent avec un compte Xtream ou une liste M3U qui en contient."
-                    else "Aucune série dans cette source. Les séries apparaissent avec un compte Xtream ou une liste M3U qui en contient."
+                    if (kind == VodEntity.MOVIE) "Aucun film dans cette playlist. Les films apparaissent avec un compte Xtream ou une liste M3U qui en contient."
+                    else "Aucune série dans cette playlist. Les séries apparaissent avec un compte Xtream ou une liste M3U qui en contient."
                 )
+                countView.text = ""
                 return@launch
             }
-            loadSelected(keepPosition = !changed)
+            reload()
         }
     }
 
-    private fun select(index: Int) {
-        if (index == selected) return
-        selected = index
-        categoryAdapter.setSelected(index)
-        loadSelected(keepPosition = false)
+    // ------------------------------------------------------------------ Données
+
+    private fun apply(q: Query) {
+        query = q
+        saved[kind] = q
+        reload()
     }
 
-    private fun loadSelected(keepPosition: Boolean) {
+    private fun reload() {
         val s = src ?: return
-        val chip = categories.getOrNull(selected) ?: return
+        refreshControls()
         loadJob?.cancel()
+        rows.clear()
+        endReached = false
+        loading = true
         loadJob = lifecycleScope.launch {
-            val rows: List<VodRow> = when {
-                chip.id == ALL -> app.vod.all(s, kind)
-                chip.id == LATEST -> app.vod.latest(s, kind, 200)
-                chip.id == FAVORITES -> app.vod.favorites(s, kind)
-                else -> app.vod.inCategory(s, kind, chip.title)
-            }
-            titleView.text = "$label · ${chip.title} (${rows.size})"
+            matched = if (query.isFiltered) app.vod.countOf(s, query) else total
+            val page = app.vod.browse(s, query, 0, PAGE)
+            rows.addAll(page)
+            endReached = page.size < PAGE
+            loading = false
+            refreshCount()
             if (rows.isEmpty()) {
-                showEmpty(if (chip.id == FAVORITES) "Aucun favori. Restez appuyé sur une affiche pour l'ajouter." else "Rien ici pour le moment.")
+                showEmpty(
+                    if (query.favoritesOnly && !query.copy(favoritesOnly = false).isFiltered) "Aucun favori. Reste appuyé sur une affiche pour l'ajouter."
+                    else "Aucun $one ne correspond. Essaie d'effacer un filtre."
+                )
             } else {
                 emptyView.visibility = View.GONE
                 grid.visibility = View.VISIBLE
             }
             gridAdapter.submit(rows.map(::card))
-            if (!keepPosition) grid.scrollToPosition(0)
+            grid.scrollToPosition(0)
         }
+    }
+
+    private fun loadMore() {
+        val s = src ?: return
+        if (loading || endReached) return
+        loading = true
+        lifecycleScope.launch {
+            val page = app.vod.browse(s, query, rows.size, PAGE)
+            rows.addAll(page)
+            endReached = page.size < PAGE
+            loading = false
+            gridAdapter.submit(rows.map(::card))
+        }
+    }
+
+    private fun refreshCount() {
+        countView.text = if (query.isFiltered) "${fmt(matched)} sur ${fmt(total)}"
+        else "${fmt(total)} ${if (total > 1) many else one}" + if (isTv) " · ${sortLabel(query.sort).lowercase(Locale.FRANCE)}" else ""
     }
 
     private fun showEmpty(text: String) {
@@ -182,11 +271,135 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         gridAdapter.submit(emptyList())
     }
 
-    private fun card(v: VodRow) = Card(
-        "v:${v.id}", v.name,
-        listOfNotNull(v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }).joinToString(" · ").ifEmpty { null },
-        v.poster, payload = v,
-    )
+    // ------------------------------------------------------------------ Commandes
+
+    private fun filterCount(q: Query = query) = listOfNotNull(q.genre, q.language, q.category, q.year, q.addedYear).size
+
+    private fun refreshControls() {
+        val n = filterCount()
+        val active = n > 0
+        filterButton.text = if (active) "Filtres · $n" else "Filtres"
+        filterButton.background = ContextCompat.getDrawable(this, if (active) R.drawable.bg_button_primary else R.drawable.bg_chip)
+        filterButton.setTextColor(Ui.color(this, if (active) R.color.on_accent else R.color.text))
+        filterButton.compoundDrawablesRelative[0]?.setTint(Ui.color(this, if (active) R.color.on_accent else R.color.text))
+        sortButton.text = "Tri : ${sortLabel(query.sort)}"
+        buildFolders()
+        buildActive()
+    }
+
+    private fun buildFolders() {
+        folderRow.removeAllViews()
+        val h = Ui.dp(this, if (isTv) 40 else 34)
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this, 8) } }
+        folderRow.addView(Sheet.chip(this, "Favoris", query.favoritesOnly) { apply(query.copy(favoritesOnly = !query.favoritesOnly)) }, lp())
+        folders.take(MAX_FOLDER_CHIPS).forEach { f ->
+            folderRow.addView(Sheet.chip(this, f, query.category == f) {
+                apply(query.copy(category = if (query.category == f) null else f))
+            }, lp())
+        }
+        folderScroll.visibility = if (src == null || total == 0) View.GONE else View.VISIBLE
+    }
+
+    private fun buildActive() {
+        activeRow.removeAllViews()
+        val h = Ui.dp(this, if (isTv) 38 else 32)
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this, 8) } }
+        query.genre?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(genre = null)) }, lp()) }
+        query.language?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(language = null)) }, lp()) }
+        query.category?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(category = null)) }, lp()) }
+        query.year?.let { activeRow.addView(Ui.activeChip(this, "Sorti en $it") { apply(query.copy(year = null)) }, lp()) }
+        query.addedYear?.let { activeRow.addView(Ui.activeChip(this, "Ajouté en $it") { apply(query.copy(addedYear = null)) }, lp()) }
+        if (activeRow.childCount > 0) {
+            activeRow.addView(Ui.link(this, "Effacer les filtres") { clearFilters() })
+            activeScroll.visibility = View.VISIBLE
+        } else activeScroll.visibility = View.GONE
+    }
+
+    private fun clearFilters() = apply(query.copy(genre = null, language = null, category = null, year = null, addedYear = null, favoritesOnly = false))
+
+    private fun openFilters() {
+        val s = src ?: return
+        lifecycleScope.launch {
+            val genres = app.vod.genres(s, kind)
+            val langs = app.vod.languages(s, kind)
+            val years = app.vod.releaseYears(s, kind)
+            val added = app.vod.addedYears(s, kind)
+            var draft = query
+            val ctx = this@VodActivity
+            val sheet = Sheet.build(ctx, "Filtrer les $many")
+            val see = Ui.button(ctx, "Voir", primary = true) { }
+            var countJob: Job? = null
+            fun updateSee() {
+                countJob?.cancel()
+                countJob = lifecycleScope.launch {
+                    val n = app.vod.countOf(s, draft)
+                    see.text = "Voir ${fmt(n)} ${if (n > 1) many else one}"
+                    see.isEnabled = n > 0
+                }
+            }
+            if (genres.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Genre", genres, draft.genre) { draft = draft.copy(genre = it); updateSee() })
+            if (langs.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Langue", langs, draft.language) { draft = draft.copy(language = it); updateSee() })
+            if (folders.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Dossier du fournisseur", folders, draft.category) { draft = draft.copy(category = it); updateSee() })
+            if (years.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Année de sortie", years.map { it.toString() }, draft.year?.toString()) { draft = draft.copy(year = it?.toIntOrNull()); updateSee() })
+            if (added.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Année d'ajout", added.map { it.toString() }, draft.addedYear?.toString()) { draft = draft.copy(addedYear = it?.toIntOrNull()); updateSee() })
+            sheet.body.addView(Sheet.note(ctx, "Un groupe n'apparaît que si la playlist donne l'information."))
+            val clear = Ui.button(ctx, "Effacer les filtres") { sheet.dialog.dismiss(); clearFilters() }
+            see.setOnClickListener { sheet.dialog.dismiss(); apply(draft) }
+            val bh = Ui.dp(ctx, 48)
+            sheet.footer.addView(clear, LinearLayout.LayoutParams(0, bh, 1f))
+            sheet.footer.addView(see, LinearLayout.LayoutParams(0, bh, 1.2f).apply { marginStart = Ui.dp(ctx, 10) })
+            updateSee()
+            sheet.dialog.show()
+        }
+    }
+
+    private fun openSort() {
+        val sheet = Sheet.build(this, "Trier les $many")
+        val opts = listOf(
+            Triple(Sort.ADDED, "Ajout récent", "Les derniers ajoutés par le fournisseur en premier"),
+            Triple(Sort.TITLE, "Titre A–Z", null),
+            Triple(Sort.RELEASE, "Année de sortie", "Du plus récent au plus ancien"),
+        )
+        opts.forEach { (s, t, d) ->
+            val row = Sheet.option(this, t, d, query.sort == s) { sheet.dialog.dismiss(); if (query.sort != s) apply(query.copy(sort = s)) }
+            sheet.body.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this, 4) })
+            if (query.sort == s) row.post { row.requestFocus() }
+        }
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------------ Cartes
+
+    private fun card(v: VodRow): Card {
+        val parts = ArrayList<String>()
+        if (query.year != null || query.addedYear != null) {
+            v.releaseYear?.let { parts += "Sorti en $it" }
+            if (v.addedAt > 0) parts += "ajouté le ${DAY.format(v.addedAt)}"
+        } else {
+            (v.releaseYear?.toString() ?: v.year)?.let { parts += it }
+            addedLabel(v.addedAt)?.let { parts += it }
+            if (v.versions > 1) parts += "${v.versions} versions"
+        }
+        val badge = when {
+            v.addedAt > 0 && System.currentTimeMillis() - v.addedAt < 3 * DAY_MS -> "Nouveau"
+            v.versions > 1 -> "${v.versions} versions"
+            else -> null
+        }
+        return Card("v:${v.id}", v.displayTitle, parts.joinToString(" · ").ifEmpty { null }, v.poster, badge = badge, payload = v)
+    }
+
+    private fun addedLabel(at: Long): String? {
+        if (at <= 0) return null
+        val today = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val e = if (kind == VodEntity.MOVIE) "" else "e"
+        return when {
+            at >= today -> "ajouté$e aujourd'hui"
+            at >= today - DAY_MS -> "ajouté$e hier"
+            else -> null
+        }
+    }
 
     private fun open(card: Card) {
         val v = card.payload as? VodRow ?: return
@@ -200,84 +413,28 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         lifecycleScope.launch {
             val fav = app.catalog.toggleFavorite(s.id, v.itemKey)
             Toast.makeText(this@VodActivity, if (fav) "Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
-            if (categories.getOrNull(selected)?.id == FAVORITES) loadSelected(keepPosition = true)
+            if (query.favoritesOnly) reload()
         }
     }
 
-    /** Liste de catégories : rail vertical (TV) ou puces horizontales (téléphone). */
-    class ChipAdapter(private val tv: Boolean, private val onSelect: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
-        private var items: List<Chip> = emptyList()
-        private var selected = 0
-
-        class VH(val view: TextView) : RecyclerView.ViewHolder(view)
-
-        @SuppressLint("NotifyDataSetChanged")
-        fun submit(list: List<Chip>, selectedIndex: Int) {
-            items = list
-            selected = selectedIndex
-            notifyDataSetChanged()
-        }
-
-        fun setSelected(i: Int) {
-            val old = selected
-            selected = i
-            notifyItemChanged(old)
-            notifyItemChanged(i)
-        }
-
-        override fun getItemCount() = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val ctx = parent.context
-            val d = ctx.resources.displayMetrics.density
-            val tvw = TextView(ctx).apply {
-                background = ContextCompat.getDrawable(ctx, R.drawable.bg_item)
-                isFocusable = true
-                isClickable = true
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 15f else 14f)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                val h = (14 * d).toInt()
-                val v = ((if (tv) 10 else 8) * d).toInt()
-                setPadding(h, v, h, v)
-                layoutParams = RecyclerView.LayoutParams(
-                    if (tv) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { setMargins((4 * d).toInt(), (3 * d).toInt(), (4 * d).toInt(), (3 * d).toInt()) }
-            }
-            val holder = VH(tvw)
-            tvw.setOnClickListener {
-                val p = holder.bindingAdapterPosition
-                if (p != RecyclerView.NO_POSITION) onSelect(p)
-            }
-            if (tv) tvw.setOnFocusChangeListener { _, has ->
-                // Sur TV, la grille suit le focus après un court délai pour ne pas recharger à chaque appui.
-                val p = holder.bindingAdapterPosition
-                if (has && p != RecyclerView.NO_POSITION) {
-                    tvw.removeCallbacks(holder.itemView.tag as? Runnable)
-                    val r = Runnable { if (tvw.hasFocus()) onSelect(p) }
-                    tvw.tag = r
-                    tvw.postDelayed(r, 350)
-                }
-            }
-            return holder
-        }
-
-        override fun onBindViewHolder(h: VH, position: Int) {
-            val c = items[position]
-            val ctx = h.view.context
-            h.view.text = if (c.count != null) "${c.title}  ${c.count}" else c.title
-            val sel = position == selected
-            h.view.isSelected = sel
-            h.view.setTextColor(ContextCompat.getColor(ctx, if (sel) R.color.accent else R.color.text))
-            h.view.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
-        }
+    private fun sortLabel(s: Sort) = when (s) {
+        Sort.ADDED -> "Ajout récent"
+        Sort.TITLE -> "Titre A–Z"
+        Sort.RELEASE -> "Année de sortie"
+        Sort.RATING -> "Note"
+        Sort.PROVIDER -> "Ordre de la playlist"
     }
+
+    private fun fmt(n: Int) = String.format(Locale.FRANCE, "%,d", n).replace('\u202F', ' ').replace('\u00A0', ' ')
 
     companion object {
-        private const val ALL = "all"
-        private const val LATEST = "latest"
-        private const val FAVORITES = "fav"
+        private const val PAGE = 120
+        private const val MAX_FOLDER_CHIPS = 12
+        private const val DAY_MS = 24L * 3600 * 1000
+        private val DAY = SimpleDateFormat("d MMM yyyy", Locale.FRANCE)
+        /** Filtres conservés pendant la session (retour depuis une fiche, changement d'onglet). */
+        private val saved = HashMap<Int, Query>()
+        private val srcOf = HashMap<Int, Long>()
     }
 }
 

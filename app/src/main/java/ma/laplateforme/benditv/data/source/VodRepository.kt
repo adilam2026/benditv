@@ -46,10 +46,11 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
         val genre: String? = null,
         val year: Int? = null,
         val addedYear: Int? = null,
+        val language: String? = null,
         val sort: Sort = Sort.PROVIDER,
         val favoritesOnly: Boolean = false,
     ) {
-        val isFiltered: Boolean get() = text.isNotBlank() || category != null || genre != null || year != null || addedYear != null || favoritesOnly
+        val isFiltered: Boolean get() = text.isNotBlank() || category != null || genre != null || year != null || addedYear != null || language != null || favoritesOnly
     }
 
     private suspend fun where(src: SourceEntity, q: Query, args: MutableList<Any?>): String {
@@ -61,6 +62,18 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
         q.genre?.let { sb.append(" AND v.genres LIKE ?"); args += "%|$it|%" }
         q.year?.let { sb.append(" AND v.releaseYear = ?"); args += it }
         q.addedYear?.let { sb.append(" AND v.addedAt > 0 AND CAST(strftime('%Y', v.addedAt / 1000, 'unixepoch') AS INTEGER) = ?"); args += it }
+        q.language?.let { lang ->
+            val tokens = LANGUAGES[lang] ?: listOf(lang.uppercase())
+            val parts = ArrayList<String>()
+            for (t in tokens) {
+                parts += "(' ' || REPLACE(REPLACE(UPPER(COALESCE(v.tags, '')), '·', ' '), '|', ' ') || ' ') LIKE ?"; args += "% $t %"
+                parts += "UPPER(v.category) LIKE ?"; args += "$t %"
+                parts += "UPPER(v.category) LIKE ?"; args += "$t|%"
+                parts += "UPPER(v.category) LIKE ?"; args += "$t-%"
+                parts += "UPPER(v.name) LIKE ?"; args += "$t - %"
+            }
+            sb.append(" AND (").append(parts.joinToString(" OR ")).append(")")
+        }
         if (q.favoritesOnly) {
             sb.append(" AND v.itemKey IN (SELECT channelKey FROM favorites WHERE profileId = ? AND sourceId = ?)")
             args += Session.profileId; args += src.id
@@ -125,6 +138,10 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
             )
         )
     }
+
+    /** Langues repérées dans les étiquettes ou les dossiers du fournisseur (aucune n'est inventée). */
+    suspend fun languages(src: SourceEntity, kind: Int): List<String> =
+        LANGUAGES.keys.filter { countOf(src, Query(kind, language = it)) > 0 }
 
     /** Genres présents, dans l'ordre d'affichage de [VodMeta.GENRES]. */
     suspend fun genres(src: SourceEntity, kind: Int): List<String> = withContext(Dispatchers.IO) {
@@ -229,6 +246,17 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
                 Session.profileId, src.id, key, title, subtitle, poster, seriesKey, ref,
                 positionMs.coerceAtLeast(0), durationMs.coerceAtLeast(0), System.currentTimeMillis(),
             )
+        )
+    }
+
+    companion object {
+        /** Langue affichée → marqueurs utilisés par les fournisseurs (étiquettes, préfixes de dossier). */
+        val LANGUAGES: Map<String, List<String>> = linkedMapOf(
+            "Français" to listOf("FR", "VF", "FRENCH", "TRUEFRENCH"),
+            "Arabe" to listOf("AR", "ARA", "ARABIC"),
+            "Anglais" to listOf("EN", "ENG", "ENGLISH", "VO"),
+            "VOSTFR" to listOf("VOSTFR", "VOST"),
+            "Multi" to listOf("MULTI"),
         )
     }
 }
