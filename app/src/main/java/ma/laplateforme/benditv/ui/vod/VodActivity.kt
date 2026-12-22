@@ -290,7 +290,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private fun buildFolders() {
         folderRow.removeAllViews()
         val h = Ui.dp(this, if (isTv) 40 else 34)
-        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this, 8) } }
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
         folderRow.addView(Sheet.chip(this, "Favoris", query.favoritesOnly) { apply(query.copy(favoritesOnly = !query.favoritesOnly)) }, lp())
         folders.take(MAX_FOLDER_CHIPS).forEach { f ->
             folderRow.addView(Sheet.chip(this, f, query.category == f) {
@@ -303,7 +303,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private fun buildActive() {
         activeRow.removeAllViews()
         val h = Ui.dp(this, if (isTv) 38 else 32)
-        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this, 8) } }
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
         query.genre?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(genre = null)) }, lp()) }
         query.language?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(language = null)) }, lp()) }
         query.category?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(category = null)) }, lp()) }
@@ -362,7 +362,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         )
         opts.forEach { (s, t, d) ->
             val row = Sheet.option(this, t, d, query.sort == s) { sheet.dialog.dismiss(); if (query.sort != s) apply(query.copy(sort = s)) }
-            sheet.body.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this, 4) })
+            sheet.body.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@VodActivity, 4) })
             if (query.sort == s) row.post { row.requestFocus() }
         }
         sheet.dialog.show()
