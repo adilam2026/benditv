@@ -38,7 +38,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val count get() = listOfNotNull(country, language, theme).size
     }
     data class Facets(val countries: List<String> = emptyList(), val languages: List<String> = emptyList(), val themes: List<String> = emptyList())
-    data class ChannelItem(val row: ChannelRow, val number: Int, val now: String?)
+    /** [start]/[stop] : horaires du programme en cours (0 si le guide ne le donne pas). */
+    data class ChannelItem(val row: ChannelRow, val number: Int, val now: String?, val start: Long = 0, val stop: Long = 0)
 
     data class UiState(
         val loaded: Boolean = false,
@@ -234,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         listJob = viewModelScope.launch {
             val rows = app.catalog.rows(src, filter)
             val epg = app.epg.nowNextFor(src, rows)
-            val items = rows.mapIndexed { i, r -> ChannelItem(r, i + 1, epg[r.id]?.now?.title) }
+            val items = rows.mapIndexed { i, r -> epg[r.id]?.now.let { n -> ChannelItem(r, i + 1, n?.title, n?.start ?: 0, n?.stop ?: 0) } }
             val az = filter.kind == ChannelFilter.Kind.GROUP && app.catalog.isAz(src.id, filter.value)
             _state.update {
                 it.copy(loaded = true, filter = filter, channels = items, listVersion = it.listVersion + 1, loadingList = false, channelsAz = az)

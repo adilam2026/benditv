@@ -50,6 +50,8 @@ import ma.laplateforme.benditv.util.Device
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val UI_PREFS = "ui"
+        private const val KEY_BOUQUET_CARDS = "bouquet_cards"
         /** Posé par l'accueil au démarrage : ouvrir directement la dernière chaîne si l'option est active. */
         const val EXTRA_AUTOSTART = "autostart"
         private const val PREVIEW_DELAY_MS = 800L
@@ -186,6 +188,8 @@ class MainActivity : AppCompatActivity() {
             },
             onLongClick = { _, c -> showBouquetOptions(c) },
         )
+        // Téléphone : cartes visuelles par défaut ; TV : colonne compacte (le visuel reste sur la vignette).
+        categoryAdapter.cards = !isTv && getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(KEY_BOUQUET_CARDS, true)
         categoryList.layoutManager = LinearLayoutManager(this)
         categoryList.adapter = categoryAdapter
         categoryList.itemAnimator = null
@@ -243,9 +247,27 @@ class MainActivity : AppCompatActivity() {
         // Téléphone : ordre en haut à droite, puis « Filtres » et un raccourci par critère disponible.
         orderSlot?.let { slot ->
             slot.removeAllViews()
-            slot.addView(Ui.pill(this, R.drawable.ic_sort, if (s.bouquetsAz) "A–Z" else "Ordre du fournisseur") {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            box.addView(Ui.pill(this, R.drawable.ic_sort, if (s.bouquetsAz) "A–Z" else "Fournisseur") {
                 vm.setBouquetsAz(!vm.state.value.bouquetsAz)
-            }.apply { contentDescription = "Ordre des bouquets : ${text}. Toucher pour changer." }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38)))
+            }.apply { contentDescription = "Ordre des bouquets : ${if (s.bouquetsAz) "A–Z" else "ordre du fournisseur"}. Toucher pour changer." },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 36)))
+            // Cartes visuelles ou liste compacte : le choix est gardé.
+            val cards = categoryAdapter.cards
+            box.addView(android.widget.ImageButton(this).apply {
+                setImageResource(if (cards) R.drawable.ic_view_list else R.drawable.ic_view_grid)
+                setColorFilter(Ui.color(this@MainActivity, R.color.text))
+                background = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_button)
+                contentDescription = if (cards) "Afficher les bouquets en liste" else "Afficher les bouquets en cartes"
+                val p = Ui.dp(this@MainActivity, 8); setPadding(p, p, p, p)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setOnClickListener {
+                    categoryAdapter.cards = !categoryAdapter.cards
+                    getSharedPreferences(UI_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_BOUQUET_CARDS, categoryAdapter.cards).apply()
+                    renderBouquetControls(vm.state.value)
+                }
+            }, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply { marginStart = Ui.dp(this@MainActivity, 8) })
+            slot.addView(box)
         }
         fun add(v: View) = row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = gap })
         add(Ui.pill(this, R.drawable.ic_filter, if (f.count > 0) "Filtres · ${f.count}" else "Filtres", f.count > 0) { showBouquetFilters() })
