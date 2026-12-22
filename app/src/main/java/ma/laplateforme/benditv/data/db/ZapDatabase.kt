@@ -15,7 +15,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PinnedGroupEntity::class,
     ],
     version = 4,
-    exportSchema = true,
+    // Pas d'export du schéma : les tâches debug et release l'écrivaient en même temps (fichier vide).
+    exportSchema = false,
 )
 abstract class ZapDatabase : RoomDatabase() {
     abstract fun sources(): SourceDao
