@@ -19,11 +19,11 @@ val releaseStoreFile = signingValue("storeFile", "ZAPTV_KEYSTORE_PATH")
 val hasReleaseSigning = releaseStoreFile != null && file(releaseStoreFile).exists()
 
 android {
-    namespace = "ma.laplateforme.zaptv"
+    namespace = "ma.laplateforme.benditv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "ma.laplateforme.zaptv"
+        applicationId = "ma.laplateforme.benditv"
         // Android 6.0 : toutes les Mi Box internationales (Android TV) sont en 6.0 ou plus,
         // et Android Keystore AES/GCM (protection des identifiants) exige l'API 23.
         minSdk = 23

@@ -23,7 +23,7 @@ L'APK se trouve dans l'onglet **Actions** du dépôt GitHub → dernière exécu
 
 **Téléphone** : téléchargez l'APK, ouvrez-le, autorisez l'installation depuis cette source.
 
-> La version de test s'installe sous l'identifiant `ma.laplateforme.zaptv.test`. Chaque compilation GitHub sans signature permanente utilise une clé différente : pour la mettre à jour, désinstallez d'abord l'ancienne version (les sources sont à ressaisir). Configurez la signature permanente (plus bas) pour des mises à jour sans perte.
+> La version de test s'installe sous l'identifiant `ma.laplateforme.benditv.test`. Chaque compilation GitHub sans signature permanente utilise une clé différente : pour la mettre à jour, désinstallez d'abord l'ancienne version (les sources sont à ressaisir). Configurez la signature permanente (plus bas) pour des mises à jour sans perte.
 
 ## Ajouter une source
 
