@@ -1,0 +1,351 @@
+package ma.laplateforme.benditv
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import kotlinx.coroutines.runBlocking
+import ma.laplateforme.benditv.data.db.VodEntity
+import ma.laplateforme.benditv.data.source.ChannelFilter
+import ma.laplateforme.benditv.data.source.SourceForm
+import ma.laplateforme.benditv.data.source.SourceType
+import ma.laplateforme.benditv.data.source.VodRepository
+import ma.laplateforme.benditv.ui.home.HomeActivity
+import ma.laplateforme.benditv.ui.main.MainActivity
+import ma.laplateforme.benditv.ui.pairing.PairingActivity
+import ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity
+import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
+import ma.laplateforme.benditv.ui.settings.SettingsActivity
+import ma.laplateforme.benditv.ui.vod.DetailActivity
+import ma.laplateforme.benditv.ui.vod.MoviesActivity
+import ma.laplateforme.benditv.ui.vod.SearchActivity
+import ma.laplateforme.benditv.ui.vod.SeriesActivity
+import ma.laplateforme.benditv.util.Device
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileInputStream
+
+/**
+ * Captures d'écran réelles de la 2.1 sur émulateur, avec une playlist de démonstration fictive
+ * (fichier local, adresses 127.0.0.1, affiches dessinées par le test). Aucun identifiant réel.
+ * Lancement en trois temps : empty() sur une installation neuve, seed() puis shots().
+ * Les images sont écrites dans /data/local/tmp/shots/ (dossier créé par le script hôte).
+ */
+@RunWith(AndroidJUnit4::class)
+class CaptureTest {
+    private val app: ZapApp get() = ApplicationProvider.getApplicationContext()
+    private val instr get() = InstrumentationRegistry.getInstrumentation()
+
+    // ------------------------------------------------------------------ outils
+
+    private fun shell(cmd: String): String {
+        val pfd = instr.uiAutomation.executeShellCommand(cmd)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun shot(name: String) {
+        Thread.sleep(700)
+        shell("screencap -p /data/local/tmp/shots/$name.png")
+        println("BENDITV capture $name")
+    }
+
+    private fun open(intent: Intent, waitMs: Long = 3500) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        app.startActivity(intent)
+        Thread.sleep(waitMs)
+        instr.waitForIdleSync()
+    }
+
+    private fun top(): Activity? {
+        var a: Activity? = null
+        instr.runOnMainSync {
+            a = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+        }
+        return a
+    }
+
+    private fun findView(root: View, test: (View) -> Boolean): View? {
+        if (test(root)) return root
+        if (root is ViewGroup) for (i in 0 until root.childCount) findView(root.getChildAt(i), test)?.let { return it }
+        return null
+    }
+
+    /** Clique l'élément cliquable qui contient le texte (ou son parent cliquable). */
+    private fun clickText(text: String): Boolean {
+        val a = top() ?: return false
+        var done = false
+        instr.runOnMainSync {
+            var v: View? = findView(a.window.decorView) { it is TextView && it.isShown && it.text.toString().trim() == text }
+            while (v != null && !v.isClickable) v = v.parent as? View
+            if (v != null) { v.requestFocus(); v.performClick(); done = true }
+        }
+        Thread.sleep(2500)
+        instr.waitForIdleSync()
+        println("BENDITV clic « $text » : $done")
+        return done
+    }
+
+    private fun typeInSearch(text: String) {
+        val a = top() ?: return
+        instr.runOnMainSync {
+            (findView(a.window.decorView) { it is EditText } as? EditText)?.setText(text)
+        }
+        Thread.sleep(2500)
+        instr.waitForIdleSync()
+    }
+
+    private fun pressBack() {
+        instr.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(2000)
+        instr.waitForIdleSync()
+    }
+
+    /** Affiche dessinée : dégradé, titre, sans aucune image d'origine extérieure. */
+    private fun poster(file: File, title: String, c1: Int, c2: Int, square: Boolean = false) {
+        val w = if (square) 240 else 300
+        val h = if (square) 240 else 450
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+        if (square) cv.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 36f, 36f, p) else cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        p.shader = null
+        p.color = 0x33FFFFFF
+        cv.drawCircle(w * 0.78f, h * 0.22f, w * 0.32f, p)
+        p.color = 0xFFF5EEE6.toInt()
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        if (square) {
+            p.textSize = 64f
+            p.textAlign = Paint.Align.CENTER
+            cv.drawText(title, w / 2f, h / 2f + 22f, p)
+        } else {
+            p.textSize = 34f
+            var y = h - 40f - 40f * (title.length / 14)
+            val words = title.split(' ')
+            var line = ""
+            for (word in words) {
+                if ((line + " " + word).trim().length > 14) { cv.drawText(line, 22f, y, p); y += 40f; line = word } else line = (line + " " + word).trim()
+            }
+            if (line.isNotEmpty()) cv.drawText(line, 22f, y, p)
+        }
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+    }
+
+    private val palette = listOf(
+        0xFF7A2E4A to 0xFF2C2436, 0xFF1F5F7A to 0xFF2C2436, 0xFFB8561A to 0xFF3A1E2E, 0xFF2E6B4A to 0xFF1E2A2E,
+        0xFF5A3A8A to 0xFF241C33, 0xFF8A6A1F to 0xFF2E2418, 0xFF3A4A8A to 0xFF1C2033, 0xFF8A2E2E to 0xFF2A1818,
+    ).map { it.first.toInt() to it.second.toInt() }
+
+    // ------------------------------------------------------------------ 1. installation neuve
+
+    @Test
+    fun empty() {
+        Thread.sleep(1500)
+        open(Intent(app, HomeActivity::class.java), 5000)
+        shot("01-demarrage-sans-playlist")
+        open(Intent(app, AddPlaylistActivity::class.java))
+        shot("02-ajout-etape1-mode")
+        clickText("Compte Xtream")
+        shot("03-ajout-etape2-xtream")
+        if (Device.isTv(app)) {
+            open(Intent(app, PairingActivity::class.java), 4000)
+            shot("04-tv-ajout-par-qr")
+        }
+    }
+
+    // ------------------------------------------------------------------ 2. playlist de démonstration
+
+    @Test
+    fun seed() = runBlocking {
+        Thread.sleep(1500)
+        val dir = File(app.filesDir, "demo").apply { mkdirs() }
+        var n = 0
+        fun img(title: String, square: Boolean = false): String {
+            val f = File(dir, "img${n}.png")
+            val (c1, c2) = palette[n % palette.size]; n++
+            poster(f, title, c1, c2, square)
+            return Uri.fromFile(f).toString()
+        }
+        val sb = StringBuilder("#EXTM3U\n")
+        fun live(group: String, name: String, initials: String) {
+            sb.append("#EXTINF:-1 tvg-logo=\"${img(initials, true)}\" group-title=\"$group\",$name\nhttp://127.0.0.1:9/live/${n}.ts\n")
+        }
+        listOf("2M HD" to "2M", "Al Aoula HD" to "AA", "Medi 1 TV" to "M1", "Arryadia HD" to "AR", "Tamazight" to "TZ", "Assadissa" to "AS", "Chada TV" to "CH")
+            .forEach { live("Maroc", it.first, it.second) }
+        listOf("Info 24" to "I24", "Monde Direct" to "MD", "Eco News" to "EN").forEach { live("Information", it.first, it.second) }
+        listOf("Sport 1 HD" to "S1", "Sport 2 HD" to "S2", "Foot Max" to "FM", "Tennis Plus" to "TP").forEach { live("Sport", it.first, it.second) }
+        listOf("Kids Club" to "KC", "Dessins Animés" to "DA").forEach { live("Enfants", it.first, it.second) }
+        listOf("Planète Doc" to "PD", "Nature TV" to "NT").forEach { live("Documentaires", it.first, it.second) }
+        listOf("Musique Maghreb" to "MM", "Hits FM TV" to "HF").forEach { live("Musique", it.first, it.second) }
+        listOf("France Une" to "F1", "Cinéma FR" to "CF").forEach { live("France", it.first, it.second) }
+
+        fun film(group: String, name: String, title: String = name) {
+            sb.append("#EXTINF:-1 tvg-logo=\"${img(title)}\" group-title=\"$group\",$name\nhttp://127.0.0.1:9/movie/u/p/${n}.mp4\n")
+        }
+        film("Films | Drame", "FR - Le Dernier Rivage (2023)", "Le Dernier Rivage")
+        film("Films | Drame", "VOSTFR - Le Dernier Rivage (2023)", "Le Dernier Rivage")
+        film("Films | Action", "Course dans l'Atlas (2022)", "Course dans l'Atlas")
+        film("Films | Comédie", "Les Voisins du Dessus (2021)", "Les Voisins du Dessus")
+        film("Films | Aventure", "L'Île aux Cartes (2020)", "L'Île aux Cartes")
+        film("Films arabes | Drame", "ليالي الأطلس (2022)", "Atlas")
+        film("Films | Thriller", "Nuit à Tanger (2019)", "Nuit à Tanger")
+        film("Films | Science-fiction", "Orbite Basse (2024)", "Orbite Basse")
+        film("Films | Famille", "Le Chat du Phare (2018)", "Le Chat du Phare")
+        film("Films | Romance", "Deux Saisons (2017)", "Deux Saisons")
+        // Une carte sans affiche : rendu de secours.
+        sb.append("#EXTINF:-1 group-title=\"Films | Documentaire\",Sahara Vivant (2016)\nhttp://127.0.0.1:9/movie/u/p/sv.mp4\n")
+
+        fun series(group: String, name: String, seasons: Int, eps: Int) {
+            val logo = img(name)
+            for (s in 1..seasons) for (e in 1..eps) {
+                sb.append("#EXTINF:-1 tvg-logo=\"$logo\" group-title=\"$group\",$name S0${s}E0$e\nhttp://127.0.0.1:9/series/u/p/${name.hashCode()}-$s-$e.mp4\n")
+            }
+        }
+        series("Séries | Drame", "Les Gardiens du Désert", 2, 6)
+        series("Séries | Comédie", "Café Central", 1, 8)
+        series("Séries | Policier", "Brigade Médina", 3, 5)
+        series("Séries | Animation", "Mimo et Lou", 1, 6)
+        series("Séries | Thriller", "Le Signal", 1, 4)
+
+        // 6 000 films de remplissage : le titre cherché est le 5 900e.
+        for (i in 1..6000) {
+            val name = if (i == 5900) "Le Phare Lointain (2018)" else "Titre de remplissage $i (${1990 + i % 35})"
+            val group = if (i == 5900) "Collection Z | Drame" else "Collection Z | ${listOf("Action", "Drame", "Comédie")[i % 3]}"
+            sb.append("#EXTINF:-1 group-title=\"$group\",$name\nhttp://127.0.0.1:9/movie/u/p/z$i.mp4\n")
+        }
+        val f = File(app.filesDir, "demo-bendi.m3u")
+        f.writeText(sb.toString())
+        val t0 = System.currentTimeMillis()
+        val id = app.catalog.addSource(SourceForm("Démo BendiTV", SourceType.M3U_FILE, Uri.fromFile(f).toString()))
+        val r = app.catalog.refresh(id)
+        assertTrue(r.message, r.ok)
+        println("BENDITV import ${System.currentTimeMillis() - t0} ms : ${r.message}")
+
+        // Seconde actualisation avec des nouveautés : elles reçoivent une date d'ajout réelle.
+        val extra = StringBuilder()
+        listOf("Le Retour de Sami (2025)" to "Le Retour de Sami", "Marée Haute (2024)" to "Marée Haute", "Les Étoiles de Fès (2025)" to "Les Étoiles de Fès")
+            .forEach { (name, t) -> extra.append("#EXTINF:-1 tvg-logo=\"${img(t)}\" group-title=\"Films | Nouveautés\",$name\nhttp://127.0.0.1:9/movie/u/p/new${n}.mp4\n") }
+        val logo = img("Horizon 2030")
+        for (e in 1..6) extra.append("#EXTINF:-1 tvg-logo=\"$logo\" group-title=\"Séries | Nouveautés\",Horizon 2030 S01E0$e\nhttp://127.0.0.1:9/series/u/p/h$e.mp4\n")
+        f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra"))
+        val r2 = app.catalog.refresh(id)
+        assertTrue(r2.message, r2.ok)
+
+        // Deuxième playlist (pour le sélecteur au démarrage).
+        val f2 = File(app.filesDir, "demo-2.m3u")
+        f2.writeText("#EXTM3U\n#EXTINF:-1 group-title=\"Maroc\",2M HD\nhttp://127.0.0.1:9/live/b1.ts\n#EXTINF:-1 group-title=\"Sport\",Sport 1 HD\nhttp://127.0.0.1:9/live/b2.ts\n")
+        val id2 = app.catalog.addSource(SourceForm("Playlist Salon", SourceType.M3U_FILE, Uri.fromFile(f2).toString()))
+        assertTrue(app.catalog.refresh(id2).ok)
+
+        app.prefs.setActiveSource(id)
+        val src = app.catalog.source(id)!!
+        val all = app.catalog.rows(src, ChannelFilter.ALL)
+        for (name in listOf("2M HD", "Sport 1 HD", "Info 24")) {
+            app.catalog.toggleFavorite(id, all.first { it.name == name }.channelKey)
+        }
+        for (name in listOf("Medi 1 TV", "Kids Club", "Planète Doc")) app.catalog.markWatched(id, all.first { it.name == name }.channelKey)
+
+        val gardiens = app.vod.search(src, "gardiens du desert").first { it.kind == VodEntity.SERIES }
+        val eps = app.vod.episodes(src, app.vod.item(gardiens.id)!!)
+        val ep = eps.first { it.season == 1 && it.episode == 4 }
+        app.vod.saveProgress(src, ep.key, gardiens.displayTitle, "S1 · É4", gardiens.poster, gardiens.itemKey, ep.ref, 1_260_000, 2_640_000)
+        val rivage = app.vod.search(src, "dernier rivage").first()
+        app.vod.saveProgress(src, rivage.itemKey, rivage.displayTitle, null, rivage.poster, null, "x", 3_100_000, 6_300_000)
+
+        // ---- Vérification au-delà des 5 000 premiers titres
+        val total = app.vod.total(src, VodEntity.MOVIE)
+        val far = app.vod.search(src, "phare lointain")
+        val byYear = app.vod.browse(src, VodRepository.Query(VodEntity.MOVIE, year = 2018), 0, 10_000)
+        val byYearGenre = app.vod.browse(src, VodRepository.Query(VodEntity.MOVIE, year = 2018, genre = "drame"), 0, 100)
+        val byFolder = app.vod.browse(src, VodRepository.Query(VodEntity.MOVIE, category = "Collection Z | Drame", text = "lointain"), 0, 100)
+        val lastPage = app.vod.browse(src, VodRepository.Query(VodEntity.MOVIE), 5_800, 300)
+        val farEntity = app.vod.itemByKey(src, far.firstOrNull()?.itemKey ?: "")
+        println("BENDITV 5000+ total films importés : $total")
+        println("BENDITV 5000+ position du titre dans la playlist : ${farEntity?.sortIndex}")
+        println("BENDITV 5000+ recherche « phare lointain » : ${far.map { it.displayTitle }}")
+        println("BENDITV 5000+ filtre année 2018 : ${byYear.size} œuvres, contient le titre : ${byYear.any { it.displayTitle == "Le Phare Lointain" }}")
+        println("BENDITV 5000+ filtre année 2018 + genre Drame : ${byYearGenre.map { it.displayTitle }}")
+        println("BENDITV 5000+ filtre dossier Collection Z | Drame + texte : ${byFolder.map { it.displayTitle }}")
+        println("BENDITV 5000+ page à partir de la 5 800e œuvre : ${lastPage.size} œuvres, contient le titre : ${lastPage.any { it.displayTitle == "Le Phare Lointain" }}")
+        assertTrue("au moins 6 000 films", total >= 6000)
+        assertTrue("position au-delà de 5 000", (farEntity?.sortIndex ?: 0) > 5000)
+        assertTrue("recherche", far.any { it.displayTitle == "Le Phare Lointain" })
+        assertTrue("filtre année", byYear.any { it.displayTitle == "Le Phare Lointain" })
+        assertTrue("filtre année + genre", byYearGenre.any { it.displayTitle == "Le Phare Lointain" })
+        assertTrue("filtre dossier", byFolder.any { it.displayTitle == "Le Phare Lointain" })
+        println("BENDITV 5000+ RESULTAT OK")
+    }
+
+    // ------------------------------------------------------------------ 3. captures avec la playlist
+
+    @Test
+    fun shots() = runBlocking {
+        Thread.sleep(1500)
+        val src = app.catalog.allSources().first { it.name == "Démo BendiTV" }
+        val tv = Device.isTv(app)
+
+        // Plusieurs playlists : choix au démarrage.
+        ZapApp.playlistChosen = false
+        open(Intent(app, HomeActivity::class.java), 5000)
+        shot("05-demarrage-plusieurs-playlists")
+
+        open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
+        shot("06-accueil")
+        if (!tv) {
+            instr.runOnMainSync { top()?.window?.decorView?.let { findView(it) { v -> v is android.widget.ScrollView }?.scrollBy(0, 900) } }
+            shot("07-accueil-suite")
+        }
+
+        open(Intent(app, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
+        shot("08-mes-playlists")
+
+        open(Intent(app, MainActivity::class.java), 5000)
+        shot("09-direct-bouquets")
+        if (clickText("Maroc")) shot("10-direct-maroc")
+
+        open(Intent(app, MoviesActivity::class.java), 5000)
+        shot("11-films")
+        open(Intent(app, SeriesActivity::class.java), 5000)
+        shot("12-series")
+
+        val rivage = app.vod.search(src, "dernier rivage").first()
+        open(DetailActivity.intent(app, src.id, rivage.id), 4000)
+        shot("13-fiche-film-deux-versions")
+        val gardiens = app.vod.search(src, "gardiens du desert").first { it.kind == VodEntity.SERIES }
+        open(DetailActivity.intent(app, src.id, gardiens.id), 5000)
+        shot("14-fiche-serie")
+        val arabe = app.vod.search(src, "ليالي").firstOrNull()
+        if (arabe != null) {
+            open(DetailActivity.intent(app, src.id, arabe.id), 4000)
+            shot("15-fiche-titre-arabe")
+        }
+
+        open(Intent(app, SearchActivity::class.java))
+        typeInSearch("lointain")
+        shot("16-recherche-titre-5900")
+        typeInSearch("sport")
+        shot("17-recherche-chaines-films-series")
+
+        open(Intent(app, SettingsActivity::class.java))
+        shot("18-reglages")
+    }
+}
