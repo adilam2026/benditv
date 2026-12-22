@@ -112,7 +112,7 @@ class HomeActivity : AppCompatActivity() {
         addContentView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         header.logo.alpha = 0f
         overlay.post {
-            big.play(650) {
+            big.play(600) {
                 val target = header.logo
                 val from = IntArray(2).also { big.getLocationInWindow(it) }
                 val to = IntArray(2).also { target.getLocationInWindow(it) }
@@ -126,7 +126,7 @@ class HomeActivity : AppCompatActivity() {
                         ObjectAnimator.ofFloat(big, View.SCALE_Y, scale),
                         ObjectAnimator.ofArgb(overlay, "backgroundColor", Ui.color(this@HomeActivity, R.color.bg), 0x00000000),
                     )
-                    duration = 350
+                    duration = 400
                     interpolator = DecelerateInterpolator()
                     addListener(object : android.animation.AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: android.animation.Animator) {

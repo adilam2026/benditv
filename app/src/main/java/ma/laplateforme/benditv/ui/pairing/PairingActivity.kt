@@ -279,10 +279,10 @@ class PairingActivity : AppCompatActivity() {
     companion object {
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
-        private const val CSS = "body{margin:0;background:#0A0E17;color:#EEF2F8;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:24px}" +
-            "h1{color:#2FD4C0}.dim{color:#9AA6BC}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
-            "border-radius:10px;border:1px solid #1E2A40;background:#131A28;color:#EEF2F8;font-size:16px}.tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs label{margin:0;" +
-            "background:#131A28;padding:8px 12px;border-radius:20px}button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:#2FD4C0;" +
-            "color:#0A0E17;font-size:17px;font-weight:700}a{color:#2FD4C0}"
+        private const val CSS = "body{margin:0;background:#F7F1E7;color:#292320;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:24px}" +
+            "h1{color:#B61821}.dim{color:#655B54}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
+            "border-radius:10px;border:1px solid #DBD0C2;background:#FFFDF9;color:#292320;font-size:16px}.tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs label{margin:0;" +
+            "background:#FFFDF9;border:1px solid #DBD0C2;padding:8px 12px;border-radius:20px}button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:#B61821;" +
+            "color:#FFFFFF;font-size:17px;font-weight:700}a{color:#B61821}"
     }
 }

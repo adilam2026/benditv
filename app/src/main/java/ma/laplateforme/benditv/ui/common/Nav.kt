@@ -22,8 +22,8 @@ import ma.laplateforme.benditv.ui.vod.SeriesActivity
 import ma.laplateforme.benditv.util.Device
 
 /**
- * Navigation principale : en-tête (logo à gauche ; playlist active et Réglages à droite),
- * rail vertical d'icônes sur TV, barre en bas sur téléphone.
+ * Navigation principale : en-tête (logo à gauche ; onglets sur TV ; playlist active et Réglages
+ * à droite), barre en bas sur téléphone.
  */
 object Nav {
     enum class Tab(val label: String, val icon: Int, val inBar: Boolean = true) {
@@ -48,28 +48,25 @@ object Nav {
         activity.overridePendingTransition(0, 0)
     }
 
-    /** Place l'en-tête et [content] à côté du rail (TV) ou au-dessus de la barre (téléphone). */
+    /**
+     * Place l'en-tête et [content] : sur TV, en-tête avec onglets au-dessus du contenu (pas de rail) ;
+     * sur téléphone, barre de navigation en bas.
+     */
     fun setContent(activity: Activity, content: View, current: Tab): Header {
         val tv = Device.isTv(activity)
         val header = Header(activity, current)
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(activity, R.color.bg))
             addView(header.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        val root = LinearLayout(activity).apply {
-            orientation = if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            setBackgroundColor(ContextCompat.getColor(activity, R.color.bg))
+        if (!tv) {
+            column.addView(View(activity).apply { setBackgroundColor(ContextCompat.getColor(activity, R.color.line)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+            column.addView(build(activity, current, false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 66)))
         }
-        val bar = build(activity, current, tv)
-        if (tv) {
-            root.addView(bar, LinearLayout.LayoutParams(dp(activity, 96), ViewGroup.LayoutParams.MATCH_PARENT))
-            root.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        } else {
-            root.addView(column, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 62)))
-        }
-        activity.setContentView(root)
+        activity.setContentView(column)
         header.load()
         return header
     }
@@ -77,7 +74,7 @@ object Nav {
     private fun build(activity: Activity, current: Tab, vertical: Boolean): LinearLayout {
         val bar = LinearLayout(activity).apply {
             orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            setBackgroundColor(ContextCompat.getColor(activity, R.color.bg_deep))
+            setBackgroundColor(ContextCompat.getColor(activity, R.color.panel))
             if (vertical) setPadding(dp(activity, 8), dp(activity, 76), dp(activity, 8), dp(activity, 24))
             else setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4))
             gravity = if (vertical) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
@@ -91,7 +88,7 @@ object Nav {
                 background = ContextCompat.getDrawable(activity, R.drawable.bg_item)
                 isFocusable = true
                 isClickable = true
-                isSelected = on
+                isSelected = on && vertical
                 contentDescription = tab.label
                 setPadding(dp(activity, 4), dp(activity, 8), dp(activity, 4), dp(activity, 8))
                 setOnClickListener { if (tab != current) open(activity, tab) }

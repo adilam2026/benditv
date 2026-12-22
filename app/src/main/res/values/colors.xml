@@ -1,25 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Palette BendiTV 2.1 : fond prune-ardoise, surfaces plus claires, texte ivoire,
-     accents orange et corail. Contrastes vérifiés pour la lecture à 3 m (TV). -->
+<!-- Palette claire BendiTV 2.1 (identité validée par Adil) : beige lin, ivoire, brun encre,
+     rouge d'action. Appliquée aussi quand le téléphone est en mode sombre. -->
 <resources>
-    <color name="brand_bg">#1E1A26</color>
-    <color name="bg">#1E1A26</color>
-    <color name="bg_deep">#16131D</color>
-    <color name="panel">#2A2433</color>
-    <color name="panel_2">#352E40</color>
-    <color name="panel_focus">#433950</color>
-    <color name="accent">#FF8A3D</color>
-    <color name="accent_2">#FF6B5E</color>
-    <color name="accent_soft">#33FF8A3D</color>
-    <color name="text">#F7F0E3</color>
-    <color name="text_dim">#C2B8AA</color>
-    <color name="text_faint">#8F8597</color>
-    <color name="danger">#FF6B5E</color>
-    <color name="success">#7FD49B</color>
-    <color name="warning">#FFC857</color>
-    <color name="overlay">#E61E1A26</color>
-    <color name="accent_dark">#1E1A26</color>
-    <color name="focus_inner">#16131D</color>
+    <color name="brand_bg">#F7F1E7</color>
+    <color name="bg">#F7F1E7</color>
+    <color name="bg_deep">#F1E6D6</color>
+    <color name="panel">#FFFDF9</color>
+    <color name="panel_2">#F1E6D6</color>
+    <color name="panel_focus">#FBEDEA</color>
+    <color name="line">#DBD0C2</color>
+    <color name="accent">#B61821</color>
+    <color name="accent_2">#B61821</color>
+    <color name="accent_soft">#1FB61821</color>
+    <color name="logo_red">#FC0310</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="text">#292320</color>
+    <color name="text_dim">#655B54</color>
+    <color name="text_faint">#8A7F77</color>
+    <color name="danger">#B61821</color>
+    <color name="success">#2E7D4F</color>
+    <color name="warning">#9A6300</color>
+    <color name="overlay">#E6000000</color>
+    <color name="accent_dark">#292320</color>
+    <color name="focus_inner">#FBEDEA</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
+    <!-- Sur la vidéo (lecteur plein écran) : textes clairs, couleurs d'origine conservées. -->
+    <color name="video_text">#FFFDF9</color>
+    <color name="video_text_dim">#D8CFC4</color>
+    <color name="video_accent">#FF4A52</color>
+    <color name="video_danger">#FF6B6B</color>
+    <color name="video_warning">#FFC857</color>
+    <color name="benditv_fond">#F7F1E7</color>
+    <color name="benditv_surface">#FFFDF9</color>
+    <color name="benditv_texte">#292320</color>
+    <color name="benditv_texte_secondaire">#655B54</color>
+    <color name="benditv_separateur">#DBD0C2</color>
+    <color name="benditv_action">#B61821</color>
+    <color name="benditv_logo_rouge">#FC0310</color>
 </resources>

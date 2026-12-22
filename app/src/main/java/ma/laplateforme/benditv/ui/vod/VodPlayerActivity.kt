@@ -93,7 +93,7 @@ class VodPlayerActivity : AppCompatActivity() {
             keepScreenOn = true
         }
         titleView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VodPlayerActivity, R.color.text))
+            setTextColor(ContextCompat.getColor(this@VodPlayerActivity, R.color.video_text))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setShadowLayer(4f, 0f, 0f, 0xFF000000.toInt())
             val p = (24 * resources.displayMetrics.density).toInt()

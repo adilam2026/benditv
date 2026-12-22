@@ -106,18 +106,18 @@ class VlcPlayerActivity : AppCompatActivity() {
         videoLayout = VLCVideoLayout(this)
         loading = ProgressBar(this).apply { isIndeterminate = true }
         message = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.text))
+            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_text))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding((32 * d).toInt(), 0, (32 * d).toInt(), 0)
         }
         titleView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.text))
+            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_text))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         }
         timeView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.text_dim))
+            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_text_dim))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         seek = SeekBar(this).apply {
@@ -151,7 +151,7 @@ class VlcPlayerActivity : AppCompatActivity() {
             addView(titleView)
             addView(TextView(this@VlcPlayerActivity).apply {
                 text = "Lecteur VLC"
-                setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.accent))
+                setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_accent))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             })
             if (!queue.live) addView(seek)

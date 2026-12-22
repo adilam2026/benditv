@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cadre d'affiche : contour rouge au focus, l'affiche garde ses couleurs. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/transparent" /><stroke android:width="4dp" android:color="@color/accent" /></shape>
+    </item>
+    <item android:drawable="@color/transparent" />
+</selector>

@@ -3,6 +3,7 @@ package ma.laplateforme.benditv.ui.common
 import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,19 +21,23 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
-import ma.laplateforme.benditv.ui.settings.SettingsActivity
 import ma.laplateforme.benditv.util.Device
 
-/** En-tête commun : logo fixe à gauche, « Playlist · Nom ▾ » et Réglages à droite. */
+/**
+ * En-tête commun (maquette validée) : logo en haut à gauche ; sur TV, les onglets Accueil,
+ * Direct, Films, Séries et la loupe de recherche ; à droite, la playlist active (« Nom ▾ »)
+ * et Réglages, deux contrôles accessibles séparés.
+ */
 class Header(private val activity: Activity, private val current: Nav.Tab) {
     private val tv = Device.isTv(activity)
     val logo = LogoView(activity, withWordmark = true)
     private val chipLabel = TextView(activity).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 15f else 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 15f else 13f)
         setTextColor(Ui.color(activity, R.color.text))
+        setTypeface(typeface, Typeface.BOLD)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        maxWidth = Ui.dp(activity, if (tv) 340 else 190)
+        maxWidth = Ui.dp(activity, if (tv) 300 else 160)
     }
     private val chip = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -40,36 +45,73 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         background = ContextCompat.getDrawable(activity, R.drawable.bg_chip)
         isFocusable = true
         isClickable = true
-        setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 10), 0)
+        setPadding(Ui.dp(activity, if (tv) 18 else 14), 0, Ui.dp(activity, 10), 0)
         addView(chipLabel)
         addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_chevron_down)
-            imageTintList = ColorStateList.valueOf(Ui.color(activity, R.color.accent))
-        }, LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)).apply { marginStart = Ui.dp(activity, 4) })
+            imageTintList = ColorStateList.valueOf(Ui.color(activity, R.color.text))
+        }, LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)).apply { marginStart = Ui.dp(activity, 6) })
         setOnClickListener { activity.startActivity(Intent(activity, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true)) }
         visibility = View.GONE
     }
-    private val settings = ImageView(activity).apply {
-        setImageResource(R.drawable.ic_settings)
-        imageTintList = ColorStateList.valueOf(Ui.color(activity, if (current == Nav.Tab.SETTINGS) R.color.accent else R.color.text))
+    private val settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
+        if (current != Nav.Tab.SETTINGS) Nav.open(activity, Nav.Tab.SETTINGS)
+    }
+
+    /** Onglets TV (vide sur téléphone, où la barre du bas les porte). */
+    val tabs = mutableListOf<View>()
+
+    private fun roundButton(icon: Int, label: String, on: Boolean, click: () -> Unit) = ImageView(activity).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(Ui.color(activity, if (on) R.color.accent else R.color.text))
         background = ContextCompat.getDrawable(activity, R.drawable.bg_chip)
         isFocusable = true
         isClickable = true
-        contentDescription = "Réglages"
-        val p = Ui.dp(activity, 9)
+        isSelected = on
+        contentDescription = label
+        val p = Ui.dp(activity, if (tv) 11 else 10)
         setPadding(p, p, p, p)
-        setOnClickListener { if (current != Nav.Tab.SETTINGS) Nav.open(activity, Nav.Tab.SETTINGS) }
+        setOnClickListener { click() }
+    }
+
+    private fun tab(t: Nav.Tab): View = TextView(activity).apply {
+        val on = t == current
+        text = t.label
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextColor(Ui.color(activity, if (on) R.color.text else R.color.text_dim))
+        setTypeface(typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+        background = ContextCompat.getDrawable(activity, R.drawable.bg_tab)
+        isSelected = on
+        isFocusable = true
+        isClickable = true
+        setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), 0)
+        setOnClickListener { if (!on) Nav.open(activity, t) }
     }
 
     val view: LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val h = if (tv) 20 else 12
-        setPadding(Ui.dp(activity, h), Ui.dp(activity, if (tv) 14 else 8), Ui.dp(activity, h), Ui.dp(activity, if (tv) 8 else 6))
-        addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, if (tv) 34 else 28)))
+        val h = if (tv) 48 else 16
+        setPadding(Ui.dp(activity, h), Ui.dp(activity, if (tv) 22 else 10), Ui.dp(activity, h), Ui.dp(activity, if (tv) 10 else 6))
+        addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, if (tv) 44 else 35)))
+        val size = Ui.dp(activity, if (tv) 42 else 38)
+        if (tv) {
+            val nav = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES)) {
+                val v = tab(t); tabs += v
+                nav.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size).apply { marginEnd = Ui.dp(activity, 6) })
+            }
+            val search = roundButton(R.drawable.ic_nav_search, "Recherche", current == Nav.Tab.SEARCH) {
+                if (current != Nav.Tab.SEARCH) Nav.open(activity, Nav.Tab.SEARCH)
+            }
+            tabs += search
+            nav.addView(search, LinearLayout.LayoutParams(size, size))
+            addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(activity, 28) })
+        }
         addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 44)))
-        addView(settings, LinearLayout.LayoutParams(Ui.dp(activity, 44), Ui.dp(activity, 44)).apply { marginStart = Ui.dp(activity, 10) })
+        addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size))
+        addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(activity, 8) })
     }
 
     init {
@@ -87,7 +129,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             val sources = app.catalog.allSources()
             val active = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.firstOrNull()
             if (active == null) { chip.visibility = View.GONE; return@launch }
-            chipLabel.text = "Playlist · ${active.name}"
+            chipLabel.text = active.name
             chip.contentDescription = "Playlist active : ${active.name}. Changer ou ajouter une playlist"
             chip.visibility = View.VISIBLE
         }

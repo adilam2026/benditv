@@ -33,7 +33,7 @@ object Ui {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         if (primary) {
             background = ContextCompat.getDrawable(c, R.drawable.bg_button_primary)
-            setTextColor(color(c, R.color.bg_deep))
+            setTextColor(color(c, R.color.on_accent))
             setTypeface(typeface, Typeface.BOLD)
         }
         minHeight = dp(c, 48)

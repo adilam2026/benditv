@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Élément de liste : focus = anneau orange épais ; sélection (élément actif) = barre corail discrète. -->
+<!-- Élément de liste : focus = contour rouge épais sur rose très clair ; élément actif = barre rouge. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <layer-list>
@@ -11,34 +11,22 @@
             </item>
             <item android:left="4dp" android:top="4dp" android:right="4dp" android:bottom="4dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="7dp" />
+                    <corners android:radius="6dp" />
                     <solid android:color="@color/panel_focus" />
-                    <stroke android:width="2dp" android:color="@color/focus_inner" />
                 </shape>
             </item>
         </layer-list>
     </item>
     <item android:state_selected="true">
         <layer-list>
-            <item>
-                <shape android:shape="rectangle">
-                    <corners android:radius="10dp" />
-                    <solid android:color="@color/panel_2" />
-                </shape>
-            </item>
+            <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_focus" /></shape></item>
             <item android:gravity="start|fill_vertical" android:width="4dp" android:top="10dp" android:bottom="10dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="2dp" />
-                    <solid android:color="@color/accent_2" />
-                </shape>
+                <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/accent" /></shape>
             </item>
         </layer-list>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle">
-            <corners android:radius="10dp" />
-            <solid android:color="@color/panel_focus" />
-        </shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_focus" /></shape>
     </item>
     <item android:drawable="@color/transparent" />
 </selector>

@@ -1,32 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bouton principal : orange plein ; au focus, anneau ivoire autour. -->
+<!-- Bouton principal : rouge plein, texte blanc ; au focus, anneau brun encre autour. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
-        <shape android:shape="rectangle">
-            <corners android:radius="10dp" />
-            <solid android:color="#80FF8A3D" />
-        </shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#80B61821" /></shape>
     </item>
     <item android:state_focused="true">
         <layer-list>
-            <item>
-                <shape android:shape="rectangle">
-                    <corners android:radius="10dp" />
-                    <solid android:color="@color/text" />
-                </shape>
-            </item>
-            <item android:left="4dp" android:top="4dp" android:right="4dp" android:bottom="4dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="7dp" />
-                    <solid android:color="@color/accent" />
-                </shape>
+            <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/text" /></shape></item>
+            <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
+                <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/accent" /><stroke android:width="2dp" android:color="@color/panel" /></shape>
             </item>
         </layer-list>
     </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#8E1219" /></shape>
+    </item>
     <item>
-        <shape android:shape="rectangle">
-            <corners android:radius="10dp" />
-            <solid android:color="@color/accent" />
-        </shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/accent" /></shape>
     </item>
 </selector>
