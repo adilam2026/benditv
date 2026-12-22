@@ -64,11 +64,11 @@ class XtreamClient(server: String, private val username: String, private val pas
     fun authenticate(): Account {
         var expires = 0L
         var max = 0
+        var status: String? = null
         Http.open(api(null)).use { resp ->
             JsonReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8)).use { r ->
                 if (r.peek() != JsonToken.BEGIN_OBJECT) throw SourceException.Auth()
                 var auth = false
-                var status: String? = null
                 r.beginObject()
                 while (r.hasNext()) {
                     if (r.nextName() == "user_info" && r.peek() == JsonToken.BEGIN_OBJECT) {

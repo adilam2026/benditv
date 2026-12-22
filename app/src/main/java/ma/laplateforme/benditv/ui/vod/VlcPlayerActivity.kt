@@ -43,7 +43,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     private lateinit var libVlc: LibVLC
     private lateinit var mp: MediaPlayer
     private lateinit var videoLayout: VLCVideoLayout
-    private lateinit var overlay: LinearLayout
+    private lateinit var panel: LinearLayout
     private lateinit var titleView: TextView
     private lateinit var timeView: TextView
     private lateinit var seek: SeekBar
@@ -55,7 +55,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     private var pendingSeek = 0L
     private var lastSave = 0L
     private val handler = Handler(Looper.getMainLooper())
-    private val hideOverlay = Runnable { overlay.visibility = View.GONE }
+    private val hideOverlay = Runnable { panel.visibility = View.GONE }
     private val ticker = object : Runnable {
         override fun run() {
             updateTime()
@@ -143,7 +143,7 @@ class VlcPlayerActivity : AppCompatActivity() {
             if (!queue.live) addView(fwd, LinearLayout.LayoutParams(lp))
             addView(close, LinearLayout.LayoutParams(lp))
         }
-        overlay = LinearLayout(this).apply {
+        panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.overlay))
             val p = (24 * d).toInt()
@@ -163,7 +163,7 @@ class VlcPlayerActivity : AppCompatActivity() {
             addView(videoLayout, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(loading, FrameLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt(), Gravity.CENTER))
             addView(message, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             setOnClickListener { showOverlay() }
         }
         setContentView(root)
@@ -227,7 +227,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     }
 
     private fun showOverlay(sticky: Boolean = false) {
-        overlay.visibility = View.VISIBLE
+        panel.visibility = View.VISIBLE
         handler.removeCallbacks(hideOverlay)
         if (!sticky) handler.postDelayed(hideOverlay, 5000)
         updateTime()
@@ -257,7 +257,7 @@ class VlcPlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val overlayFocused = overlay.visibility == View.VISIBLE && overlay.hasFocus()
+            val overlayFocused = panel.visibility == View.VISIBLE && panel.hasFocus()
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { jump(30_000); return true }
@@ -268,7 +268,7 @@ class VlcPlayerActivity : AppCompatActivity() {
                     showOverlay(); pauseButton.requestFocus(); return true
                 }
             }
-            if (overlay.visibility == View.VISIBLE) showOverlay()
+            if (panel.visibility == View.VISIBLE) showOverlay()
         }
         return super.dispatchKeyEvent(event)
     }
