@@ -92,6 +92,14 @@ class SourceEditActivity : AppCompatActivity() {
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
         epgField = findViewById(R.id.epgField)
+        val advancedHeader = findViewById<TextView>(R.id.advancedHeader)
+        val advancedBody = findViewById<View>(R.id.advancedBody)
+        advancedHeader.setOnClickListener {
+            val open = advancedBody.visibility != View.VISIBLE
+            advancedBody.visibility = if (open) View.VISIBLE else View.GONE
+            advancedHeader.text = if (open) "Options avancées  ▾" else "Options avancées  ▸"
+            if (open) epgField.requestFocus()
+        }
         urlSection = findViewById(R.id.urlSection)
         fileSection = findViewById(R.id.fileSection)
         xtreamSection = findViewById(R.id.xtreamSection)
@@ -242,6 +250,7 @@ class SourceEditActivity : AppCompatActivity() {
                 }
             }
             epgField.setText(f.epgUrl)
+            if (f.epgUrl.isNotBlank()) findViewById<TextView>(R.id.advancedHeader).text = "Options avancées · guide personnalisé  ▸"
             updateSections()
         }
     }

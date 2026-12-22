@@ -21,7 +21,7 @@
             android:textSize="@dimen/text_title"
             android:textStyle="bold" />
 
-        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/source_name" />
+        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nom de la playlist" />
         <EditText
             android:id="@+id/nameField"
             style="@style/ZapField"
@@ -97,13 +97,19 @@
             android:visibility="gone" />
 
         <TextView
+            android:id="@+id/advancedHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Options avancées"
+            android:background="@drawable/bg_item"
+            android:clickable="true"
+            android:focusable="true"
+            android:padding="10dp"
+            android:text="Options avancées  ▸"
             android:textColor="@color/text"
             android:textSize="@dimen/text_body"
             android:textStyle="bold" />
+        <LinearLayout android:id="@+id/advancedBody" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
         <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Guide des programmes XMLTV (facultatif)" />
         <EditText
             android:id="@+id/epgField"
@@ -114,6 +120,7 @@
             android:imeOptions="actionDone"
             android:importantForAutofill="no"
             android:inputType="textUri" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/httpWarning"

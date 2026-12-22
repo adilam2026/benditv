@@ -25,7 +25,7 @@ import ma.laplateforme.benditv.R
 object Hero {
 
     /** Fond seul (image large ou composition d'affiche), sans texte. Le parent ajoute son contenu. */
-    fun visual(c: Context, poster: String?, backdrop: String?, posterOnRight: Boolean = true, posterMarginDp: Int = 14): FrameLayout {
+    fun visual(c: Context, poster: String?, backdrop: String?, posterOnRight: Boolean = true, posterMarginDp: Int = 14, posterBottomExtraDp: Int = 0): FrameLayout {
         val frame = FrameLayout(c)
         frame.setBackgroundColor(Color.parseColor("#3A302A"))
         val wide = backdrop?.takeIf { it.isNotBlank() }
@@ -55,7 +55,7 @@ object Hero {
             }
             val m = Ui.dp(c, posterMarginDp)
             frame.addView(posterView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                (if (posterOnRight) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL).apply { setMargins(m, m, m, m) })
+                (if (posterOnRight) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL).apply { setMargins(m, m, m, m + Ui.dp(c, posterBottomExtraDp)) })
             frame.tag = "affiche"
         }
         return frame

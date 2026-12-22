@@ -187,7 +187,7 @@ class DetailActivity : AppCompatActivity() {
         heroKey = key
         heroFrame.removeAllViews()
         val d = resources.displayMetrics.density
-        val visual = Hero.visual(this, poster, backdrop, posterOnRight = true, posterMarginDp = if (isTv) 48 else 18)
+        val visual = Hero.visual(this, poster, backdrop, posterOnRight = true, posterMarginDp = if (isTv) 48 else 18, posterBottomExtraDp = if (isTv) 0 else 30)
         heroFrame.addView(visual, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (isTv) return
         val bg = ContextCompat.getColor(this, R.color.bg)

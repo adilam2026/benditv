@@ -307,7 +307,12 @@ class CaptureTest {
             backdrop?.let { b -> real(b)?.let { realBackdrops[name] = it } }
             realBlock.append("#EXTINF:-1 tvg-logo=\"$p\" group-title=\"Films | Classiques\",$name\nhttp://127.0.0.1:9/movie/u/p/r${n++}.mp4\n")
         }
-        val video = real("video.mp4")
+        val video = real("video.mp4")?.let { uri ->
+            val src0 = File(Uri.parse(uri).path!!)
+            val dst = File(File(app.filesDir, "real/movie").apply { mkdirs() }, "mire.mp4")
+            src0.renameTo(dst)
+            Uri.fromFile(dst).toString()
+        }
         if (video != null) realBlock.append("#EXTINF:-1 tvg-logo=\"${img("Mire de test")}\" group-title=\"Films | Test\",Mire de test (2025)\n$video\n")
         f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra$realBlock"))
         val r3 = app.catalog.refresh(id)
@@ -418,6 +423,7 @@ class CaptureTest {
         shot("20-pin-pour-voir-les-informations")
         open(Intent(app, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, src.id))
         shot("21-modifier-playlist-acces-prive")
+        clickText("Options avancées  ▸")
         top()?.let { a -> onMain { findView(a.window.decorView) { v -> v is android.widget.ScrollView }?.scrollBy(0, 3000) } }
         shot("22-modifier-playlist-options-avancees")
         repeat(5) { PlaylistLock.check(app, salon, "0000") }

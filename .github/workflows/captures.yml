@@ -57,8 +57,8 @@ jobs:
           python3 .github/scripts/real-images.py out/real || true
           sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
           # Vidéo de test générée ici (mire et compteur, 3 minutes, sans son externe) pour essayer le vrai lecteur.
-          ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=44100" \
-            -t 180 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k -shortest out/real/video.mp4 || true
+          ffmpeg -loglevel error -f lavfi -i "testsrc2=size=854x480:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=44100" \
+            -t 180 -c:v libx264 -preset veryfast -crf 32 -pix_fmt yuv420p -c:a aac -b:a 96k -shortest out/real/video.mp4 || true
           ls -la out/real || true
 
       - name: Activer KVM

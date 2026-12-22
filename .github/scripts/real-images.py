@@ -11,23 +11,32 @@ API = "https://commons.wikimedia.org/w/api.php"
 
 POSTERS = {  # vraies affiches verticales
     "poster-metropolis.jpg": "Metropolis 1927 film poster",
-    "poster-nosferatu.jpg": "Nosferatu 1922 poster",
+    "poster-nosferatu.jpg": "Nosferatu Plakat",
     "poster-general.jpg": "The General 1926 Buster Keaton poster",
     "poster-sherlock.jpg": "Sherlock Jr 1924 poster",
 }
-BACKDROPS = {  # vraies images horizontales
-    "backdrop-nosferatu.jpg": "Nosferatu 1922 film still",
-    "backdrop-general.jpg": "The General 1926 locomotive film still",
-    "backdrop-desert.jpg": "Sahara desert dunes Morocco panorama",
+BACKDROPS = {  # vraies images horizontales (photos de paysage, libres de droits sur Commons)
+    "backdrop-nosferatu.jpg": "Erg Chebbi dunes",
+    "backdrop-general.jpg": "steam locomotive train panorama",
+    "backdrop-desert.jpg": "Chefchaouen panorama",
 }
 
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-        return r.read()
+    import time
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                data = r.read()
+            time.sleep(1.5)  # rester poli avec Wikimedia
+            return data
+        except Exception as e:
+            if attempt == 3:
+                raise
+            time.sleep(5 * (attempt + 1))
 
 def search(q, width):
     params = {"action": "query", "format": "json", "generator": "search", "gsrnamespace": "6",
-              "gsrsearch": q + " filetype:bitmap", "gsrlimit": "12", "prop": "imageinfo",
+              "gsrsearch": q + " filetype:bitmap", "gsrlimit": "25", "prop": "imageinfo",
               "iiprop": "url|size|mime", "iiurlwidth": str(width)}
     data = json.loads(get(API + "?" + urllib.parse.urlencode(params)))
     pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
@@ -41,7 +50,7 @@ def fetch(name, q, portrait):
                 continue
             if portrait and not (h > w * 1.25):
                 continue
-            if not portrait and not (w > h * 1.45):
+            if not portrait and not (w > h * 1.3):
                 continue
             data = get(info.get("thumburl") or info["url"])
             if len(data) < 5000:
