@@ -27,35 +27,14 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
 
-      # Signature permanente facultative : uniquement si les secrets du dépôt existent.
-      # Le keystore est décodé dans un dossier temporaire du runner, jamais dans le dépôt
-      # ni dans les artefacts.
-      - name: APK release signé (si secrets configurés)
-        env:
-          ZAPTV_KEYSTORE_BASE64: ${{ secrets.ZAPTV_KEYSTORE_BASE64 }}
-          ZAPTV_KEYSTORE_PASSWORD: ${{ secrets.ZAPTV_KEYSTORE_PASSWORD }}
-          ZAPTV_KEY_ALIAS: ${{ secrets.ZAPTV_KEY_ALIAS }}
-          ZAPTV_KEY_PASSWORD: ${{ secrets.ZAPTV_KEY_PASSWORD }}
-        run: |
-          if [ -z "$ZAPTV_KEYSTORE_BASE64" ]; then
-            echo "Aucun secret de signature : seul l'APK de test est produit."
-            exit 0
-          fi
-          echo "$ZAPTV_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/zaptv-release.jks"
-          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/zaptv-release.jks"
-          ./gradlew --no-daemon assembleRelease
-          rm -f "$RUNNER_TEMP/zaptv-release.jks"
-          # Empreinte publique du certificat (non secrète) : permet de vérifier la clé utilisée.
-          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | grep -i 'SHA-256' || true
-
+      # Aucune clé ici : la signature définitive se fait uniquement dans le dépôt privé
+      # benditv-signing, à partir de la branche « publication ». Ce dépôt ne produit que
+      # des APK de test (identifiant .test), jamais destinés à la famille.
       - name: Conserver les APK
         uses: actions/upload-artifact@v4
         with:
           name: benditv-apk
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
 
