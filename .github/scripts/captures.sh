@@ -9,6 +9,15 @@ run() {
   echo "$out" | grep -q "OK (1 test)" && echo "ETAPE OK : $1" || echo "ETAPE ECHEC : $1"
 }
 adb shell wm size
+# Émulateur en français (dates et textes du système comme sur l'appareil d'Adil).
+if adb root >/dev/null 2>&1; then
+  sleep 3; adb wait-for-device
+  adb shell "setprop persist.sys.locale fr-FR; setprop ctl.restart zygote" || true
+  sleep 10; adb wait-for-device
+  until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
+  sleep 8
+fi
+adb shell getprop persist.sys.locale
 adb shell settings put system screen_off_timeout 1800000
 adb shell svc power stayon true
 adb install out/v3.apk >/dev/null && echo "2.1 installée"

@@ -32,7 +32,11 @@ android {
         versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 3
         versionName = "2.1.0-beta1"
         // Lecteur VLC de secours : seules les architectures ARM des box et téléphones (APK plus léger).
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // Captures sur émulateur Android TV (x86) uniquement ; jamais pour un APK publié.
+            if (project.hasProperty("abiX86")) abiFilters += "x86"
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Paquet de test distinct de l'APK de test 2.0.0 (ma.laplateforme.benditv.test).
         testApplicationId = "ma.laplateforme.benditv.upgradetest"

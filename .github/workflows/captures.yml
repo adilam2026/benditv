@@ -45,7 +45,8 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=3 assembleRelease assembleReleaseAndroidTest
+          X86=""; [ "${{ matrix.arch }}" = "x86" ] && X86="-PabiX86"
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=3 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v3.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"

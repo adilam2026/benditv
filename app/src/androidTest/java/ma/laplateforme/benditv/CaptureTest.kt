@@ -283,7 +283,7 @@ class CaptureTest {
         println("BENDITV 5000+ position du titre dans la playlist : ${farEntity?.sortIndex}")
         println("BENDITV 5000+ recherche « phare lointain » : ${far.map { it.displayTitle }}")
         println("BENDITV 5000+ filtre année 2018 : ${byYear.size} œuvres, contient le titre : ${byYear.any { it.displayTitle == "Le Phare Lointain" }}")
-        println("BENDITV 5000+ filtre année 2018 + genre Drame : ${byYearGenre.map { it.displayTitle }}")
+        println("BENDITV 5000+ filtre année 2018 + genre Drame : ${byYearGenre.size} œuvres, contient le titre : ${byYearGenre.any { it.displayTitle == "Le Phare Lointain" }}")
         println("BENDITV 5000+ filtre dossier Collection Z | Drame + texte : ${byFolder.map { it.displayTitle }}")
         println("BENDITV 5000+ page à partir de la 5 800e œuvre : ${lastPage.size} œuvres, contient le titre : ${lastPage.any { it.displayTitle == "Le Phare Lointain" }}")
         assertTrue("au moins 6 000 films", total >= 6000)
@@ -311,7 +311,8 @@ class CaptureTest {
         open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
         shot("06-accueil")
         if (!tv) {
-            instr.runOnMainSync { top()?.window?.decorView?.let { findView(it) { v -> v is android.widget.ScrollView }?.scrollBy(0, 900) } }
+            val a = top()
+            instr.runOnMainSync { a?.window?.decorView?.let { findView(it) { v -> v is android.widget.ScrollView }?.scrollBy(0, 900) } }
             shot("07-accueil-suite")
         }
 
