@@ -436,12 +436,12 @@ class PairingActivity : AppCompatActivity() {
         private val PIN_RE = Regex("^[0-9]{4}$")
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
-        private const val CSS = "body{margin:0;background:#F7F1E7;color:#292320;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:24px}" +
-            "h1{color:#B61821}.dim{color:#655B54}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
-            "border-radius:10px;border:1px solid #DBD0C2;background:#FFFDF9;color:#292320;font-size:16px}.tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs label{margin:0;" +
-            "background:#FFFDF9;border:1px solid #DBD0C2;padding:8px 12px;border-radius:20px}button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:#B61821;" +
-            "color:#FFFFFF;font-size:17px;font-weight:700}a{color:#B61821}.lab{margin:14px 0 6px}.card{background:#FFFDF9;border:1px solid #DBD0C2;border-radius:14px;padding:12px 14px;margin-top:16px}" +
-            ".chk{margin:0}.chk input{width:auto}.badge{background:#B61821;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:6px 0}" +
-            "details{margin-top:16px}summary{color:#655B54;cursor:pointer}.err{color:#B61821;font-weight:600}.ok{color:#2E7D32}.big{font-size:20px;font-weight:700}"
+        private const val CSS = "body{margin:0;background:#0A0B0F;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:24px}" +
+            "h1{color:#FFFFFF;letter-spacing:-.3px}.dim{color:#B3B8C3}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
+            "border-radius:12px;border:1px solid #262A33;background:#14161C;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#FF2D38}.tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs label{margin:0;" +
+            "background:#14161C;border:1px solid #262A33;padding:8px 12px;border-radius:20px}button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:#E3131E;" +
+            "color:#FFFFFF;font-size:17px;font-weight:700}a{color:#FF2D38}.lab{margin:14px 0 6px}.card{background:#14161C;border:1px solid #262A33;border-radius:14px;padding:12px 14px;margin-top:16px}" +
+            ".chk{margin:0}.chk input{width:auto}.badge{background:#E3131E;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:6px 0}" +
+            "details{margin-top:16px}summary{color:#B3B8C3;cursor:pointer}.err{color:#FF2D38;font-weight:600}.ok{color:#3DD68C}.big{font-size:20px;font-weight:700}"
     }
 }

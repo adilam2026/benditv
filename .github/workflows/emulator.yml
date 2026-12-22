@@ -1,9 +1,8 @@
 name: Test sur émulateur (installation et mise à jour)
 
 # Vérifie sur un émulateur Android :
-# 1. que la 2.1 (identifiant définitif) s'installe à côté de la 2.0.0 publiée ;
-# 2. que la mise à jour 2.1.0 -> 2.1.1 conserve playlist, favori et position de reprise,
-#    et que l'accès privé (PIN, attente après PIN faux) tient après un redémarrage.
+# que la mise à jour 2.1.1 -> 3.0 conserve playlist, favori et position de reprise,
+# et que l'accès privé (PIN, attente après PIN faux) tient après un redémarrage.
 # Les APK de ce test sont signés avec une clé jetable créée pour l'occasion :
 # ils ne sont jamais publiés ni destinés à la famille.
 
@@ -24,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 2.1.0 (version 4) et 2.1.1 (version 5) signés avec une clé jetable
+      - name: APK 2.1.1 (version 5) et 3.0 (version 6) signés avec une clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -35,18 +34,17 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 4 = le code de la 2.1.0 déjà installée chez Adil (branche benditv-android),
-          # version 5 = le code de cette branche : on teste la vraie mise à jour 2.1.0 -> 2.1.1.
-          git fetch --no-tags --depth=1 origin benditv-android
-          git worktree add "$RUNNER_TEMP/v4" FETCH_HEAD
-          (cd "$RUNNER_TEMP/v4" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=4 assembleRelease assembleReleaseAndroidTest)
-          cp "$RUNNER_TEMP/v4"/app/build/outputs/apk/release/app-release.apk out/v4.apk
-          cp "$RUNNER_TEMP/v4"/app/build/outputs/apk/androidTest/release/*.apk out/test4.apk
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=5 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/v5.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
+          # Version 5 = le code exact de la 2.1.1 installée chez Adil (commit c9ef8d5),
+          # version 6 = le code de cette branche : on teste la vraie mise à jour 2.1.1 -> 3.0.
+          git fetch --no-tags --depth=1 origin c9ef8d5dd8abe40af609f52daa0dead7fc03becf
+          git worktree add "$RUNNER_TEMP/v5" c9ef8d5dd8abe40af609f52daa0dead7fc03becf
+          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=5 assembleRelease assembleReleaseAndroidTest)
+          cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/release/app-release.apk out/v5.apk
+          cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=6 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/v6.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
-          curl -sSfL -o out/v200.apk https://github.com/adilam2026/benditv/releases/download/V2.0.0/BendiTV-V2.0.0.apk
           ls -la out
 
       - name: Activer KVM

@@ -120,6 +120,13 @@ class CaptureTest {
         instr.waitForIdleSync()
     }
 
+    private fun scrollDown(px: Int) {
+        val a = top() ?: return
+        onMain { findView(a.window.decorView) { v -> v is android.widget.ScrollView && v.isShown }?.scrollBy(0, px) }
+        Thread.sleep(1500)
+        instr.waitForIdleSync()
+    }
+
     private fun pressBack() {
         instr.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         Thread.sleep(2000)
@@ -442,6 +449,14 @@ class CaptureTest {
         open(Intent(app, MainActivity::class.java), 5000)
         shot("09-direct-bouquets")
         if (clickText("Maroc")) shot("10-direct-maroc")
+        if (!tv) {
+            // Même écran en liste compacte (choix gardé), puis retour aux cartes.
+            val prefs = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("bouquet_cards", false).commit()
+            open(Intent(app, MainActivity::class.java), 5000)
+            shot("09b-direct-bouquets-liste")
+            prefs.edit().putBoolean("bouquet_cards", true).commit()
+        }
 
         open(Intent(app, MoviesActivity::class.java), 5000)
         shot("11-films")
@@ -454,9 +469,13 @@ class CaptureTest {
         val gardiens = app.vod.search(src, "gardiens du desert").first { it.kind == VodEntity.SERIES }
         open(DetailActivity.intent(app, src.id, gardiens.id), 5000)
         shot("14-fiche-serie")
+        scrollDown(if (tv) 900 else 1100)
+        shot("14b-fiche-serie-episodes")
         app.vod.search(src, wide).firstOrNull()?.let {
             open(DetailActivity.intent(app, src.id, it.id), 4500)
             shot("13a-fiche-image-horizontale")
+            scrollDown(1400)
+            shot("13c-fiche-suite")
         }
         app.vod.search(src, "metropolis").firstOrNull()?.let {
             open(DetailActivity.intent(app, src.id, it.id), 4500)

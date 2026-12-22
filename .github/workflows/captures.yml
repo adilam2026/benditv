@@ -34,7 +34,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 2.1 et test, signés avec une clé jetable
+      - name: APK 3.0 et test, signés avec une clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -46,7 +46,7 @@ jobs:
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
           X86=""; [ "${{ matrix.arch }}" = "x86" ] && X86="-PabiX86"
-          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=5 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=6 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v3.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
