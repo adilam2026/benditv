@@ -187,6 +187,8 @@ class HomeActivity : AppCompatActivity() {
         })
 
         val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
+        val firstVisit = resume.isEmpty() && fav.isEmpty()
+        if (firstVisit) addWelcomePanel()
         addRow("Mes chaînes favorites", fav.map { Card("live:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) })
 
         // Vus récemment : chaînes réellement regardées. Une fiche consultée ne compte pas, et les films
@@ -207,7 +209,33 @@ class HomeActivity : AppCompatActivity() {
                 setPadding(0, Ui.dp(this@HomeActivity, 24), 0, 0)
             })
         }
-        if (isTv) rows.post { (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } } }
+        if (isTv && !firstVisit) rows.post { (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } } }
+    }
+
+    /** Premier passage : rien à reprendre ni aucun favori. Un court texte, puis deux actions dessous. */
+    private fun addWelcomePanel() {
+        val pad = Ui.dp(this, if (isTv) 24 else 18)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(pad, pad, pad, pad)
+        }
+        panel.addView(Ui.title(this, "Bienvenue dans ta playlist", if (isTv) 22f else 19f))
+        panel.addView(Ui.text(this, "Ouvre le direct pour parcourir tes bouquets, ou cherche une chaîne, un film ou une série. Tes favoris et tes reprises s'afficheront ici.", 15f, R.color.text_dim).apply {
+            setPadding(0, Ui.dp(this@HomeActivity, 6), 0, Ui.dp(this@HomeActivity, 14))
+        })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val live = Ui.button(this, "Ouvrir le direct", primary = true) { Nav.open(this, Nav.Tab.LIVE) }
+        val search = Ui.button(this, "Chercher") { Nav.open(this, Nav.Tab.SEARCH) }
+        actions.addView(live)
+        actions.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = Ui.dp(this@HomeActivity, 10)
+        })
+        panel.addView(actions)
+        rows.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@HomeActivity, 12)
+        })
+        if (isTv) live.post { live.requestFocus() }
     }
 
     /** « Reprendre S1 · Ép. 4 » pour un épisode, sinon le temps restant. */
@@ -238,7 +266,7 @@ class HomeActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, Ui.dp(this@HomeActivity, 16), 0, Ui.dp(this@HomeActivity, 6))
             addView(Ui.title(this@HomeActivity, title, if (isTv) 20f else 18f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (seeAll != null) addView(Ui.button(this@HomeActivity, "Tout voir") { seeAll() })
+            if (seeAll != null) addView(Ui.link(this@HomeActivity, "Tout voir ›") { seeAll() })
         }
         rows.addView(line)
         val adapter = CardAdapter(onClick = ::open, widthDp = if (isTv) 130 else 104)

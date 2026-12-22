@@ -319,7 +319,7 @@ class AddPlaylistActivity : AppCompatActivity() {
             frame("Étape 3 sur 3", "Playlist « ${s.name} » connectée")
             val card = LinearLayout(this@AddPlaylistActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = ContextCompat.getDrawable(this@AddPlaylistActivity, R.drawable.bg_button)
+                background = ContextCompat.getDrawable(this@AddPlaylistActivity, R.drawable.bg_card)
                 val p = Ui.dp(this@AddPlaylistActivity, 18)
                 setPadding(p, p, p, p)
             }
@@ -336,6 +336,9 @@ class AddPlaylistActivity : AppCompatActivity() {
             if (counts.isNotEmpty()) card.addView(line(counts.joinToString(" · ")))
             if (card.childCount == 0) card.addView(line("Catalogue chargé"))
             body.addView(card, tileLp())
+            if (s.maxConnections == 1) body.addView(Ui.text(this@AddPlaylistActivity, "Ton abonnement autorise une seule lecture à la fois : le préchargement de la chaîne suivante est désactivé pour cette playlist, afin de ne pas ouvrir une seconde connexion.", 14f, R.color.text_dim).apply {
+                setPadding(0, 0, 0, Ui.dp(this@AddPlaylistActivity, 10))
+            })
             body.addView(Ui.text(this@AddPlaylistActivity, "Le nom, le guide des programmes et les réglages avancés se modifient depuis « Mes playlists ».", 13f, R.color.text_faint).apply {
                 setPadding(0, 0, 0, Ui.dp(this@AddPlaylistActivity, 14))
             })

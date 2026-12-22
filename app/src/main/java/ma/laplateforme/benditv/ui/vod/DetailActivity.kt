@@ -40,6 +40,7 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var plot: TextView
     private lateinit var buttons: LinearLayout
     private lateinit var playButton: Button
+    private lateinit var restartButton: Button
     private lateinit var favButton: Button
     private lateinit var seasonRow: RecyclerView
     private lateinit var episodeList: RecyclerView
@@ -91,12 +92,24 @@ class DetailActivity : AppCompatActivity() {
         meta = text(14f, R.color.text_dim)
         plot = text(15f, R.color.text).apply { maxLines = if (isTv) 6 else 5; ellipsize = android.text.TextUtils.TruncateAt.END }
         info = text(14f, R.color.text_dim).apply { visibility = View.GONE }
-        playButton = Button(this).apply { text = "Lire"; isEnabled = false }
-        favButton = Button(this).apply { text = "☆ Favori"; setOnClickListener { toggleFavorite() } }
-        buttons = LinearLayout(this).apply {
+        playButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "Lire", primary = true) {}.apply { isEnabled = false }
+        favButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "☆ Favori") { toggleFavorite() }
+        restartButton = ma.laplateforme.benditv.ui.common.Ui.button(this, "Depuis le début") {}.apply { visibility = View.GONE }
+        val bh = ((if (isTv) 50 else 48) * d).toInt()
+        buttons = if (isTv) LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(playButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * d).toInt() })
-            addView(favButton)
+            addView(playButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh).apply { marginEnd = (10 * d).toInt() })
+            addView(restartButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh).apply { marginEnd = (10 * d).toInt() })
+            addView(favButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bh))
+        } else LinearLayout(this).apply {
+            // Téléphone (maquette 2.1) : « Reprendre » sur toute la largeur, puis « Depuis le début » et « Favori ».
+            orientation = LinearLayout.VERTICAL
+            addView(playButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bh))
+            addView(LinearLayout(this@DetailActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(restartButton, LinearLayout.LayoutParams(0, bh, 1f).apply { marginEnd = (10 * d).toInt() })
+                addView(favButton, LinearLayout.LayoutParams(0, bh, 1f))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (10 * d).toInt() })
         }
         loading = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
         val infoCol = LinearLayout(this).apply {
@@ -106,7 +119,7 @@ class DetailActivity : AppCompatActivity() {
             addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * d).toInt() })
             addView(plot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (10 * d).toInt() })
             addView(info)
-            addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * d).toInt() })
+            addView(buttons, LinearLayout.LayoutParams(if (isTv) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * d).toInt() })
             addView(loading, LinearLayout.LayoutParams((32 * d).toInt(), (32 * d).toInt()).apply { topMargin = (8 * d).toInt() })
         }
         val pw = ((if (isTv) 200 else 110) * d).toInt()
@@ -195,13 +208,9 @@ class DetailActivity : AppCompatActivity() {
         playButton.setOnClickListener {
             VodPlayer.start(this, s.id, listOf(VodPlayer.Item(v.itemKey, v.streamEnc, v.name, v.year)), 0, start, v.poster, null)
         }
-        if (resumable && buttons.childCount == 2) {
-            buttons.addView(Button(this).apply {
-                text = "Depuis le début"
-                setOnClickListener {
-                    VodPlayer.start(this@DetailActivity, s.id, listOf(VodPlayer.Item(v.itemKey, v.streamEnc, v.name, v.year)), 0, 0, v.poster, null)
-                }
-            }, 1)
+        restartButton.visibility = if (resumable) View.VISIBLE else View.GONE
+        restartButton.setOnClickListener {
+            VodPlayer.start(this@DetailActivity, s.id, listOf(VodPlayer.Item(v.itemKey, v.streamEnc, v.name, v.year)), 0, 0, v.poster, null)
         }
     }
 
