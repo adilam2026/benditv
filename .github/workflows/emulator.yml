@@ -1,0 +1,60 @@
+name: Test sur émulateur (installation et mise à jour)
+
+# Vérifie sur un émulateur Android :
+# 1. que la 2.1 (identifiant définitif) s'installe à côté de la 2.0.0 publiée ;
+# 2. qu'une mise à jour de la 2.1 conserve playlist, favori et position de reprise.
+# Les APK de ce test sont signés avec une clé jetable créée pour l'occasion :
+# ils ne sont jamais publiés ni destinés à la famille.
+
+on:
+  push:
+    branches: [publication, test-emulateur]
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK 2.1 (versions 3 et 4) signés avec une clé jetable
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/jetable.p12"
+          export ZAPTV_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$ZAPTV_KEYSTORE_PASSWORD"
+          export ZAPTV_KEY_PASSWORD="$ZAPTV_KEYSTORE_PASSWORD" ZAPTV_KEY_ALIAS=jetable
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ZAPTV_KEYSTORE_PATH" -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
+            -dname "CN=Test emulateur" >/dev/null 2>&1
+          mkdir -p out
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=3 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/v3.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/test.apk
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=4 assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk out/v4.apk
+          rm -f "$ZAPTV_KEYSTORE_PATH"
+          curl -sSfL -o out/v200.apk https://github.com/adilam2026/benditv/releases/download/V2.0.0/BendiTV-V2.0.0.apk
+          ls -la out
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Émulateur Android 11
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/emulator-test.sh

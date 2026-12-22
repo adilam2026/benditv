@@ -28,11 +28,14 @@ android {
         // et Android Keystore AES/GCM (protection des identifiants) exige l'API 23.
         minSdk = 23
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1.0"
+        // Le test de mise à jour sur émulateur compile deux numéros de version successifs.
+        versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 3
+        versionName = "2.1.0-beta1"
         // Lecteur VLC de secours : seules les architectures ARM des box et téléphones (APK plus léger).
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Paquet de test distinct de l'APK de test 2.0.0 (ma.laplateforme.benditv.test).
+        testApplicationId = "ma.laplateforme.benditv.upgradetest"
     }
 
     signingConfigs {
@@ -56,6 +59,9 @@ android {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
+
+    // Test de mise à jour : les tests instrumentés visent l'APK release (identifiant définitif).
+    testBuildType = if (project.hasProperty("upgradeTest")) "release" else "debug"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -112,4 +118,7 @@ dependencies {
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.core)
 }
