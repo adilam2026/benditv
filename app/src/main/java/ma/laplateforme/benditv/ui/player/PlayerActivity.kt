@@ -109,6 +109,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private lateinit var errorMessage: TextView
     private lateinit var btnFav: Button
     private lateinit var btnAudio: Button
+    private lateinit var btnPause: Button
+    private lateinit var btnLive: Button
     private lateinit var btnSubs: Button
     private lateinit var btnRetry: Button
 
@@ -211,6 +213,20 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         btnAudio.setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) }
         btnSubs.setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) }
         btnRetry.setOnClickListener { retry() }
+        btnPause = findViewById(R.id.btnPause)
+        btnLive = findViewById(R.id.btnLive)
+        btnPause.setOnClickListener {
+            val p = engine.player
+            p.playWhenReady = !p.playWhenReady
+            updateTimeshift()
+            scheduleHide()
+        }
+        btnLive.setOnClickListener {
+            engine.player.seekToDefaultPosition()
+            engine.player.playWhenReady = true
+            updateTimeshift()
+            scheduleHide()
+        }
         findViewById<Button>(R.id.btnVlc).setOnClickListener { playWithVlc() }
 
         // Téléphone : un appui sur l'image affiche ou masque bandeau et commandes.
@@ -467,6 +483,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         showBanner(row)
         controls.visibility = View.VISIBLE
         updateTrackButtons()
+        updateTimeshift()
         btnFav.requestFocus()
         scheduleHide()
     }
@@ -559,6 +576,21 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         resizeMode = mode
         playerView.resizeMode = mode
         Toast.makeText(this, "Format : $label", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Différé du direct : pause et « Revenir au direct » seulement si le flux le permet
+     * (fenêtre de retour d'au moins une minute). Sinon, commandes compactes du direct.
+     */
+    private fun updateTimeshift() {
+        if (!::engine.isInitialized) return
+        val p = engine.player
+        val window = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+        val shift = p.isCurrentMediaItemDynamic && p.isCurrentMediaItemSeekable && window >= 60_000
+        btnPause.visibility = if (shift) View.VISIBLE else View.GONE
+        btnPause.text = if (p.playWhenReady) "Pause" else "Lecture"
+        val behind = shift && (window - p.currentPosition > 15_000 || !p.playWhenReady)
+        btnLive.visibility = if (behind) View.VISIBLE else View.GONE
     }
 
     private fun updateTrackButtons() {

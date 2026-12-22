@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -28,13 +29,14 @@ import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.VodRepository
 import ma.laplateforme.benditv.ui.common.Nav
+import ma.laplateforme.benditv.ui.common.Hero
 import ma.laplateforme.benditv.util.Device
 
 /** Fiche d'un film (lecture, reprise, favori) ou d'une série (saisons, épisodes, reprendre). */
 class DetailActivity : AppCompatActivity() {
     private lateinit var app: ZapApp
     private var isTv = false
-    private lateinit var poster: ImageView
+    private lateinit var heroFrame: FrameLayout
     private lateinit var title: TextView
     private lateinit var meta: TextView
     private lateinit var plot: TextView
@@ -54,6 +56,7 @@ class DetailActivity : AppCompatActivity() {
     private var episodes: List<VodRepository.Episode> = emptyList()
     private var seasons: List<Int> = emptyList()
     private var seasonIndex = 0
+    private var heroKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,10 +87,6 @@ class DetailActivity : AppCompatActivity() {
     private fun buildViews() {
         val d = resources.displayMetrics.density
         val pad = (if (isTv) 36 else 14) * d
-        poster = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(R.drawable.ic_channel_placeholder)
-        }
         title = text(if (isTv) 28f else 20f, R.color.text).apply { setTypeface(typeface, Typeface.BOLD) }
         meta = text(14f, R.color.text_dim)
         plot = text(15f, R.color.text).apply { maxLines = if (isTv) 6 else 5; ellipsize = android.text.TextUtils.TruncateAt.END }
@@ -117,22 +116,16 @@ class DetailActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (10 * d).toInt() })
         }
         loading = ProgressBar(this).apply { isIndeterminate = true; visibility = View.GONE }
-        val infoCol = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(((if (isTv) 28 else 12) * d).toInt(), 0, 0, 0)
             addView(title)
             addView(meta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * d).toInt() })
-            addView(plot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (10 * d).toInt() })
-            addView(info)
             addView(buttons, LinearLayout.LayoutParams(if (isTv) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * d).toInt() })
+            addView(plot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * d).toInt() })
+            addView(info)
             addView(loading, LinearLayout.LayoutParams((32 * d).toInt(), (32 * d).toInt()).apply { topMargin = (8 * d).toInt() })
         }
-        val pw = ((if (isTv) 200 else 110) * d).toInt()
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(poster, LinearLayout.LayoutParams(pw, pw * 3 / 2))
-            addView(infoCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
+        heroFrame = FrameLayout(this)
         seasonRow = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@DetailActivity, RecyclerView.HORIZONTAL, false)
             adapter = seasonAdapter
@@ -145,29 +138,87 @@ class DetailActivity : AppCompatActivity() {
             itemAnimator = null
             visibility = View.GONE
         }
+        val bg = ContextCompat.getColor(this@DetailActivity, R.color.bg)
+        if (isTv) {
+            // TV : visuel en fond, affiche à droite ; colonne de lecture à gauche, focus sur « Lire ».
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad.toInt(), pad.toInt(), (pad / 2).toInt(), 0)
+                addView(content)
+                addView(seasonRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * d).toInt() })
+                addView(episodeList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+            val root = FrameLayout(this).apply {
+                setBackgroundColor(bg)
+                addView(heroFrame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(View(this@DetailActivity).apply {
+                    background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(bg, bg, (bg and 0x00FFFFFF) or (0xD0 shl 24), (bg and 0x00FFFFFF)))
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(column, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.58f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            setContentView(root)
+            return
+        }
+        val dm = resources.displayMetrics
+        val heroH = minOf((dm.widthPixels * 0.62f).toInt(), (300 * d).toInt(), (dm.heightPixels * 0.42f).toInt())
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(ContextCompat.getColor(this@DetailActivity, R.color.bg))
-            setPadding(pad.toInt(), pad.toInt(), pad.toInt(), 0)
-            addView(header)
-            addView(seasonRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * d).toInt() })
-            addView(episodeList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            setBackgroundColor(bg)
+            addView(heroFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroH))
+            addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = pad.toInt(); marginEnd = pad.toInt(); topMargin = (-28 * d).toInt()
+            })
+            addView(seasonRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (14 * d).toInt(); marginStart = pad.toInt(); marginEnd = pad.toInt()
+            })
+            addView(episodeList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { marginStart = pad.toInt(); marginEnd = pad.toInt() })
         }
         setContentView(root)
     }
 
+    /**
+     * Visuel de la fiche : image horizontale bord à bord si elle existe, sinon affiche entière sur fond
+     * d'ambiance. Le téléphone ajoute la flèche de retour et un dégradé vers le fond beige.
+     */
+    private fun setVisual(poster: String?, backdrop: String?) {
+        val key = "${backdrop.orEmpty()}|${poster.orEmpty()}"
+        if (key == heroKey) return
+        heroKey = key
+        heroFrame.removeAllViews()
+        val d = resources.displayMetrics.density
+        val visual = Hero.visual(this, poster, backdrop, posterOnRight = true, posterMarginDp = if (isTv) 48 else 18)
+        heroFrame.addView(visual, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (isTv) return
+        val bg = ContextCompat.getColor(this, R.color.bg)
+        heroFrame.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x66000000, 0x00000000, 0x00000000, bg))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroFrame.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(android.graphics.Color.WHITE)
+            contentDescription = "Retour"
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x66000000) }
+            val p = (9 * d).toInt()
+            setPadding(p, p, p, p)
+            isFocusable = true
+            setOnClickListener { finish() }
+        }, FrameLayout.LayoutParams((42 * d).toInt(), (42 * d).toInt(), Gravity.TOP or Gravity.START).apply {
+            setMargins((12 * d).toInt(), (12 * d).toInt(), 0, 0)
+        })
+    }
+
     private fun bindHeader(s: SourceEntity, v: VodEntity) {
-        title.text = v.name
+        title.text = v.titleClean.ifBlank { v.name }
         meta.text = listOfNotNull(
             if (v.kind == VodEntity.MOVIE) "Film" else "Série",
-            v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }, v.category,
-        ).joinToString(" · ")
+            v.releaseYear?.toString() ?: v.year, v.rating?.takeIf { it != "0" && it.isNotBlank() }?.let { "★ $it" }, v.category,
+        ).joinToString(" · ") + (v.tags?.takeIf { it.isNotBlank() }?.let { "\nVersion : $it" } ?: "")
+        setVisual(v.poster, null)
+        lifecycleScope.launch { app.vod.cachedBackdrop(s, v.itemKey)?.let { setVisual(v.poster, it) } }
         plot.text = v.plot ?: ""
         plot.visibility = if (v.plot.isNullOrBlank()) View.GONE else View.VISIBLE
-        if (!v.poster.isNullOrBlank()) poster.load(v.poster) {
-            placeholder(R.drawable.ic_channel_placeholder)
-            error(R.drawable.ic_channel_placeholder)
-        }
         lifecycleScope.launch { updateFav(app.catalog.isFavorite(s.id, v.itemKey)) }
         playButton.requestFocus()
     }
@@ -200,7 +251,10 @@ class DetailActivity : AppCompatActivity() {
                     det.cast?.takeIf { it.isNotBlank() }?.let { "Avec : $it" },
                 ).joinToString("\n")
                 if (extra.isNotEmpty()) { info.text = extra; info.visibility = View.VISIBLE }
-                if (!det.backdrop.isNullOrBlank() && v.poster.isNullOrBlank()) poster.load(det.backdrop)
+                det.backdrop?.takeIf { it.isNotBlank() }?.let { b ->
+                    app.vod.rememberBackdrop(s, v.itemKey, b)
+                    setVisual(v.poster, b)
+                }
             }
         }
     }

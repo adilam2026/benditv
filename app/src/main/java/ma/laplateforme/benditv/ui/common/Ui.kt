@@ -55,6 +55,12 @@ object Ui {
         gravity = Gravity.CENTER
     }
 
+    /** Badge des playlists à accès privé : « 🔒 Premium ». */
+    fun premiumBadge(c: Context) = badge(c, "🔒 Premium", R.color.accent).apply {
+        setTypeface(typeface, Typeface.BOLD)
+        contentDescription = "Accès privé, Premium"
+    }
+
     /** Champ de recherche de la maquette : pilule ivoire, loupe à gauche, contour rouge au focus. */
     fun searchField(c: Context, hint: String, onText: (String) -> Unit) = EditText(c).apply {
         this.hint = hint

@@ -39,6 +39,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         ellipsize = TextUtils.TruncateAt.END
         maxWidth = Ui.dp(activity, if (tv) 300 else 160)
     }
+    private val premium = Ui.premiumBadge(activity).apply { visibility = View.GONE }
     private val chip = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -47,6 +48,9 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         isClickable = true
         setPadding(Ui.dp(activity, if (tv) 18 else 14), 0, Ui.dp(activity, 10), 0)
         addView(chipLabel)
+        addView(premium, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = Ui.dp(activity, 6)
+        })
         addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_chevron_down)
             imageTintList = ColorStateList.valueOf(Ui.color(activity, R.color.text))
@@ -130,7 +134,9 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             val active = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.firstOrNull()
             if (active == null) { chip.visibility = View.GONE; return@launch }
             chipLabel.text = active.name
-            chip.contentDescription = "Playlist active : ${active.name}. Changer ou ajouter une playlist"
+            premium.visibility = if (active.privateAccess) View.VISIBLE else View.GONE
+            chip.contentDescription = "Playlist active : ${active.name}" + (if (active.privateAccess) ", accès privé Premium" else "") +
+                ". Changer ou ajouter une playlist"
             chip.visibility = View.VISIBLE
         }
     }

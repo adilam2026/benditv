@@ -26,6 +26,8 @@ import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.SourceType
 import ma.laplateforme.benditv.ui.brand.LogoView
+import ma.laplateforme.benditv.security.PlaylistLock
+import ma.laplateforme.benditv.ui.common.PrivateGate
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.home.HomeActivity
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
@@ -127,6 +129,9 @@ class PlaylistPickerActivity : AppCompatActivity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(Ui.text(this, s.name, if (tv) 20f else 17f, bold = true).apply { maxLines = 1 },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (s.privateAccess) top.addView(Ui.premiumBadge(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = Ui.dp(this@PlaylistPickerActivity, 8)
+        })
         if (active) top.addView(Ui.badge(this, "Active", R.color.accent))
         main.addView(top)
         main.addView(Ui.text(this, SourceType.of(s.type).label + counts(s), 13f, R.color.text_dim).apply { setPadding(0, Ui.dp(this@PlaylistPickerActivity, 2), 0, 0) })
@@ -198,19 +203,20 @@ class PlaylistPickerActivity : AppCompatActivity() {
     }
 
     private fun actions(s: SourceEntity) {
-        val labels = arrayOf("Ouvrir", "Renommer", "Actualiser", "Modifier les réglages", "Supprimer")
+        val lock = if (s.privateAccess) " 🔒" else ""
+        val labels = arrayOf("Ouvrir", "Renommer$lock", "Actualiser", "Modifier la playlist$lock", "Supprimer$lock")
         AlertDialog.Builder(this)
             .setTitle(s.name)
             .setItems(labels) { _, which ->
                 when (which) {
                     0 -> choose(s)
-                    1 -> rename(s)
+                    1 -> PrivateGate.require(this, s.id, "Saisis le PIN pour renommer cette playlist.") { rename(s) }
                     2 -> {
                         Toast.makeText(this, "Actualisation lancée", Toast.LENGTH_SHORT).show()
                         app.refreshNow(s.id) { msg -> if (!isFinishing) Toast.makeText(this, msg.lineSequence().first(), Toast.LENGTH_LONG).show() }
                     }
                     3 -> startActivity(Intent(this, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, s.id))
-                    4 -> confirmDelete(s)
+                    4 -> PrivateGate.require(this, s.id, "Saisis le PIN pour supprimer cette playlist.") { confirmDelete(s) }
                 }
             }
             .setNegativeButton("Fermer", null)
@@ -248,6 +254,7 @@ class PlaylistPickerActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     val wasActive = app.prefs.current().activeSourceId == s.id
                     app.catalog.deleteSource(s.id)
+                    PlaylistLock.forget(this@PlaylistPickerActivity, s)
                     if (wasActive) app.catalog.allSources().maxByOrNull { it.lastUsedAt }?.let { app.prefs.setActiveSource(it.id) }
                     Toast.makeText(this@PlaylistPickerActivity, "Playlist supprimée", Toast.LENGTH_SHORT).show()
                 }

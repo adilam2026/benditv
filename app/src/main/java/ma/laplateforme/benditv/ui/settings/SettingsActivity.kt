@@ -34,6 +34,10 @@ import ma.laplateforme.benditv.player.PlaybackProfile
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
 import ma.laplateforme.benditv.ui.sources.SourcesActivity
+import ma.laplateforme.benditv.security.PlaylistLock
+import ma.laplateforme.benditv.ui.common.PrivateGate
+import ma.laplateforme.benditv.ui.home.HomeActivity
+import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
 import java.text.DateFormat
 import java.util.Date
 
@@ -70,9 +74,14 @@ class SettingsActivity : AppCompatActivity() {
         section(PAGE_PLAYLISTS)
         header("Playlists")
         accountText = note("")
+        button("Changer de playlist") {
+            startActivity(Intent(this, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
+        }
         button("Mes playlists : ajouter, modifier, actualiser") { startActivity(Intent(this, SourcesActivity::class.java)) }
         button("Ajouter une playlist depuis mon téléphone (QR code)") { startActivity(Intent(this, PairingActivity::class.java)) }
         button("Actualiser la playlist active (chaînes, films, séries, guide)") { refreshActive() }
+        button("Supprimer toutes les playlists") { deleteAll() }
+        note("Une playlist à accès privé (🔒 Premium) demande son PIN avant d'être supprimée.")
 
         section(PAGE_PLAYBACK)
         header("Lecture")
@@ -123,7 +132,7 @@ class SettingsActivity : AppCompatActivity() {
                 val p4 = Nav.dp(this@SettingsActivity, 4)
                 setPadding(p4, p4, p4, p4)
             }
-            menuRow(card, R.drawable.ic_add, "Playlists", "Ajouter, modifier, actualiser, QR code", PAGE_PLAYLISTS)
+            menuRow(card, R.drawable.ic_add, "Playlists", "Changer, ajouter, modifier, QR code", PAGE_PLAYLISTS)
             menuRow(card, R.drawable.ic_play, "Lecture", "Lecteur, aperçu, préchargement, démarrage", PAGE_PLAYBACK)
             menuRow(card, R.drawable.ic_star, "Profils et contrôle parental", "Profils, code PIN, catégories adultes", PAGE_PROFILES)
             menuRow(card, R.drawable.ic_settings, "Aide et diagnostic", "Test de la playlist, version de l'appli", PAGE_HELP)
@@ -286,6 +295,36 @@ class SettingsActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@SettingsActivity).setTitle(src.name).setMessage(msg).setPositiveButton("OK", null).show()
                     lifecycleScope.launch { loadAccount() }
                 }
+            }
+        }
+    }
+
+    /** « Supprimer toutes » : le PIN de chaque playlist privée est demandé, puis une confirmation. */
+    private fun deleteAll() {
+        lifecycleScope.launch {
+            val all = app.catalog.allSources()
+            if (all.isEmpty()) {
+                Toast.makeText(this@SettingsActivity, "Aucune playlist à supprimer.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            PrivateGate.requireAll(this@SettingsActivity, all, "Saisis le PIN de cette playlist pour pouvoir tout supprimer.") {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(if (all.size == 1) "Supprimer la playlist ?" else "Supprimer les ${all.size} playlists ?")
+                    .setMessage("Chaînes, films, séries, favoris et points de reprise seront effacés de cet appareil. Cette action est définitive.")
+                    .setPositiveButton("Tout supprimer") { _, _ ->
+                        lifecycleScope.launch {
+                            for (src in all) {
+                                app.catalog.deleteSource(src.id)
+                                PlaylistLock.forget(this@SettingsActivity, src)
+                            }
+                            app.prefs.setActiveSource(0)
+                            startActivity(Intent(this@SettingsActivity, HomeActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                            finish()
+                        }
+                    }
+                    .setNegativeButton("Annuler", null)
+                    .show()
             }
         }
     }

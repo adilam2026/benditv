@@ -28,6 +28,8 @@ import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
 import ma.laplateforme.benditv.ui.common.Header
+import ma.laplateforme.benditv.ui.common.Hero
+import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.main.MainActivity
@@ -181,20 +183,21 @@ class HomeActivity : AppCompatActivity() {
         // Reprendre : films et épisodes en cours, une seule entrée par série.
         val seenSeries = HashSet<String>()
         val resume = app.vod.continueWatching(src).filter { p -> p.seriesKey == null || seenSeries.add(p.seriesKey) }
-        addRow("Reprendre", resume.map { p ->
+        val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
+        val recentLive = app.catalog.rows(src, ChannelFilter.RESUME).take(20)
+        resume.firstOrNull()?.let { first -> addHero(src, first, if (isTv) (fav.map { it to ChannelFilter.FAVORITES } + recentLive.map { it to ChannelFilter.RESUME }).distinctBy { it.first.id }.take(4) else emptyList()) }
+        addRow("Reprendre aussi", resume.drop(1).map { p ->
             val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
             Card("p:${p.itemKey}", p.title, resumeLabel(p), p.poster, progress = pct, wide = true, payload = p)
         })
 
-        val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
         val firstVisit = resume.isEmpty() && fav.isEmpty()
         if (firstVisit) addWelcomePanel()
         addRow("Mes chaînes favorites", fav.map { Card("live:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) })
 
         // Vus récemment : chaînes réellement regardées. Une fiche consultée ne compte pas, et les films
         // ou épisodes en cours restent dans Reprendre : aucun doublon entre les deux rangées.
-        val recent = app.catalog.rows(src, ChannelFilter.RESUME).take(20)
-        addRow("Vus récemment", recent.map { Card("r:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) })
+        addRow("Vus récemment", recentLive.map { Card("r:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) })
 
         // Derniers ajouts : uniquement quand la date d'ajout est connue (jamais inventée).
         addRow("Derniers films ajoutés", app.vod.latest(src, VodEntity.MOVIE).filter { it.addedAt > 0 }.map(::vodCard)) {
@@ -209,7 +212,48 @@ class HomeActivity : AppCompatActivity() {
                 setPadding(0, Ui.dp(this@HomeActivity, 24), 0, 0)
             })
         }
-        if (isTv && !firstVisit) rows.post { (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } } }
+        if (isTv && !firstVisit) rows.post {
+            val hero = rows.findViewWithTag<View>(HERO_TAG)
+            if (hero != null) hero.requestFocus()
+            else (rows.getChildAt(1) as? RecyclerView)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } }
+        }
+    }
+
+    /**
+     * Grande carte « Reprendre » : image horizontale si elle est connue, sinon affiche entière sur
+     * fond d'ambiance. À la TV : la carte à gauche, quelques chaînes à droite.
+     */
+    private suspend fun addHero(src: SourceEntity, p: ProgressEntity, channels: List<Pair<ChannelRow, ChannelFilter>>) {
+        val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
+        val backdrop = p.backdrop ?: app.vod.cachedBackdrop(src, p.seriesKey ?: p.itemKey)
+        val card = Hero.resumeCard(this, p.title, p.subtitle, resumeLabel(p), pct, p.poster, backdrop, isTv) {
+            VodPlayer.resume(this, src, p)
+        }
+        card.tag = HERO_TAG
+        val h = Ui.dp(this, if (isTv) 270 else 210)
+        if (!isTv || channels.isEmpty()) {
+            rows.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = Ui.dp(this@HomeActivity, 10) })
+            return
+        }
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        line.addView(card, LinearLayout.LayoutParams(0, h, 1.7f))
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@HomeActivity, 16), 0, 0, 0)
+        }
+        side.addView(Ui.title(this, "Mes chaînes", 18f))
+        for ((ch, filter) in channels) {
+            val b = Ui.button(this, ch.name) {
+                open(Card("live:${ch.id}", ch.name, ch.groupTitle, ch.logo, wide = true, payload = LiveCard(ch.id, filter)))
+            }
+            b.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            b.maxLines = 1
+            side.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@HomeActivity, 6)
+            })
+        }
+        line.addView(side, LinearLayout.LayoutParams(0, h, 1f))
+        rows.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@HomeActivity, 10) })
     }
 
     /** Premier passage : rien à reprendre ni aucun favori. Un court texte, puis deux actions dessous. */
@@ -318,6 +362,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val HERO_TAG = "hero_reprendre"
         const val EXTRA_PLAYLIST_CHOSEN = "playlist_chosen"
         private val EP = "(?:S(\\d+)\\s*)?E(\\d+)".toRegex()
     }

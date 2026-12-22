@@ -29,6 +29,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.TrackSelectionDialogBuilder
+import ma.laplateforme.benditv.ui.player.VideoOverlay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
@@ -49,7 +52,8 @@ class VodPlayerActivity : AppCompatActivity() {
     private lateinit var queue: PlayQueue
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
-    private lateinit var titleView: TextView
+    private lateinit var overlay: VideoOverlay
+    private var fill = false
     private var source: SourceEntity? = null
     private var loadJob: Job? = null
     private var currentRef: String? = null
@@ -84,26 +88,32 @@ class VodPlayerActivity : AppCompatActivity() {
         })
 
         playerView = PlayerView(this).apply {
-            useController = true
+            useController = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            setShowNextButton(false)
-            setShowPreviousButton(false)
-            controllerShowTimeoutMs = 4000
             this.player = this@VodPlayerActivity.player
             keepScreenOn = true
         }
-        titleView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VodPlayerActivity, R.color.video_text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setShadowLayer(4f, 0f, 0f, 0xFF000000.toInt())
-            val p = (24 * resources.displayMetrics.density).toInt()
-            setPadding(p, p, p, p)
-        }
-        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> titleView.visibility = v })
+        overlay = VideoOverlay(this, object : VideoOverlay.Controls {
+            override val isPlaying: Boolean get() = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+            override val positionMs: Long get() = player.currentPosition
+            override val durationMs: Long get() = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            override fun playPause() { player.playWhenReady = !player.playWhenReady }
+            override fun seekTo(ms: Long) = player.seekTo(ms)
+            override fun audio() = tracks(C.TRACK_TYPE_AUDIO, "Langue audio")
+            override fun subtitles() = tracks(C.TRACK_TYPE_TEXT, "Sous-titres")
+            override fun toggleFit(): Boolean {
+                fill = !fill
+                playerView.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                return fill
+            }
+        }, onBack = { finish() })
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { overlay.refresh(); if (isPlaying) overlay.poke() else overlay.show(focus = false) }
+        })
         val root = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
             addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(titleView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
         immersive()
@@ -118,7 +128,7 @@ class VodPlayerActivity : AppCompatActivity() {
     private fun playCurrent(positionMs: Long) {
         val src = source ?: return
         val item = queue.current ?: run { finish(); return }
-        titleView.text = listOfNotNull(item.title, item.subtitle).joinToString("  ·  ")
+        overlay.setTitle(item.title, item.subtitle)
         loadJob?.cancel()
         loadJob = lifecycleScope.launch {
             val url = try {
@@ -130,7 +140,7 @@ class VodPlayerActivity : AppCompatActivity() {
             player.setMediaItem(MediaItem.fromUri(url), positionMs.coerceAtLeast(0))
             player.prepare()
             player.playWhenReady = true
-            playerView.showController()
+            overlay.show()
         }
     }
 
@@ -181,26 +191,38 @@ class VodPlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && !playerView.isControllerFullyVisible) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> { player.seekBack(); playerView.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { player.seekForward(); playerView.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { playerView.showController(); return true }
-            }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        overlay.handleKey(event) || super.dispatchKeyEvent(event)
+
+    /** Choix d'une piste (audio ou sous-titres) avec la boîte de dialogue de Media3. */
+    private fun tracks(type: Int, title: String) {
+        val has = player.currentTracks.groups.any { it.type == type }
+        if (!has) {
+            android.widget.Toast.makeText(this, if (type == C.TRACK_TYPE_AUDIO) "Une seule piste audio pour ce titre." else "Aucun sous-titre pour ce titre.", android.widget.Toast.LENGTH_SHORT).show()
+            return
         }
-        return playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+        TrackSelectionDialogBuilder(this, title, player, type)
+            .setShowDisableOption(type == C.TRACK_TYPE_TEXT)
+            .build()
+            .show()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay.onConfigurationChanged()
     }
 
     override fun onStart() {
         super.onStart()
         handler.postDelayed(saver, 10_000)
+        overlay.start()
         if (currentRef != null) player.playWhenReady = true
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(saver)
+        overlay.stop()
         saveProgress()
         player.playWhenReady = false
     }

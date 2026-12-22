@@ -30,6 +30,9 @@ import ma.laplateforme.benditv.data.source.SourceType
 import ma.laplateforme.benditv.data.source.StalkerClient
 import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.common.Ui
+import android.widget.CheckBox
+import ma.laplateforme.benditv.security.PlaylistLock
+import ma.laplateforme.benditv.ui.common.PinDialog
 import ma.laplateforme.benditv.ui.home.HomeActivity
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
 import ma.laplateforme.benditv.util.Device
@@ -54,6 +57,9 @@ class AddPlaylistActivity : AppCompatActivity() {
     private var fileUri = ""
     private var fileName = ""
     private var createdId = 0L
+    /** PIN choisi pour l'accès privé (gardé en mémoire le temps de l'ajout, jamais enregistré en clair). */
+    private var chosenPin: String? = null
+    private var typedName = ""
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
@@ -201,6 +207,8 @@ class AddPlaylistActivity : AppCompatActivity() {
                 })
             }
         }
+        field("name", "Nom de la playlist (facultatif)", "Salon", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).setText(typedName)
+        addPrivateOption()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         connect = Ui.button(this, "Connecter", primary = true) { runConnect() }
         row.addView(connect)
@@ -241,6 +249,33 @@ class AddPlaylistActivity : AppCompatActivity() {
         return e
     }
 
+    /** Case « Accès privé » : PIN à 4 chiffres saisi deux fois, distinct du code parental. */
+    private fun addPrivateOption() {
+        val note = Ui.text(this, "", 13f, R.color.text_dim)
+        fun describe() {
+            note.text = if (chosenPin != null) "PIN choisi. La playlist se regarde sans PIN ; ses informations, sa modification et sa suppression le demanderont."
+            else "Tout le monde peut regarder. Le PIN protège les informations de la playlist."
+        }
+        val box = CheckBox(this).apply {
+            text = "Accès privé : protéger par un PIN (🔒 Premium)"
+            setTextColor(Ui.color(this@AddPlaylistActivity, R.color.text))
+            background = ContextCompat.getDrawable(this@AddPlaylistActivity, R.drawable.bg_item)
+            isChecked = chosenPin != null
+        }
+        box.setOnCheckedChangeListener { _, on ->
+            if (!on) { chosenPin = null; describe(); return@setOnCheckedChangeListener }
+            if (chosenPin != null) return@setOnCheckedChangeListener
+            val name = value("name").ifBlank { "cette playlist" }
+            PinDialog(this, PinDialog.Mode.Create(name), "", onCancel = { if (chosenPin == null) box.isChecked = false }) { pin ->
+                chosenPin = pin
+                describe()
+            }.show()
+        }
+        describe()
+        body.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(note.apply { setPadding(Ui.dp(this@AddPlaylistActivity, 4), 0, 0, Ui.dp(this@AddPlaylistActivity, 10)) })
+    }
+
     private fun value(key: String) = fields[key]?.text?.toString()?.trim().orEmpty()
 
     private fun updateWarning() {
@@ -250,6 +285,12 @@ class AddPlaylistActivity : AppCompatActivity() {
     }
 
     private fun form(): SourceForm? {
+        typedName = value("name").take(60)
+        val f = rawForm() ?: return null
+        return if (typedName.isNotBlank()) f.copy(name = typedName) else f
+    }
+
+    private fun rawForm(): SourceForm? {
         // Lien collé dans le mauvais mode : Xtream ou portail reconnus automatiquement.
         if (mode == SourceType.M3U_URL) {
             LinkDetector.detect(value("url"))?.let { d ->
@@ -292,6 +333,10 @@ class AddPlaylistActivity : AppCompatActivity() {
         status.text = "Connexion au serveur…"
         lifecycleScope.launch {
             val id = app.catalog.addSource(f)
+            chosenPin?.let { pin ->
+                val sec = PlaylistLock.newSecret(pin)
+                app.catalog.setPrivate(id, true, sec.hash, sec.salt)
+            }
             status.text = "Chargement des chaînes, films et séries… Un grand catalogue peut prendre une minute."
             val r = app.catalog.refresh(id)
             progress.visibility = View.GONE
@@ -305,6 +350,7 @@ class AddPlaylistActivity : AppCompatActivity() {
                 return@launch
             }
             createdId = id
+            chosenPin = null
             app.catalog.source(id)?.let { src -> if (app.epg.hasEpg(src)) app.appScope.launch { app.epg.refresh(id) } }
             showStep3()
         }
@@ -316,7 +362,7 @@ class AddPlaylistActivity : AppCompatActivity() {
         step = 3
         lifecycleScope.launch {
             val s = app.catalog.source(createdId) ?: return@launch
-            frame("Étape 3 sur 3", "Playlist « ${s.name} » connectée")
+            frame("Étape 3 sur 3", "« ${s.name} » est prête")
             val card = LinearLayout(this@AddPlaylistActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 background = ContextCompat.getDrawable(this@AddPlaylistActivity, R.drawable.bg_card)
@@ -339,7 +385,13 @@ class AddPlaylistActivity : AppCompatActivity() {
             if (s.maxConnections == 1) body.addView(Ui.text(this@AddPlaylistActivity, "Ton abonnement autorise une seule lecture à la fois : le préchargement de la chaîne suivante est désactivé pour cette playlist, afin de ne pas ouvrir une seconde connexion.", 14f, R.color.text_dim).apply {
                 setPadding(0, 0, 0, Ui.dp(this@AddPlaylistActivity, 10))
             })
-            body.addView(Ui.text(this@AddPlaylistActivity, "Le nom, le guide des programmes et les réglages avancés se modifient depuis « Mes playlists ».", 13f, R.color.text_faint).apply {
+            if (s.privateAccess) body.addView(LinearLayout(this@AddPlaylistActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.premiumBadge(this@AddPlaylistActivity))
+                addView(Ui.text(this@AddPlaylistActivity, "  Accès privé actif : le PIN protège ses informations.", 14f, R.color.text_dim))
+                setPadding(0, 0, 0, Ui.dp(this@AddPlaylistActivity, 10))
+            })
+            body.addView(Ui.text(this@AddPlaylistActivity, "Le guide des programmes (XMLTV) et les options avancées se règlent depuis « Modifier la playlist ».", 13f, R.color.text_faint).apply {
                 setPadding(0, 0, 0, Ui.dp(this@AddPlaylistActivity, 14))
             })
             val open = Ui.button(this@AddPlaylistActivity, "Ouvrir la playlist", primary = true) { openPlaylist() }

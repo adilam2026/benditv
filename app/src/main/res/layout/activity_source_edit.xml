@@ -96,7 +96,15 @@
             android:textSize="@dimen/text_small"
             android:visibility="gone" />
 
-        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/epg_url" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Options avancées"
+            android:textColor="@color/text"
+            android:textSize="@dimen/text_body"
+            android:textStyle="bold" />
+        <TextView style="@style/ZapLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Guide des programmes XMLTV (facultatif)" />
         <EditText
             android:id="@+id/epgField"
             style="@style/ZapField"
@@ -116,6 +124,14 @@
             android:textColor="@color/warning"
             android:textSize="@dimen/text_small"
             android:visibility="gone" />
+
+        <!-- Accès privé (PIN, badge Premium) : rempli par le code. -->
+        <LinearLayout
+            android:id="@+id/privateSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical" />
 
         <LinearLayout
             android:layout_width="match_parent"

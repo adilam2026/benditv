@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProfileEntity::class, VodEntity::class, EpisodeEntity::class, ProgressEntity::class,
         PinnedGroupEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class ZapDatabase : RoomDatabase() {
@@ -34,9 +34,19 @@ abstract class ZapDatabase : RoomDatabase() {
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 // Les mises à jour conservent playlists, profils, favoris et reprises :
                 // chaque changement de schéma a sa migration. Seule la toute première base (v1) est recréée.
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build()
+
+        /** v3 → v4 (2.1.1) : accès privé par PIN et image de fond des reprises. Rien n'est effacé. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sources` ADD COLUMN `privateAccess` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `sources` ADD COLUMN `pinHash` TEXT")
+                db.execSQL("ALTER TABLE `sources` ADD COLUMN `pinSalt` TEXT")
+                db.execSQL("ALTER TABLE `progress` ADD COLUMN `backdrop` TEXT")
+            }
+        }
 
         /** v2 → v3 : multi-playlist, bouquets épinglés, métadonnées films et séries. */
         val MIGRATION_2_3 = object : Migration(2, 3) {

@@ -41,6 +41,11 @@ data class SourceEntity(
     val lastUsedAt: Long = 0,
     /** Nature du dernier échec : « network », « auth », « expired » ou null (succès). */
     val lastErrorKind: String? = null,
+    /** Accès privé (badge Premium) : la gestion de la playlist exige son PIN, pas la lecture. */
+    val privateAccess: Boolean = false,
+    /** Empreinte PBKDF2 du PIN, elle-même chiffrée par le Keystore (jamais le PIN en clair). */
+    val pinHash: String? = null,
+    val pinSalt: String? = null,
 )
 
 @Entity(
@@ -204,6 +209,8 @@ data class ProgressEntity(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
+    /** Image horizontale (fond) connue au moment de la lecture, pour la grande carte « Reprendre ». */
+    val backdrop: String? = null,
 )
 
 @Entity(

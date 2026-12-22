@@ -25,6 +25,13 @@ import ma.laplateforme.benditv.data.source.LinkDetector
 import ma.laplateforme.benditv.data.source.SourceForm
 import ma.laplateforme.benditv.data.source.StalkerClient
 import ma.laplateforme.benditv.data.source.SourceType
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.Toast
+import ma.laplateforme.benditv.security.PlaylistLock
+import ma.laplateforme.benditv.ui.common.PrivateGate
+import ma.laplateforme.benditv.ui.common.Ui
 
 /** Ajout ou modification d'une source. Navigable entièrement à la télécommande. */
 class SourceEditActivity : AppCompatActivity() {
@@ -56,6 +63,11 @@ class SourceEditActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var testButton: Button
     private lateinit var saveButton: Button
+    private lateinit var privateBox: CheckBox
+    private lateinit var changePin: Button
+    /** Nouveau PIN choisi pour une playlist pas encore enregistrée. */
+    private var pendingSecret: PlaylistLock.Secret? = null
+    private var updatingBox = false
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
@@ -121,14 +133,96 @@ class SourceEditActivity : AppCompatActivity() {
         epgField.addTextChangedListener(watcher)
         portalField.addTextChangedListener(watcher)
 
+        nameField.hint = "Salon, Chambre, Famille…"
+        buildPrivateSection()
         editId = intent.getLongExtra(EXTRA_ID, 0)
-        if (editId > 0) loadExisting()
-        updateSections()
+        if (editId > 0) unlockThenLoad() else updateSections()
+    }
+
+    /**
+     * Playlist privée : rien n'est affiché ni déchiffré avant le bon PIN.
+     * Sans PIN, l'écran se ferme ; la playlist reste lisible depuis l'accueil.
+     */
+    private fun unlockThenLoad() {
+        val content = findViewById<View>(R.id.formTitle).parent as View
+        content.visibility = View.INVISIBLE
+        PrivateGate.require(this, editId, "Saisis le PIN pour voir et modifier les informations de cette playlist.", onCancel = { finish() }) {
+            content.visibility = View.VISIBLE
+            loadExisting()
+            updateSections()
+        }
+    }
+
+    private fun buildPrivateSection() {
+        val section = findViewById<LinearLayout>(R.id.privateSection)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        head.addView(Ui.text(this, "Accès privé", 16f, bold = true))
+        head.addView(Ui.premiumBadge(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = Ui.dp(this@SourceEditActivity, 8)
+        })
+        section.addView(head)
+        section.addView(Ui.text(this, "Tout le monde peut regarder la playlist et ses favoris. Le PIN est demandé pour voir ou modifier ses informations, la supprimer ou retirer la protection. Il est distinct du code parental.", 13f, R.color.text_dim).apply {
+            setPadding(0, Ui.dp(this@SourceEditActivity, 4), 0, Ui.dp(this@SourceEditActivity, 4))
+        })
+        privateBox = CheckBox(this).apply {
+            text = "Protéger cette playlist par un PIN"
+            setTextColor(Ui.color(this@SourceEditActivity, R.color.text))
+            background = androidx.core.content.ContextCompat.getDrawable(this@SourceEditActivity, R.drawable.bg_item)
+            setOnCheckedChangeListener { _, on -> if (!updatingBox) onPrivateToggled(on) }
+        }
+        section.addView(privateBox)
+        changePin = Button(this).apply {
+            text = "Changer le PIN"
+            isAllCaps = false
+            visibility = View.GONE
+            setOnClickListener {
+                PrivateGate.createPin(this@SourceEditActivity, nameField.text.toString().ifBlank { "cette playlist" }) { pin -> applyPrivate(true, pin) }
+            }
+        }
+        section.addView(changePin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun setBox(on: Boolean) {
+        updatingBox = true
+        privateBox.isChecked = on
+        updatingBox = false
+        changePin.visibility = if (on && editId > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun onPrivateToggled(on: Boolean) {
+        if (on) {
+            setBox(false)
+            PrivateGate.createPin(this, nameField.text.toString().ifBlank { "cette playlist" }) { pin -> applyPrivate(true, pin) }
+        } else {
+            // Écran déjà déverrouillé par le PIN : retirer la protection est permis, avec confirmation.
+            setBox(true)
+            AlertDialog.Builder(this)
+                .setTitle("Retirer l'accès privé ?")
+                .setMessage("Les informations de cette playlist ne seront plus protégées par le PIN.")
+                .setPositiveButton("Retirer") { _, _ -> applyPrivate(false, null) }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+    }
+
+    private fun applyPrivate(on: Boolean, pin: String?) {
+        val secret = if (on && pin != null) PlaylistLock.newSecret(pin) else null
+        if (editId == 0L) {
+            pendingSecret = secret
+            setBox(on)
+            return
+        }
+        lifecycleScope.launch {
+            app.catalog.setPrivate(editId, on, secret?.hash, secret?.salt)
+            setBox(on)
+            Toast.makeText(this@SourceEditActivity, if (on) "PIN enregistré : badge Premium actif" else "Accès privé retiré", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun loadExisting() {
-        findViewById<TextView>(R.id.formTitle).text = "Modifier la source"
+        findViewById<TextView>(R.id.formTitle).text = "Modifier la playlist"
         lifecycleScope.launch {
+            app.catalog.source(editId)?.let { setBox(it.privateAccess) }
             val f = app.catalog.formOf(editId) ?: return@launch
             nameField.setText(f.name)
             when (f.type) {
@@ -264,7 +358,11 @@ class SourceEditActivity : AppCompatActivity() {
             val id = if (editId > 0) {
                 app.catalog.updateSource(editId, f); editId
             } else {
-                app.catalog.addSource(f).also { editId = it }
+                app.catalog.addSource(f).also { newId ->
+                    editId = newId
+                    pendingSecret?.let { sec -> app.catalog.setPrivate(newId, true, sec.hash, sec.salt) }
+                    pendingSecret = null
+                }
             }
             app.prefs.setActiveSource(id)
             val r = app.catalog.refresh(id)
@@ -281,7 +379,7 @@ class SourceEditActivity : AppCompatActivity() {
                     .show()
             } else {
                 // La source reste enregistrée : l'utilisateur peut corriger et réessayer.
-                findViewById<TextView>(R.id.formTitle).text = "Modifier la source"
+                findViewById<TextView>(R.id.formTitle).text = "Modifier la playlist"
                 resultText.text = "✖ " + r.message
                 saveButton.requestFocus()
             }

@@ -77,6 +77,10 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     suspend fun rename(id: Long, name: String) = withContext(Dispatchers.IO) { sources.rename(id, name.trim()) }
 
+    /** Active ou retire l'accès privé. L'appelant a déjà vérifié le PIN actuel s'il y en a un. */
+    suspend fun setPrivate(id: Long, on: Boolean, hash: String?, salt: String?) =
+        withContext(Dispatchers.IO) { sources.setPrivate(id, on, if (on) hash else null, if (on) salt else null) }
+
     // ---------------------------------------------------------------- Sources
 
     suspend fun addSource(form: SourceForm): Long = withContext(Dispatchers.IO) {

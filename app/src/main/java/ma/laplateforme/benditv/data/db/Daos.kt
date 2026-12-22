@@ -54,6 +54,9 @@ interface SourceDao {
 
     @Query("UPDATE sources SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
+
+    @Query("UPDATE sources SET privateAccess = :on, pinHash = :hash, pinSalt = :salt WHERE id = :id")
+    suspend fun setPrivate(id: Long, on: Boolean, hash: String?, salt: String?)
 }
 
 @Dao
@@ -261,6 +264,12 @@ interface ProgressDao {
 
     @Query("DELETE FROM progress WHERE profileId = :p AND sourceId = :s AND itemKey = :key")
     suspend fun delete(p: Long, s: Long, key: String)
+
+    @Query("UPDATE progress SET backdrop = :b WHERE sourceId = :s AND (itemKey = :key OR seriesKey = :key)")
+    suspend fun setBackdrop(s: Long, key: String, b: String)
+
+    @Query("SELECT backdrop FROM progress WHERE sourceId = :s AND (itemKey = :key OR seriesKey = :key) AND backdrop IS NOT NULL ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun backdropOf(s: Long, key: String): String?
 
     @Query("DELETE FROM progress WHERE sourceId = :s")
     suspend fun deleteSource(s: Long)

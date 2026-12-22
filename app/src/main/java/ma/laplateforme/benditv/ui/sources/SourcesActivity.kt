@@ -20,6 +20,8 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
+import ma.laplateforme.benditv.security.PlaylistLock
+import ma.laplateforme.benditv.ui.common.PrivateGate
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.source.SourceType
@@ -73,7 +75,7 @@ class SourcesActivity : AppCompatActivity() {
                         app.refreshNow(src.id) { msg -> showResult(src.name, msg) }
                     }
                     2 -> startActivity(Intent(this, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, src.id))
-                    3 -> confirmDelete(src)
+                    3 -> PrivateGate.require(this, src.id, "Saisis le PIN pour supprimer cette playlist.") { confirmDelete(src) }
                 }
             }
             .show()
@@ -91,6 +93,7 @@ class SourcesActivity : AppCompatActivity() {
             .setPositiveButton("Supprimer") { _, _ ->
                 lifecycleScope.launch {
                     app.catalog.deleteSource(src.id)
+                    PlaylistLock.forget(this@SourcesActivity, src)
                     Toast.makeText(this@SourcesActivity, "Source supprimée", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -130,7 +133,7 @@ class SourcesActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: VH, position: Int) {
             val s = items[position]
             val ctx = h.itemView.context
-            h.name.text = (if (s.id == active) "● " else "") + s.name
+            h.name.text = (if (s.id == active) "● " else "") + s.name + if (s.privateAccess) "  🔒 Premium" else ""
             val parts = ArrayList<String>()
             parts += SourceType.of(s.type).label
             parts += "${s.channelCount} chaînes"

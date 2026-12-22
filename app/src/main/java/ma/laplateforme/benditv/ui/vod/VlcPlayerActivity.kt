@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import ma.laplateforme.benditv.ui.player.VideoOverlay
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -43,19 +44,15 @@ class VlcPlayerActivity : AppCompatActivity() {
     private lateinit var libVlc: LibVLC
     private lateinit var mp: MediaPlayer
     private lateinit var videoLayout: VLCVideoLayout
-    private lateinit var panel: LinearLayout
-    private lateinit var titleView: TextView
-    private lateinit var timeView: TextView
-    private lateinit var seek: SeekBar
+    private lateinit var overlay: VideoOverlay
+    private var fill = false
     private lateinit var loading: ProgressBar
     private lateinit var message: TextView
-    private lateinit var pauseButton: Button
     private var source: SourceEntity? = null
     private var currentRef: String? = null
     private var pendingSeek = 0L
     private var lastSave = 0L
     private val handler = Handler(Looper.getMainLooper())
-    private val hideOverlay = Runnable { panel.visibility = View.GONE }
     private val ticker = object : Runnable {
         override fun run() {
             updateTime()
@@ -80,13 +77,13 @@ class VlcPlayerActivity : AppCompatActivity() {
                     MediaPlayer.Event.Playing -> {
                         loading.visibility = View.GONE
                         message.visibility = View.GONE
-                        pauseButton.text = "Pause"
+                        overlay.refresh()
                         if (pendingSeek > 0 && !queue.live) {
                             mp.setTime(pendingSeek)
                             pendingSeek = 0
                         }
                     }
-                    MediaPlayer.Event.Paused -> pauseButton.text = "Lecture"
+                    MediaPlayer.Event.Paused -> { overlay.refresh(); overlay.show(focus = false) }
                     MediaPlayer.Event.Buffering -> loading.visibility = if (event.buffering < 100f) View.VISIBLE else View.GONE
                     MediaPlayer.Event.EndReached -> onEnded()
                     MediaPlayer.Event.EncounteredError -> showMessage("VLC ne parvient pas à lire ce flux. Vérifiez votre abonnement ou réessayez plus tard.")
@@ -112,59 +109,27 @@ class VlcPlayerActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding((32 * d).toInt(), 0, (32 * d).toInt(), 0)
         }
-        titleView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        }
-        timeView = TextView(this).apply {
-            setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_text_dim))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        }
-        seek = SeekBar(this).apply {
-            max = 1000
-            isFocusable = false
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser && mp.length > 0) mp.setTime(mp.length * p / 1000)
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) = Unit
-                override fun onStopTrackingTouch(s: SeekBar?) = Unit
-            })
-        }
-        pauseButton = Button(this).apply { text = "Pause"; setOnClickListener { togglePause() } }
-        val back = Button(this).apply { text = "−10 s"; setOnClickListener { jump(-10_000) } }
-        val fwd = Button(this).apply { text = "+30 s"; setOnClickListener { jump(30_000) } }
-        val close = Button(this).apply { text = "Retour"; setOnClickListener { finish() } }
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * d).toInt() }
-            if (!queue.live) addView(back, lp)
-            addView(pauseButton, LinearLayout.LayoutParams(lp))
-            if (!queue.live) addView(fwd, LinearLayout.LayoutParams(lp))
-            addView(close, LinearLayout.LayoutParams(lp))
-        }
-        panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.overlay))
-            val p = (24 * d).toInt()
-            setPadding(p, p / 2, p, p)
-            addView(titleView)
-            addView(TextView(this@VlcPlayerActivity).apply {
-                text = "Lecteur VLC"
-                setTextColor(ContextCompat.getColor(this@VlcPlayerActivity, R.color.video_accent))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            })
-            if (!queue.live) addView(seek)
-            addView(timeView)
-            addView(buttons)
-        }
+        overlay = VideoOverlay(this, object : VideoOverlay.Controls {
+            override val isPlaying: Boolean get() = mp.isPlaying
+            override val positionMs: Long get() = mp.time
+            override val durationMs: Long get() = if (queue.live) 0L else mp.length.coerceAtLeast(0L)
+            override fun playPause() = togglePause()
+            override fun seekTo(ms: Long) { if (!queue.live && mp.length > 0) mp.setTime(ms.coerceIn(0L, mp.length)) }
+            override fun audio() = pickTrack(true)
+            override fun subtitles() = pickTrack(false)
+            override fun toggleFit(): Boolean {
+                fill = !fill
+                mp.setVideoScale(if (fill) MediaPlayer.ScaleType.SURFACE_FILL else MediaPlayer.ScaleType.SURFACE_BEST_FIT)
+                return fill
+            }
+        }, onBack = { finish() })
+        overlay.live = queue.live
         val root = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
             addView(videoLayout, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(loading, FrameLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt(), Gravity.CENTER))
             addView(message, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-            setOnClickListener { showOverlay() }
+            addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
     }
@@ -172,7 +137,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     private fun playCurrent(positionMs: Long) {
         val src = source ?: return
         val item = queue.current ?: run { finish(); return }
-        titleView.text = listOfNotNull(item.title, item.subtitle).joinToString("  ·  ")
+        overlay.setTitle(item.title, listOfNotNull(item.subtitle, "Lecteur VLC").joinToString("  ·  "))
         loading.visibility = View.VISIBLE
         message.visibility = View.GONE
         showOverlay()
@@ -217,28 +182,34 @@ class VlcPlayerActivity : AppCompatActivity() {
 
     private fun togglePause() {
         if (mp.isPlaying) mp.pause() else mp.play()
-        showOverlay()
-    }
-
-    private fun jump(delta: Long) {
-        if (queue.live || mp.length <= 0) return
-        mp.setTime((mp.time + delta).coerceIn(0L, (mp.length - 1000).coerceAtLeast(0L)))
-        showOverlay()
     }
 
     private fun showOverlay(sticky: Boolean = false) {
-        panel.visibility = View.VISIBLE
-        handler.removeCallbacks(hideOverlay)
-        if (!sticky) handler.postDelayed(hideOverlay, 5000)
-        updateTime()
+        overlay.show(focus = false)
+        if (sticky) handler.post { overlay.show(focus = false) }
     }
 
     private fun updateTime() {
-        val len = mp.length
         val t = mp.time
-        timeView.text = if (queue.live || len <= 0) "En direct" else "${VodPlayer.format(t)} / ${VodPlayer.format(len)}"
-        if (len > 0) seek.progress = (t * 1000 / len).toInt()
         if (!queue.live && System.currentTimeMillis() - lastSave > 10_000 && t > 0) saveProgress()
+    }
+
+    /** Pistes audio ou sous-titres proposées par VLC. */
+    private fun pickTrack(audio: Boolean) {
+        val tracks = (if (audio) mp.audioTracks else mp.spuTracks)?.toList().orEmpty()
+        if (tracks.size <= 1 && audio || tracks.isEmpty()) {
+            android.widget.Toast.makeText(this, if (audio) "Une seule piste audio pour ce titre." else "Aucun sous-titre pour ce titre.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val current = if (audio) mp.audioTrack else mp.spuTrack
+        val names = tracks.map { if (it.id == -1) "Désactivés" else it.name ?: "Piste ${it.id}" }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (audio) "Langue audio" else "Sous-titres")
+            .setSingleChoiceItems(names, tracks.indexOfFirst { it.id == current }) { d, i ->
+                if (audio) mp.setAudioTrack(tracks[i].id) else mp.setSpuTrack(tracks[i].id)
+                d.dismiss()
+            }
+            .show()
     }
 
     private fun saveProgress(ended: Boolean = false) {
@@ -255,34 +226,26 @@ class VlcPlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            val overlayFocused = panel.visibility == View.VISIBLE && panel.hasFocus()
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { jump(30_000); return true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { jump(-10_000); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (!overlayFocused) { jump(-10_000); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (!overlayFocused) { jump(30_000); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP -> if (!overlayFocused) {
-                    showOverlay(); pauseButton.requestFocus(); return true
-                }
-            }
-            if (panel.visibility == View.VISIBLE) showOverlay()
-        }
-        return super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        overlay.handleKey(event) || super.dispatchKeyEvent(event)
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay.onConfigurationChanged()
     }
 
     override fun onStart() {
         super.onStart()
         mp.attachViews(videoLayout, null, true, false)
         handler.post(ticker)
+        overlay.start()
         if (currentRef != null && !mp.isPlaying) mp.play()
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(ticker)
+        overlay.stop()
         saveProgress()
         if (queue.live) mp.stop() else mp.pause()
         mp.detachViews()

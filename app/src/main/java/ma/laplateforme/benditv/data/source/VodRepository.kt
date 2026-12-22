@@ -239,15 +239,31 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
 
     suspend fun saveProgress(
         src: SourceEntity, key: String, title: String, subtitle: String?, poster: String?,
-        seriesKey: String?, ref: String, positionMs: Long, durationMs: Long,
+        seriesKey: String?, ref: String, positionMs: Long, durationMs: Long, backdrop: String? = null,
     ) = withContext(Dispatchers.IO) {
+        // L'image de fond déjà connue est conservée d'une sauvegarde à l'autre.
+        val bd = backdrop ?: progress.get(Session.profileId, src.id, key)?.backdrop
+            ?: seriesKey?.let { progress.backdropOf(src.id, it) }
+            ?: backdropMemo["${src.id}|$key"] ?: seriesKey?.let { backdropMemo["${src.id}|$it"] }
         progress.save(
             ProgressEntity(
                 Session.profileId, src.id, key, title, subtitle, poster, seriesKey, ref,
-                positionMs.coerceAtLeast(0), durationMs.coerceAtLeast(0), System.currentTimeMillis(),
+                positionMs.coerceAtLeast(0), durationMs.coerceAtLeast(0), System.currentTimeMillis(), bd,
             )
         )
     }
+
+    /** Image horizontale mémorisée pour un film ou une série (affichage instantané de la fiche). */
+    suspend fun cachedBackdrop(src: SourceEntity, key: String): String? =
+        backdropMemo["${src.id}|$key"] ?: withContext(Dispatchers.IO) { progress.backdropOf(src.id, key) }
+
+    /** Garde l'image horizontale renvoyée par la fiche : en mémoire, et dans les reprises déjà enregistrées. */
+    suspend fun rememberBackdrop(src: SourceEntity, key: String, url: String) {
+        backdropMemo["${src.id}|$key"] = url
+        withContext(Dispatchers.IO) { progress.setBackdrop(src.id, key, url) }
+    }
+
+    private val backdropMemo = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     companion object {
         /** Langue affichée → marqueurs utilisés par les fournisseurs (étiquettes, préfixes de dossier). */

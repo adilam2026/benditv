@@ -120,6 +120,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
+                <Button android:id="@+id/btnPause" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Pause" android:visibility="gone" />
+                <Button android:id="@+id/btnLive" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Revenir au direct" android:visibility="gone" />
                 <Button android:id="@+id/btnPrev" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/prev" />
                 <Button android:id="@+id/btnNext" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/next" />
                 <Button android:id="@+id/btnFav" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/fav_add" />
