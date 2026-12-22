@@ -105,7 +105,7 @@ class PlaylistPickerActivity : AppCompatActivity() {
         for (s in sources) {
             val card = card(s, s.id == activeId, s.id in refreshing)
             list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this, 10)
+                bottomMargin = Ui.dp(this@PlaylistPickerActivity, 10)
             })
             if (s.id == (focusedId ?: preferred)) toFocus = card.getChildAt(0)
         }
