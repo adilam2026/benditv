@@ -59,7 +59,9 @@ object Crypto {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, master)
         val out = c.iv + c.doFinal(bytes)
-        prefs.edit().putString(PREF_DEK, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+        // commit() et non apply() : la clé doit être sur disque avant tout chiffrement,
+        // sinon un arrêt brutal juste après l'ajout d'une playlist rendrait ses identifiants illisibles.
+        prefs.edit().putString(PREF_DEK, Base64.encodeToString(out, Base64.NO_WRAP)).commit()
         val key = SecretKeySpec(bytes, "AES")
         dek = key
         return key
