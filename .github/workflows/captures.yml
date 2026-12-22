@@ -1,6 +1,6 @@
 name: Captures réelles sur émulateur (téléphone et TV)
 
-# Captures d'écran de la 2.1 avec une playlist de démonstration fictive créée par le test
+# Captures d'écran de la 2.1.1 avec une playlist de démonstration fictive créée par le test
 # (fichier local, adresses 127.0.0.1). APK signés avec une clé jetable, jamais publiés.
 # Vérifie aussi qu'un film placé au-delà des 5 000 premiers ressort en recherche et en filtres.
 
@@ -46,10 +46,20 @@ jobs:
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
           X86=""; [ "${{ matrix.arch }}" = "x86" ] && X86="-PabiX86"
-          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=3 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=5 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v3.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
+
+      - name: Vraies affiches, vraies images horizontales et vidéo de test
+        run: |
+          set -uo pipefail
+          python3 .github/scripts/real-images.py out/real || true
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+          # Vidéo de test générée ici (mire et compteur, 3 minutes, sans son externe) pour essayer le vrai lecteur.
+          ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=44100" \
+            -t 180 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 96k -shortest out/real/video.mp4 || true
+          ls -la out/real || true
 
       - name: Activer KVM
         run: |

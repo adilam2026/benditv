@@ -8,6 +8,8 @@ import kotlinx.coroutines.runBlocking
 import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.data.source.SourceForm
 import ma.laplateforme.benditv.data.source.SourceType
+import ma.laplateforme.benditv.security.PlaylistLock
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -60,7 +62,46 @@ class UpgradeTest {
         println("BENDITV verify ok: playlist, favori et reprise conservés")
     }
 
+    /** 2.1.1 : on protège la playlist conservée par un PIN, puis 5 PIN faux déclenchent l'attente de 30 s. */
+    @Test
+    fun privateAfterUpdate() = runBlocking {
+        delay(1500)
+        val src = app.catalog.allSources().single { it.name == NAME }
+        assertFalse(src.privateAccess)
+        val secret = PlaylistLock.newSecret(PIN)
+        app.catalog.setPrivate(src.id, true, secret.hash, secret.salt)
+        val locked = app.catalog.source(src.id)!!
+        assertTrue(locked.privateAccess)
+        repeat(4) { assertTrue(PlaylistLock.check(app, locked, "1111") is PlaylistLock.Result.Wrong) }
+        val fifth = PlaylistLock.check(app, locked, "1111")
+        assertTrue(fifth is PlaylistLock.Result.Wrong && fifth.waitMs == 30_000L)
+        assertTrue(PlaylistLock.check(app, locked, PIN) is PlaylistLock.Result.Locked)
+        println("BENDITV prive ok: PIN enregistre, attente de 30 s apres 5 PIN faux")
+    }
+
+    /** Après redémarrage : toujours privée, attente conservée, lecture sans PIN, bon PIN accepté après l'attente. */
+    @Test
+    fun privateAfterRestart() = runBlocking {
+        delay(1500)
+        val src = app.catalog.allSources().single { it.name == NAME }
+        assertTrue(src.privateAccess)
+        val left = PlaylistLock.remainingMs(app, src)
+        assertTrue("attente conservee ($left ms)", left in 1..30_000)
+        assertTrue(PlaylistLock.check(app, src, PIN) is PlaylistLock.Result.Locked)
+        // Regarder ne demande pas de PIN : favoris et reprise restent accessibles.
+        assertEquals(listOf("Chaine Test 2"), app.catalog.rows(src, ChannelFilter.FAVORITES).map { it.name })
+        assertEquals(POS, app.vod.progressOf(src, KEY)!!.positionMs)
+        val later = System.currentTimeMillis() + 31_000
+        assertTrue(PlaylistLock.check(app, src, "9999", later) is PlaylistLock.Result.Wrong)
+        val evenLater = later + 61_000
+        assertTrue(PlaylistLock.check(app, src, PIN, evenLater) is PlaylistLock.Result.Ok)
+        assertEquals(0, PlaylistLock.failures(app, src))
+        println("BENDITV redemarrage ok: playlist privee, attente conservee, lecture sans PIN, PIN correct accepte apres l'attente")
+    }
+
     companion object {
+        const val PIN = "2580"
+
         const val NAME = "Playlist test"
         const val KEY = "test:film-1"
         const val POS = 754_000L

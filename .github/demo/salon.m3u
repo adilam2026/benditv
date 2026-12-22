@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 group-title="Démo",Chaîne démo 1
+http://127.0.0.1:9/demo/1.ts
+#EXTINF:-1 group-title="Démo",Chaîne démo 2
+http://127.0.0.1:9/demo/2.ts
+#EXTINF:-1 group-title="Films | Démo",Film démo (2024)
+http://127.0.0.1:9/movie/demo/film.mp4

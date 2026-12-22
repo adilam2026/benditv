@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Captures réelles de la 2.1 sur émulateur (voir .github/workflows/captures.yml).
+# Captures réelles de la 2.1.1 sur émulateur (voir .github/workflows/captures.yml).
 set -uo pipefail
 APP=ma.laplateforme.benditv
 RUNNER=ma.laplateforme.benditv.upgradetest/androidx.test.runner.AndroidJUnitRunner
@@ -22,6 +22,10 @@ adb shell settings put system screen_off_timeout 1800000
 adb shell svc power stayon true
 adb install out/v3.apk >/dev/null && echo "2.1 installée"
 adb install out/test.apk >/dev/null && echo "test installé"
+adb shell mkdir -p /data/local/tmp/real
+for f in out/real/*; do [ -f "$f" ] && adb push "$f" /data/local/tmp/real/ >/dev/null; done
+adb shell chmod -R 755 /data/local/tmp/real
+adb shell ls -la /data/local/tmp/real
 adb shell mkdir -p /data/local/tmp/shots
 adb shell chmod 777 /data/local/tmp/shots
 run empty

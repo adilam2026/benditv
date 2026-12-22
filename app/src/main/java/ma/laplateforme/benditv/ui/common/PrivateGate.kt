@@ -60,7 +60,7 @@ object PrivateGate {
 
     /** Choix d'un nouveau PIN (saisie puis confirmation). */
     fun createPin(activity: AppCompatActivity, playlistName: String, onPin: (String) -> Unit) {
-        PinDialog(activity, PinDialog.Mode.Create(playlistName), "", onPin).show()
+        PinDialog(activity, PinDialog.Mode.Create(playlistName), "", onOk = onPin).show()
     }
 
     fun showForgot(activity: AppCompatActivity) {

@@ -1,7 +1,11 @@
 package ma.laplateforme.benditv
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -26,7 +30,11 @@ import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.data.source.SourceForm
 import ma.laplateforme.benditv.data.source.SourceType
 import ma.laplateforme.benditv.data.source.VodRepository
+import ma.laplateforme.benditv.security.PlaylistLock
 import ma.laplateforme.benditv.ui.home.HomeActivity
+import ma.laplateforme.benditv.ui.player.VideoOverlay
+import ma.laplateforme.benditv.ui.sources.SourceEditActivity
+import ma.laplateforme.benditv.ui.vod.VodPlayer
 import ma.laplateforme.benditv.ui.main.MainActivity
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
 import ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity
@@ -155,6 +163,41 @@ class CaptureTest {
         0xFF5A3A8A to 0xFF241C33, 0xFF8A6A1F to 0xFF2E2418, 0xFF3A4A8A to 0xFF1C2033, 0xFF8A2E2E to 0xFF2A1818,
     ).map { it.first.toInt() to it.second.toInt() }
 
+    private fun shellBytes(cmd: String): ByteArray {
+        val pfd = instr.uiAutomation.executeShellCommand(cmd)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+    }
+
+    /** Copie une vraie image (ou la vidéo de test) poussée par le script dans /data/local/tmp/real. */
+    private fun real(name: String): String? {
+        val bytes = shellBytes("cat /data/local/tmp/real/$name")
+        if (bytes.size < 4000) { println("BENDITV visuel réel absent : $name"); return null }
+        val f = File(File(app.filesDir, "real").apply { mkdirs() }, name)
+        f.writeBytes(bytes)
+        return Uri.fromFile(f).toString()
+    }
+
+    /** Clic par l'accessibilité : trouve aussi les textes des fenêtres de dialogue. */
+    private fun clickNode(text: String): Boolean {
+        val root = instr.uiAutomation.rootInActiveWindow ?: return false
+        var node = root.findAccessibilityNodeInfosByText(text).firstOrNull()
+        while (node != null && !node.isClickable) node = node.parent
+        val done = node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true
+        Thread.sleep(2000)
+        instr.waitForIdleSync()
+        println("BENDITV clic « $text » : $done")
+        return done
+    }
+
+    private fun onMain(block: () -> Unit) { instr.runOnMainSync(block) }
+
+    private fun overlay(): VideoOverlay? {
+        val a = top() ?: return null
+        var o: VideoOverlay? = null
+        onMain { o = findView(a.window.decorView) { it is VideoOverlay } as? VideoOverlay }
+        return o
+    }
+
     // ------------------------------------------------------------------ 1. installation neuve
 
     @Test
@@ -250,11 +293,43 @@ class CaptureTest {
         val r2 = app.catalog.refresh(id)
         assertTrue(r2.message, r2.ok)
 
+        // Vrais visuels : affiches verticales réelles (avec et sans image horizontale) et vidéo de test.
+        val realFilms = listOf(
+            Triple("Metropolis (1927)", "poster-metropolis.jpg", null),
+            Triple("Nosferatu (1922)", "poster-nosferatu.jpg", "backdrop-nosferatu.jpg"),
+            Triple("Le Mécano de la General (1926)", "poster-general.jpg", "backdrop-general.jpg"),
+            Triple("Sherlock Junior (1924)", "poster-sherlock.jpg", null),
+        )
+        val realBlock = StringBuilder()
+        val realBackdrops = HashMap<String, String>()
+        for ((name, poster, backdrop) in realFilms) {
+            val p = real(poster) ?: img(name.substringBefore(" ("))
+            backdrop?.let { b -> real(b)?.let { realBackdrops[name] = it } }
+            realBlock.append("#EXTINF:-1 tvg-logo=\"$p\" group-title=\"Films | Classiques\",$name\nhttp://127.0.0.1:9/movie/u/p/r${n++}.mp4\n")
+        }
+        val video = real("video.mp4")
+        if (video != null) realBlock.append("#EXTINF:-1 tvg-logo=\"${img("Mire de test")}\" group-title=\"Films | Test\",Mire de test (2025)\n$video\n")
+        f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra$realBlock"))
+        val r3 = app.catalog.refresh(id)
+        assertTrue(r3.message, r3.ok)
+        val srcReal = app.catalog.source(id)!!
+        for ((name, _, _) in realFilms) {
+            val row = app.vod.search(srcReal, name.substringBefore(" (")).firstOrNull() ?: continue
+            val item = app.vod.item(row.id) ?: continue
+            app.vod.saveProgress(srcReal, row.itemKey, row.displayTitle, null, row.poster, null, item.streamEnc, 1_800_000, 5_400_000, realBackdrops[name])
+            println("BENDITV visuel « $name » : affiche ${if (row.poster?.contains("/real/") == true) "réelle" else "dessinée"}, image horizontale ${if (realBackdrops[name] != null) "réelle" else "aucune"}")
+        }
+        val mire = app.vod.search(srcReal, "mire de test").firstOrNull()
+        println("BENDITV vidéo de test : ${if (mire != null) "importée comme film" else "absente"}")
+
         // Deuxième playlist (pour le sélecteur au démarrage).
         val f2 = File(app.filesDir, "demo-2.m3u")
         f2.writeText("#EXTM3U\n#EXTINF:-1 group-title=\"Maroc\",2M HD\nhttp://127.0.0.1:9/live/b1.ts\n#EXTINF:-1 group-title=\"Sport\",Sport 1 HD\nhttp://127.0.0.1:9/live/b2.ts\n")
         val id2 = app.catalog.addSource(SourceForm("Playlist Salon", SourceType.M3U_FILE, Uri.fromFile(f2).toString()))
         assertTrue(app.catalog.refresh(id2).ok)
+        // « Playlist Salon » en accès privé (PIN de démonstration, propre à ce test).
+        val secret = PlaylistLock.newSecret("2580")
+        app.catalog.setPrivate(id2, true, secret.hash, secret.salt)
 
         app.prefs.setActiveSource(id)
         val src = app.catalog.source(id)!!
@@ -308,6 +383,24 @@ class CaptureTest {
         open(Intent(app, HomeActivity::class.java), 5000)
         shot("05-demarrage-plusieurs-playlists")
 
+        // Grande carte « Reprendre » : d'abord un film avec vraie image horizontale, puis une affiche seule.
+        suspend fun resumeFirst(query: String): Boolean {
+            val row = app.vod.search(src, query).firstOrNull() ?: return false
+            val item = app.vod.item(row.id) ?: return false
+            val p = app.vod.progressOf(src, row.itemKey)
+            app.vod.saveProgress(src, row.itemKey, row.displayTitle, null, row.poster, null, item.streamEnc,
+                p?.positionMs ?: 1_800_000, p?.durationMs ?: 5_400_000, p?.backdrop)
+            return true
+        }
+        if (resumeFirst("nosferatu")) {
+            open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
+            shot("06a-accueil-reprendre-image-horizontale")
+        }
+        if (resumeFirst("metropolis")) {
+            open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
+            shot("06b-accueil-reprendre-affiche-seule")
+        }
+
         open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
         shot("06-accueil")
         if (!tv) {
@@ -318,6 +411,20 @@ class CaptureTest {
 
         open(Intent(app, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
         shot("08-mes-playlists")
+
+        // Accès privé : la playlist « Playlist Salon » est protégée par un PIN.
+        val salon = app.catalog.allSources().first { it.name == "Playlist Salon" }
+        open(Intent(app, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, salon.id))
+        shot("20-pin-pour-voir-les-informations")
+        open(Intent(app, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, src.id))
+        shot("21-modifier-playlist-acces-prive")
+        top()?.let { a -> onMain { findView(a.window.decorView) { v -> v is android.widget.ScrollView }?.scrollBy(0, 3000) } }
+        shot("22-modifier-playlist-options-avancees")
+        repeat(5) { PlaylistLock.check(app, salon, "0000") }
+        println("BENDITV PIN : 5 essais faux, attente ${PlaylistLock.format(PlaylistLock.remainingMs(app, salon))}")
+        open(Intent(app, SourceEditActivity::class.java).putExtra(SourceEditActivity.EXTRA_ID, salon.id))
+        shot("23-pin-delai-apres-5-essais")
+        if (clickNode("PIN oublié ?")) shot("24-pin-oublie")
 
         open(Intent(app, MainActivity::class.java), 5000)
         shot("09-direct-bouquets")
@@ -334,6 +441,14 @@ class CaptureTest {
         val gardiens = app.vod.search(src, "gardiens du desert").first { it.kind == VodEntity.SERIES }
         open(DetailActivity.intent(app, src.id, gardiens.id), 5000)
         shot("14-fiche-serie")
+        app.vod.search(src, "nosferatu").firstOrNull()?.let {
+            open(DetailActivity.intent(app, src.id, it.id), 4500)
+            shot("13a-fiche-image-horizontale")
+        }
+        app.vod.search(src, "metropolis").firstOrNull()?.let {
+            open(DetailActivity.intent(app, src.id, it.id), 4500)
+            shot("13b-fiche-affiche-seule")
+        }
         val arabe = app.vod.search(src, "ليالي").firstOrNull()
         if (arabe != null) {
             open(DetailActivity.intent(app, src.id, arabe.id), 4000)
@@ -348,5 +463,104 @@ class CaptureTest {
 
         open(Intent(app, SettingsActivity::class.java))
         shot("18-reglages")
+
+        // ---- Lecteur vidéo : vraie lecture de la vidéo de test générée par le script
+        val mire = app.vod.search(src, "mire de test").firstOrNull()
+        val mireItem = mire?.let { app.vod.item(it.id) }
+        if (mire != null && mireItem != null) {
+            open(DetailActivity.intent(app, src.id, mire.id), 3500)
+            val from = top()
+            if (from != null) onMain {
+                from.startActivity(VodPlayer.intent(from, ma.laplateforme.benditv.ui.vod.VodPlayerActivity::class.java, src.id,
+                    listOf(VodPlayer.Item(mire.itemKey, mireItem.streamEnc, mire.displayTitle, null)), 0, 42_000, mire.poster, null))
+            }
+            Thread.sleep(9000)
+            instr.waitForIdleSync()
+            if (tv) {
+                shell("input keyevent KEYCODE_DPAD_CENTER")
+                Thread.sleep(1200)
+                shot("25-lecteur-tv-commandes-telecommande")
+                shell("input keyevent KEYCODE_DPAD_RIGHT")
+                Thread.sleep(600)
+                shot("26-lecteur-tv-focus-suivant")
+                Thread.sleep(6000)
+                shot("27-lecteur-tv-video-seule")
+            } else {
+                overlay()?.let { o -> onMain { o.show(false) } }
+                shot("25-lecteur-portrait-commandes")
+                top()?.let { a -> onMain { a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE } }
+                Thread.sleep(4000)
+                instr.waitForIdleSync()
+                overlay()?.let { o -> onMain { o.show(false) } }
+                shot("26-lecteur-paysage-commandes")
+                Thread.sleep(6000)
+                shot("27-lecteur-paysage-video-seule")
+                top()?.let { a -> onMain { a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT } }
+                Thread.sleep(2000)
+            }
+            val saved = app.vod.progressOf(src, mire.itemKey)
+            println("BENDITV lecteur : reprise enregistrée à ${saved?.positionMs?.div(1000)} s (départ 42 s)")
+            pressBack()
+        } else println("BENDITV lecteur : vidéo de test absente, captures du lecteur sautées")
+
+        // ---- Ajout par QR code : l'écran TV, le formulaire du téléphone, l'envoi et « Salon est prête »
+        open(Intent(app, PairingActivity::class.java), 4500)
+        shot(if (tv) "28-tv-ajout-par-qr" else "28-ajout-par-qr-ecran")
+        var address: String? = null
+        top()?.let { a -> onMain { address = (findView(a.window.decorView) { v -> v is TextView && v.text.startsWith("http://") } as? TextView)?.text?.toString() } }
+        println("BENDITV QR : adresse locale trouvée : ${address != null}")
+        val demoM3u = "https://raw.githubusercontent.com/adilam2026/benditv/captures/.github/demo/salon.m3u"
+        val addr = address
+        if (addr != null && !tv) {
+            // Le formulaire servi au téléphone, affiché dans une vue web sur ce même appareil.
+            var dialog: Dialog? = null
+            var web: WebView? = null
+            val host = top()
+            if (host != null) onMain {
+                val w = WebView(host)
+                w.settings.javaScriptEnabled = true
+                w.webViewClient = WebViewClient()
+                w.loadUrl(addr)
+                val d = Dialog(host, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen)
+                d.setContentView(w)
+                d.show()
+                dialog = d; web = w
+            }
+            Thread.sleep(4000)
+            shot("29-qr-formulaire-telephone")
+            web?.let { w ->
+                onMain {
+                    w.evaluateJavascript(
+                        "(function(){var f=document.forms[0];f.url.value='$demoM3u';f.name.value='Salon';" +
+                            "f.private.checked=true;pv();f.pin.value='1234';f.pin2.value='1234';window.scrollTo(0,400);})()", null)
+                }
+            }
+            Thread.sleep(1500)
+            shot("30-qr-formulaire-rempli-acces-prive")
+            web?.let { w -> onMain { w.evaluateJavascript("document.forms[0].submit()", null) } }
+            Thread.sleep(2500)
+            shot("31-qr-telephone-envoi-en-cours")
+            Thread.sleep(15000)
+            shot("32-qr-telephone-playlist-ajoutee")
+            onMain { dialog?.dismiss() }
+            Thread.sleep(1500)
+            shot("33-qr-salon-est-prete")
+        } else if (addr != null) {
+            // TV : le téléphone envoie le formulaire (même requête que la page du téléphone).
+            val body = "type=auto&url=" + Uri.encode(demoM3u) + "&name=Salon&private=1&pin=1234&pin2=1234&epg="
+            val conn = java.net.URL(addr).openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            println("BENDITV QR : réponse au téléphone ${conn.responseCode}")
+            conn.disconnect()
+            Thread.sleep(15000)
+            shot("33-tv-salon-est-prete")
+            val etat = runCatching { java.net.URL(addr.trimEnd('/') + "/etat").readText() }.getOrNull()
+            println("BENDITV QR : état vu par le téléphone : ${etat?.lineSequence()?.firstOrNull()}")
+        }
+        val added = app.catalog.allSources().firstOrNull { it.name == "Salon" }
+        println("BENDITV QR RESULTAT : playlist « Salon » ${if (added != null) "ajoutée, accès privé ${added.privateAccess}, ${added.channelCount} chaînes" else "absente"}")
     }
 }
