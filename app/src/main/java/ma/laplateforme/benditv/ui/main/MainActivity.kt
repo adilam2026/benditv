@@ -275,11 +275,11 @@ class MainActivity : AppCompatActivity() {
         val b = Sheet.build(this, "Filtrer les bouquets")
         var draft = s.bouquetFilter
         var az = s.bouquetsAz
-        val apply = Ui.button(this, "", primary = true) {}
+        val applyBtn = Ui.button(this, "", primary = true) {}
         fun refreshButton() {
             val n = vm.countFor(draft)
-            apply.text = when (n) { 0 -> "Aucun bouquet"; 1 -> "Voir 1 bouquet"; else -> "Voir $n bouquets" }
-            apply.isEnabled = n > 0
+            applyBtn.text = when (n) { 0 -> "Aucun bouquet"; 1 -> "Voir 1 bouquet"; else -> "Voir $n bouquets" }
+            applyBtn.isEnabled = n > 0
         }
         val fc = s.facets
         val gap = Ui.dp(this, 14)
@@ -296,14 +296,14 @@ class MainActivity : AppCompatActivity() {
             vm.setBouquetFilter(MainViewModel.BouquetFilter())
             b.dialog.dismiss()
         }
-        apply.setOnClickListener {
+        applyBtn.setOnClickListener {
             vm.setBouquetFilter(draft)
             if (az != vm.state.value.bouquetsAz) vm.setBouquetsAz(az)
             b.dialog.dismiss()
         }
         refreshButton()
         b.footer.addView(clear, LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f).apply { marginEnd = Ui.dp(this@MainActivity, 10) })
-        b.footer.addView(apply, LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1.4f))
+        b.footer.addView(applyBtn, LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1.4f))
         b.dialog.setOnDismissListener { if (isTv) categoryList.post { focusCategory(0) } }
         b.dialog.show()
     }

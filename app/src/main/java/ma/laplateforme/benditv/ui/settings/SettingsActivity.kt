@@ -40,7 +40,7 @@ import java.util.Date
 /** Réglages : sources, lecteur, profils, contrôle parental, diagnostic. */
 class SettingsActivity : AppCompatActivity() {
     private lateinit var app: ZapApp
-    private lateinit var list: LinearLayout
+    private var list: LinearLayout? = null
     private var settings = Settings()
 
     private lateinit var btnEngine: Button
@@ -58,18 +58,23 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
         val pad = Nav.dp(this, 20)
-        list = LinearLayout(this).apply {
+        val page = intent.getStringExtra(EXTRA_PAGE)
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, Nav.dp(this@SettingsActivity, 8), pad, pad)
         }
-        Nav.setContent(this, ScrollView(this).apply { addView(list) }, Nav.Tab.SETTINGS)
+        Nav.setContent(this, ScrollView(this).apply { addView(root) }, Nav.Tab.SETTINGS)
+        val pages = LinkedHashMap<String, LinearLayout>()
+        fun section(key: String): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { pages[key] = it; list = it }
 
-        header("Abonnement")
+        section(PAGE_PLAYLISTS)
+        header("Playlists")
         accountText = note("")
-        button("Sources : ajouter, modifier, actualiser") { startActivity(Intent(this, SourcesActivity::class.java)) }
-        button("Ajouter une source depuis mon téléphone (QR code)") { startActivity(Intent(this, PairingActivity::class.java)) }
-        button("Actualiser la source active (chaînes, films, séries, guide)") { refreshActive() }
+        button("Mes playlists : ajouter, modifier, actualiser") { startActivity(Intent(this, SourcesActivity::class.java)) }
+        button("Ajouter une playlist depuis mon téléphone (QR code)") { startActivity(Intent(this, PairingActivity::class.java)) }
+        button("Actualiser la playlist active (chaînes, films, séries, guide)") { refreshActive() }
 
+        section(PAGE_PLAYBACK)
         header("Lecture")
         btnEngine = button("") { chooseEngine() }
         note("Automatique : ExoPlayer (le plus rapide), et VLC prend le relais si un film ou une chaîne ne se lit pas.")
@@ -79,24 +84,58 @@ class SettingsActivity : AppCompatActivity() {
         }
         profileDesc = note("")
         btnPreview = button("") { app.user.previewEnabled = !app.user.previewEnabled; refreshUser() }
-        note("Sur TV, la chaîne sous le curseur se lance en petit, sans le son. Utilise une connexion de votre abonnement.")
+        note("Sur TV, la chaîne sous le curseur se lance en petit, sans le son. Utilise une connexion de ta playlist.")
         btnPreload = button("") { app.user.preloadEnabled = !app.user.preloadEnabled; refreshUser() }
-        note("Ouvre à l'avance la chaîne suivante pour un zapping instantané. Actif seulement si votre abonnement autorise 2 connexions ou plus.")
+        note("Ouvre à l'avance la chaîne suivante pour un zapping instantané. Actif seulement si ta playlist autorise 2 lectures simultanées ou plus.")
         btnAutostart = button("") { lifecycleScope.launch { app.prefs.setAutoStart(!settings.autoStartLast) } }
 
+        section(PAGE_PROFILES)
         header("Profils et contrôle parental")
         btnUserProfile = button("") { chooseProfile() }
         note("Chaque profil a ses favoris, son historique et ses reprises. Un profil Enfant masque les catégories adultes.")
         btnPin = button("") { if (app.user.hasPin) pinMenu() else definePin() }
         btnUnlock = button("Afficher les catégories adultes pour cette session") { unlockAdult() }
 
-        header("Aide")
+        section(PAGE_HELP)
+        header("Aide et diagnostic")
         button(getString(R.string.diagnostic)) { startActivity(Intent(this, DiagnosticActivity::class.java)) }
         note(buildString {
             append("BendiTV ${BuildConfig.VERSION_NAME} · Android minimal : 6.0 (API 23)\n")
             append("Appareil : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
             append("BendiTV est un lecteur : il ne fournit aucune chaîne ni liste. Aucun compte, aucun serveur intermédiaire, aucune télémétrie. Identifiants chiffrés (Android Keystore).")
         })
+
+        val shown = page?.let { pages[it] }
+        if (shown != null) {
+            root.addView(shown)
+        } else {
+            // Page d'accueil des réglages : 4 entrées (maquette 2.1).
+            root.addView(TextView(this).apply {
+                text = "Réglages"
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, Nav.dp(this@SettingsActivity, 6), 0, Nav.dp(this@SettingsActivity, 12))
+            })
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_card)
+                val p4 = Nav.dp(this@SettingsActivity, 4)
+                setPadding(p4, p4, p4, p4)
+            }
+            menuRow(card, R.drawable.ic_add, "Playlists", "Ajouter, modifier, actualiser, QR code", PAGE_PLAYLISTS)
+            menuRow(card, R.drawable.ic_play, "Lecture", "Lecteur, aperçu, préchargement, démarrage", PAGE_PLAYBACK)
+            menuRow(card, R.drawable.ic_star, "Profils et contrôle parental", "Profils, code PIN, catégories adultes", PAGE_PROFILES)
+            menuRow(card, R.drawable.ic_settings, "Aide et diagnostic", "Test de la playlist, version de l'appli", PAGE_HELP)
+            root.addView(card)
+            menuNote = TextView(this).apply {
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_dim))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(Nav.dp(this@SettingsActivity, 4), Nav.dp(this@SettingsActivity, 12), 0, 0)
+                text = "BendiTV ${BuildConfig.VERSION_NAME} · un lecteur : l'appli ne fournit aucune chaîne ni liste."
+            }
+            root.addView(menuNote)
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -110,7 +149,61 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         refreshUser()
-        btnEngine.requestFocus()
+        if (shown == null) root.post { (root.getChildAt(1) as? LinearLayout)?.getChildAt(0)?.requestFocus() }
+        else shown.post { shown.getChildAt(1)?.requestFocus() }
+    }
+
+    private var menuNote: TextView? = null
+
+    private fun menuRow(parent: LinearLayout, icon: Int, title: String, desc: String, key: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_item)
+            isFocusable = true
+            isClickable = true
+            minimumHeight = Nav.dp(this@SettingsActivity, 64)
+            val p = Nav.dp(this@SettingsActivity, 12)
+            setPadding(p, Nav.dp(this@SettingsActivity, 8), p, Nav.dp(this@SettingsActivity, 8))
+            contentDescription = "$title. $desc"
+            setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java).putExtra(EXTRA_PAGE, key))
+            }
+        }
+        val ic = android.widget.ImageView(this).apply {
+            setImageResource(icon)
+            setColorFilter(ContextCompat.getColor(this@SettingsActivity, R.color.accent))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_tile)
+            val p = Nav.dp(this@SettingsActivity, 9)
+            setPadding(p, p, p, p)
+        }
+        row.addView(ic, LinearLayout.LayoutParams(Nav.dp(this, 42), Nav.dp(this, 42)).also { it.marginEnd = Nav.dp(this, 14) })
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply {
+            text = title
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = desc
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_dim))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(ContextCompat.getColor(this@SettingsActivity, R.color.text_dim))
+        }, LinearLayout.LayoutParams(Nav.dp(this, 18), Nav.dp(this, 18)))
+        parent.addView(row)
+    }
+
+    companion object {
+        const val EXTRA_PAGE = "page"
+        const val PAGE_PLAYLISTS = "playlists"
+        const val PAGE_PLAYBACK = "playback"
+        const val PAGE_PROFILES = "profiles"
+        const val PAGE_HELP = "help"
     }
 
     override fun onResume() {
@@ -126,7 +219,7 @@ class SettingsActivity : AppCompatActivity() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTypeface(typeface, Typeface.BOLD)
         setPadding(0, Nav.dp(this@SettingsActivity, 18), 0, Nav.dp(this@SettingsActivity, 6))
-        list.addView(this)
+        list?.addView(this)
     }
 
     private fun note(t: String) = TextView(this).apply {
@@ -134,7 +227,7 @@ class SettingsActivity : AppCompatActivity() {
         setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_dim))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         setPadding(Nav.dp(this@SettingsActivity, 8), 0, 0, Nav.dp(this@SettingsActivity, 8))
-        list.addView(this)
+        list?.addView(this)
     }
 
     private fun button(t: String, onClick: () -> Unit) = Button(this).apply {
@@ -144,7 +237,7 @@ class SettingsActivity : AppCompatActivity() {
         background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_button)
         setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text))
         setOnClickListener { onClick() }
-        list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        list?.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = Nav.dp(this@SettingsActivity, 6)
         })
     }
