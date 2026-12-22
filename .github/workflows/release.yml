@@ -1,10 +1,9 @@
 name: Publication Release
 
-# Se déclenche uniquement quand un tag de version (v...) est poussé.
+# Se déclenche quand une Release est publiée sur GitHub : l'APK y est joint automatiquement.
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -48,7 +47,7 @@ jobs:
       - name: Publier la Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           mkdir -p dist
           VERSION="${TAG#v}"
@@ -58,6 +57,4 @@ jobs:
           else
             cp "$(ls app/build/outputs/apk/debug/*.apk | head -n1)" "dist/BendiTV-$VERSION.apk"
           fi
-          gh release create "$TAG" "dist/BendiTV-$VERSION.apk" \
-            --title "BendiTV $VERSION" \
-            --notes "BendiTV $VERSION, lecteur IPTV pour Android TV et téléphone. L'application ne fournit aucune chaîne ni liste : ajoute ton propre abonnement (lien M3U, Xtream ou portail MAC). Désinstalle la version précédente de BendiTV avant d'installer celle-ci."
+          gh release upload "$TAG" "dist/BendiTV-$VERSION.apk" --clobber
