@@ -12,11 +12,12 @@ import coil.dispose
 import coil.load
 import ma.laplateforme.benditv.R
 
-/** Catégories : Reprendre, Favoris, Toutes les chaînes, puis les groupes de la source. */
+/** Bouquets : favoris, épinglés, bouquets de la playlist, puis « Toutes les chaînes ». */
 class CategoryAdapter(
-    private val horizontal: Boolean,
+    private val showChevron: Boolean,
     private val onFocus: (Int, MainViewModel.Category) -> Unit,
     private val onClick: (Int, MainViewModel.Category) -> Unit,
+    private val onLongClick: (Int, MainViewModel.Category) -> Unit,
 ) : RecyclerView.Adapter<CategoryAdapter.VH>() {
 
     var items: List<MainViewModel.Category> = emptyList()
@@ -29,9 +30,14 @@ class CategoryAdapter(
     override fun getItemId(position: Int): Long = items[position].filter.encode().hashCode().toLong()
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val section: TextView = v.findViewById(R.id.section)
+        val row: View = v.findViewById(R.id.row)
+        val tile: TextView = v.findViewById(R.id.tile)
         val title: TextView = v.findViewById(R.id.title)
         val count: TextView = v.findViewById(R.id.count)
         val subtitle: TextView = v.findViewById(R.id.subtitle)
+        val pin: ImageView = v.findViewById(R.id.pin)
+        val chevron: ImageView = v.findViewById(R.id.chevron)
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -53,13 +59,24 @@ class CategoryAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false)
-        if (horizontal) v.layoutParams = v.layoutParams.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
         val h = VH(v)
-        v.setOnClickListener {
+        h.row.setOnClickListener {
             val p = h.bindingAdapterPosition
             if (p != RecyclerView.NO_POSITION) onClick(p, items[p])
         }
-        v.setOnFocusChangeListener { _, has ->
+        h.row.setOnLongClickListener {
+            val p = h.bindingAdapterPosition
+            if (p != RecyclerView.NO_POSITION) onLongClick(p, items[p])
+            true
+        }
+        h.row.setOnKeyListener { _, code, e ->
+            if (code == KeyEvent.KEYCODE_MENU && e.action == KeyEvent.ACTION_UP) {
+                val p = h.bindingAdapterPosition
+                if (p != RecyclerView.NO_POSITION) onLongClick(p, items[p])
+                true
+            } else false
+        }
+        h.row.setOnFocusChangeListener { _, has ->
             val p = h.bindingAdapterPosition
             if (has && p != RecyclerView.NO_POSITION) onFocus(p, items[p])
         }
@@ -68,11 +85,22 @@ class CategoryAdapter(
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val c = items[position]
+        h.section.text = c.section ?: ""
+        h.section.visibility = if (c.section == null) View.GONE else View.VISIBLE
+        h.tile.text = c.tile
         h.title.text = c.title
-        h.count.text = c.count?.toString() ?: ""
+        h.count.text = when (val n = c.count) {
+            null -> ""
+            0 -> "Aucune chaîne"
+            1 -> "1 chaîne"
+            else -> "$n chaînes"
+        }
         h.subtitle.text = c.subtitle ?: ""
         h.subtitle.visibility = if (c.subtitle.isNullOrEmpty()) View.GONE else View.VISIBLE
-        h.itemView.isSelected = position == selected
+        h.pin.visibility = if (c.pinned) View.VISIBLE else View.GONE
+        h.chevron.visibility = if (showChevron) View.VISIBLE else View.GONE
+        h.row.isSelected = position == selected
+        h.row.contentDescription = c.title + (if (c.pinned) ", épinglé" else "") + ", " + h.count.text
     }
 }
 

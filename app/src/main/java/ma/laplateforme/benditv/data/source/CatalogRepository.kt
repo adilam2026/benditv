@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import ma.laplateforme.benditv.data.db.PinnedGroupEntity
 import ma.laplateforme.benditv.data.db.ChannelEntity
 import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.data.db.EpisodeEntity
@@ -511,6 +512,34 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         if (Session.hideAdult) all.filterNot { Parental.isAdult(it.title) } else all
     }
 
+    // ------------------------------------------------------------------ Direct : bouquets épinglés et ordre
+
+    private val directPrefs by lazy { context.getSharedPreferences("benditv_direct", Context.MODE_PRIVATE) }
+
+    suspend fun pinnedGroups(sourceId: Long): List<String> = withContext(Dispatchers.IO) { db.pinned().titles(Session.profileId, sourceId) }
+
+    /** Épingle ou désépingle un bouquet ; renvoie le nouvel état. */
+    suspend fun togglePin(sourceId: Long, group: String): Boolean = withContext(Dispatchers.IO) {
+        val p = Session.profileId
+        if (group in db.pinned().titles(p, sourceId)) { db.pinned().unpin(p, sourceId, group); false }
+        else { db.pinned().pin(PinnedGroupEntity(p, sourceId, group, System.currentTimeMillis())); true }
+    }
+
+    /** Ordre des chaînes dans un bouquet : celui du fournisseur par défaut, A–Z si choisi. */
+    fun isAz(sourceId: Long, group: String): Boolean =
+        directPrefs.getStringSet("az_$sourceId", emptySet())!!.contains(group)
+
+    fun setAz(sourceId: Long, group: String, az: Boolean) {
+        val set = HashSet(directPrefs.getStringSet("az_$sourceId", emptySet())!!)
+        if (az) set += group else set -= group
+        directPrefs.edit().putStringSet("az_$sourceId", set).apply()
+    }
+
+    /** Ordre des bouquets : celui du fournisseur par défaut. */
+    var bouquetsAz: Boolean
+        get() = directPrefs.getBoolean("bouquets_az", false)
+        set(v) = directPrefs.edit().putBoolean("bouquets_az", v).apply()
+
     suspend fun count(src: SourceEntity): Int = withContext(Dispatchers.IO) { channels.count(src.id, src.generation) }
 
     suspend fun rows(src: SourceEntity, filter: ChannelFilter): List<ChannelRow> = withContext(Dispatchers.IO) {
@@ -522,7 +551,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             ChannelFilter.Kind.FAVORITES -> channels.favorites(p, s, g)
             ChannelFilter.Kind.ALL -> channels.all(s, g)
             ChannelFilter.Kind.GROUP ->
-                if (Session.hideAdult && Parental.isAdult(filter.value)) emptyList() else channels.inGroup(s, g, filter.value)
+                if (Session.hideAdult && Parental.isAdult(filter.value)) emptyList()
+                else channels.inGroup(s, g, filter.value).let { l -> if (isAz(s, filter.value)) l.sortedBy { Text.norm(it.name) } else l }
             ChannelFilter.Kind.SEARCH -> {
                 val q = Text.norm(filter.value)
                 if (q.isEmpty()) emptyList() else channels.search(s, g, q)

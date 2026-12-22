@@ -25,7 +25,11 @@ import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.player.PlaybackIssue
 import ma.laplateforme.benditv.player.ZapEngine
 import ma.laplateforme.benditv.ui.common.Nav
+import ma.laplateforme.benditv.ui.common.Sheet
+import ma.laplateforme.benditv.ui.common.Ui
+import android.widget.ImageButton
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
@@ -58,7 +62,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var categoryList: RecyclerView
     private lateinit var channelList: RecyclerView
     private lateinit var searchField: EditText
-    private lateinit var sourceName: TextView
+    private var filterRow: LinearLayout? = null
+    private var groupTitle: TextView? = null
+    private var groupInfo: TextView? = null
+    private var bouquetCount: TextView? = null
+    private var bouquetPane: View? = null
+    private var pinSlot: FrameLayout? = null
+    private var orderSlot: FrameLayout? = null
+    private var channelOrderRow: LinearLayout? = null
+    private var filterButtonSlot: FrameLayout? = null
+    /** Téléphone : la liste des chaînes d'un bouquet est ouverte (sinon la liste des bouquets). */
+    private var channelsOpen = false
+    private var channelQuery = ""
+    private var tvDefaultPicked = false
+    private val backToBouquets = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showBouquets()
+    }
     private lateinit var statusText: TextView
     private lateinit var listPane: View
     private lateinit var emptyView: View
@@ -105,19 +124,29 @@ class MainActivity : AppCompatActivity() {
         categoryList = findViewById(R.id.categoryList)
         channelList = findViewById(R.id.channelList)
         searchField = findViewById(R.id.searchField)
-        sourceName = findViewById(R.id.sourceName)
         statusText = findViewById(R.id.statusText)
         listPane = findViewById(R.id.listPane)
         emptyView = findViewById(R.id.emptyView)
         emptyText = findViewById(R.id.emptyText)
         emptyAction = findViewById(R.id.emptyAction)
+        filterRow = findViewById(R.id.filterRow)
+        groupTitle = findViewById(R.id.groupTitle)
+        groupInfo = findViewById(R.id.groupInfo)
+        bouquetCount = findViewById(R.id.bouquetCount)
+        bouquetPane = findViewById(R.id.bouquetPane)
+        pinSlot = findViewById(R.id.pinSlot)
+        orderSlot = findViewById(R.id.orderSlot)
+        channelOrderRow = findViewById(R.id.channelOrderRow)
+        filterButtonSlot = findViewById(R.id.filterButtonSlot)
 
-        findViewById<Button>(R.id.settingsButton).apply {
-            // Les réglages sont dans la barre de navigation ; le bouton reste comme raccourci sur téléphone.
-            if (isTv) visibility = View.GONE
-            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
-        }
         emptyAction.setOnClickListener { startActivity(Intent(this, ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity::class.java)) }
+        onBackPressedDispatcher.addCallback(this, backToBouquets)
+        findViewById<ImageButton?>(R.id.backButton)?.setOnClickListener { showBouquets() }
+        findViewById<FrameLayout?>(R.id.bouquetSearchSlot)?.addView(
+            Ui.searchField(this, "Rechercher un bouquet") { vm.searchBouquets(it) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)),
+        )
+        if (!isTv && savedInstanceState?.getBoolean("channels_open") == true) setChannelsOpen(true)
 
         setupCategories()
         setupChannels()
@@ -133,10 +162,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupCategories() {
         categoryAdapter = CategoryAdapter(
-            horizontal = !isTv,
+            showChevron = !isTv,
             onFocus = { i, c ->
                 if (isTv) {
-                    // Sur TV, la liste de droite suit le focus (court délai pour défiler sans à-coups).
+                    // Sur TV, la colonne des chaînes suit le focus (court délai pour défiler sans à-coups).
                     focusSelectRunnable?.let { handler.removeCallbacks(it) }
                     val r = Runnable { selectCategory(i, c) }
                     focusSelectRunnable = r
@@ -144,22 +173,210 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onClick = { i, c ->
-                if (isTv && c.filter.kind == ChannelFilter.Kind.RESUME) {
-                    resumeLast()
+                val s = vm.state.value
+                val alreadyShown = s.filter == c.filter && !s.loadingList && s.loaded
+                selectCategory(i, c)
+                if (isTv) {
+                    // Si la liste n'est pas encore chargée, le focus ira sur la 1re chaîne à son arrivée.
+                    if (alreadyShown) focusChannelAt(0) else pendingFocusFirst = true
                 } else {
-                    val s = vm.state.value
-                    val alreadyShown = s.filter == c.filter && !s.loadingList && s.loaded
-                    selectCategory(i, c)
-                    if (isTv) {
-                        // Si la liste n'est pas encore chargée, le focus ira sur la 1re chaîne à son arrivée.
-                        if (alreadyShown) focusChannelAt(0) else pendingFocusFirst = true
-                    }
+                    setChannelsOpen(true)
+                    channelList.scrollToPosition(0)
                 }
             },
+            onLongClick = { _, c -> showBouquetOptions(c) },
         )
-        categoryList.layoutManager = LinearLayoutManager(this, if (isTv) RecyclerView.VERTICAL else RecyclerView.HORIZONTAL, false)
+        categoryList.layoutManager = LinearLayoutManager(this)
         categoryList.adapter = categoryAdapter
         categoryList.itemAnimator = null
+    }
+
+    // ------------------------------------------------------------------ Bouquets (filtres, ordre, épingles)
+
+    private fun setChannelsOpen(open: Boolean) {
+        channelsOpen = open
+        backToBouquets.isEnabled = open && !isTv
+        if (isTv) return
+        bouquetPane?.visibility = if (open) View.GONE else View.VISIBLE
+        listPane.visibility = if (open) View.VISIBLE else View.GONE
+        if (!open && searchField.text.isNotEmpty()) searchField.setText("")
+    }
+
+    /** Retour aux bouquets : la liste garde sa position (elle est seulement masquée). */
+    private fun showBouquets() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchField.windowToken, 0)
+        setChannelsOpen(false)
+        render(vm.state.value)
+    }
+
+    private fun filterLabel(f: MainViewModel.BouquetFilter): List<Pair<String, MainViewModel.BouquetFilter>> = listOfNotNull(
+        f.country?.let { "Pays : $it" to f.copy(country = null) },
+        f.language?.let { "Langue : $it" to f.copy(language = null) },
+        f.theme?.let { "Thème : $it" to f.copy(theme = null) },
+    )
+
+    private fun renderBouquetControls(s: MainViewModel.UiState) {
+        val f = s.bouquetFilter
+        val row = filterRow ?: return
+        row.removeAllViews()
+        val h = Ui.dp(this, if (isTv) 40 else 36)
+        val gap = Ui.dp(this, 8)
+        if (isTv) {
+            filterButtonSlot?.let { slot ->
+                slot.removeAllViews()
+                val label = if (f.count > 0) "Filtrer les bouquets · ${f.count}" else "Filtrer les bouquets"
+                slot.addView(Ui.pill(this, R.drawable.ic_filter, label, f.count > 0) { showBouquetFilters() }.apply { id = R.id.filterButton },
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)))
+            }
+            filterLabel(f).forEach { (t, without) ->
+                row.addView(Ui.activeChip(this, t) { vm.setBouquetFilter(without); focusCategory(0) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { bottomMargin = Ui.dp(this@MainActivity, 6) })
+            }
+            if (f.count > 0) row.addView(Ui.link(this, "Effacer les filtres") { vm.setBouquetFilter(MainViewModel.BouquetFilter()); focusCategory(0) })
+            bouquetCount?.let {
+                val filtering = f.count > 0 || s.bouquetQuery.isNotBlank()
+                it.visibility = if (filtering) View.VISIBLE else View.GONE
+                it.text = "${s.bouquetsShown} sur ${s.bouquetsTotal} bouquets"
+            }
+            return
+        }
+        // Téléphone : ordre en haut à droite, puis « Filtres » et un raccourci par critère disponible.
+        orderSlot?.let { slot ->
+            slot.removeAllViews()
+            slot.addView(Ui.pill(this, R.drawable.ic_sort, if (s.bouquetsAz) "A–Z" else "Ordre du fournisseur") {
+                vm.setBouquetsAz(!vm.state.value.bouquetsAz)
+            }.apply { contentDescription = "Ordre des bouquets : ${text}. Toucher pour changer." }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38)))
+        }
+        fun add(v: View) = row.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = gap })
+        add(Ui.pill(this, R.drawable.ic_filter, if (f.count > 0) "Filtres · ${f.count}" else "Filtres", f.count > 0) { showBouquetFilters() })
+        if (f.count > 0) {
+            filterLabel(f).forEach { (t, without) -> add(Ui.activeChip(this, t) { vm.setBouquetFilter(without) }) }
+            add(Ui.text(this, "${s.bouquetsShown} sur ${s.bouquetsTotal}", 13f, R.color.text_dim).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
+        } else {
+            val fc = s.facets
+            listOfNotNull(
+                if (fc.countries.isNotEmpty()) "Pays" else null,
+                if (fc.languages.isNotEmpty()) "Langue" else null,
+                if (fc.themes.isNotEmpty()) "Thème" else null,
+            ).forEach { name ->
+                add(Sheet.chip(this, name, false) { showBouquetFilters() }.apply {
+                    val icon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_chevron_down)?.mutate()
+                    icon?.setBounds(0, 0, Ui.dp(context, 14), Ui.dp(context, 14))
+                    setCompoundDrawablesRelative(null, null, icon, null)
+                    compoundDrawablePadding = Ui.dp(context, 4)
+                })
+            }
+        }
+    }
+
+    /** Panneau « Filtrer les bouquets » : Pays, Langue, Thème, Ordre. Seules les valeurs présentes sont proposées. */
+    private fun showBouquetFilters() {
+        val s = vm.state.value
+        val b = Sheet.build(this, "Filtrer les bouquets")
+        var draft = s.bouquetFilter
+        var az = s.bouquetsAz
+        val apply = Ui.button(this, "", primary = true) {}
+        fun refreshButton() {
+            val n = vm.countFor(draft)
+            apply.text = when (n) { 0 -> "Aucun bouquet"; 1 -> "Voir 1 bouquet"; else -> "Voir $n bouquets" }
+            apply.isEnabled = n > 0
+        }
+        val fc = s.facets
+        val gap = Ui.dp(this, 14)
+        fun group(v: View) = b.body.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        if (fc.countries.isNotEmpty()) group(Sheet.chipGroup(this, "Pays", fc.countries, draft.country) { draft = draft.copy(country = it); refreshButton() })
+        if (fc.languages.isNotEmpty()) group(Sheet.chipGroup(this, "Langue", fc.languages, draft.language) { draft = draft.copy(language = it); refreshButton() })
+        if (fc.themes.isNotEmpty()) group(Sheet.chipGroup(this, "Thème", fc.themes, draft.theme) { draft = draft.copy(theme = it); refreshButton() })
+        group(Sheet.chipGroup(this, "Ordre des bouquets", listOf("Ordre du fournisseur", "A–Z"), if (az) "A–Z" else "Ordre du fournisseur") { az = it == "A–Z" })
+        b.body.addView(Sheet.note(this,
+            if (fc.countries.isEmpty() && fc.languages.isEmpty() && fc.themes.isEmpty())
+                "Les noms des bouquets de cette playlist ne donnent ni pays, ni langue, ni thème : seul l'ordre peut être changé."
+            else "Un critère n'apparaît que si la playlist donne l'information (préfixe ou nom du bouquet)."))
+        val clear = Ui.button(this, "Effacer") {
+            vm.setBouquetFilter(MainViewModel.BouquetFilter())
+            b.dialog.dismiss()
+        }
+        apply.setOnClickListener {
+            vm.setBouquetFilter(draft)
+            if (az != vm.state.value.bouquetsAz) vm.setBouquetsAz(az)
+            b.dialog.dismiss()
+        }
+        refreshButton()
+        b.footer.addView(clear, LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f).apply { marginEnd = Ui.dp(this@MainActivity, 10) })
+        b.footer.addView(apply, LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1.4f))
+        b.dialog.setOnDismissListener { if (isTv) categoryList.post { focusCategory(0) } }
+        b.dialog.show()
+    }
+
+    /** Appui long (ou touche Menu) sur un bouquet : épingler, ordre des chaînes. */
+    private fun showBouquetOptions(c: MainViewModel.Category) {
+        if (c.filter.kind != ChannelFilter.Kind.GROUP) return
+        val group = c.filter.value
+        val b = Sheet.build(this, "${c.title} · ${c.count ?: 0} chaînes")
+        val az = vm.isAz(group)
+        b.body.addView(Sheet.option(this,
+            if (c.pinned) "Désépingler" else "Épingler en haut de Direct",
+            if (c.pinned) "Le bouquet retourne dans « Bouquets de la playlist »" else "Le bouquet passe dans « Épinglés »", c.pinned) {
+            b.dialog.dismiss()
+            togglePin(group)
+        })
+        b.body.addView(Sheet.label(this, "Ordre des chaînes"))
+        b.body.addView(Sheet.option(this, "Ordre du fournisseur", "Numérotation de la playlist", !az) { vm.setChannelsAz(group, false); b.dialog.dismiss() })
+        b.body.addView(Sheet.option(this, "Alphabétique (A–Z)", null, az) { vm.setChannelsAz(group, true); b.dialog.dismiss() })
+        b.dialog.show()
+    }
+
+    private fun togglePin(group: String) {
+        vm.togglePin(group) { on ->
+            Toast.makeText(this, if (on) "« $group » épinglé en haut de Direct" else "« $group » désépinglé", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** En-tête de la colonne des chaînes : nom du bouquet, nombre, ordre, épingle (téléphone). */
+    private fun renderChannelHeader(s: MainViewModel.UiState) {
+        val f = s.filter
+        val cat = s.categories.firstOrNull { it.filter == f }
+        val isGroup = f.kind == ChannelFilter.Kind.GROUP
+        val pinned = isGroup && f.value in s.pinned
+        groupTitle?.text = when (f.kind) {
+            ChannelFilter.Kind.GROUP -> f.value
+            ChannelFilter.Kind.FAVORITES -> "Mes chaînes favorites"
+            ChannelFilter.Kind.ALL -> "Toutes les chaînes"
+            ChannelFilter.Kind.SEARCH -> "Résultats"
+            ChannelFilter.Kind.RESUME -> "Vues récemment"
+        }
+        val n = if (s.loadingList) cat?.count else s.channels.size
+        val parts = ArrayList<String>()
+        if (n != null) parts += if (n == 1) "1 chaîne" else "$n chaînes"
+        if (pinned) parts += "épinglé"
+        if (isGroup) parts += if (s.channelsAz) "A–Z" else "ordre du fournisseur"
+        if (isTv && isGroup) parts += "Menu : options"
+        groupInfo?.text = parts.joinToString(" · ")
+
+        pinSlot?.let { slot ->
+            slot.removeAllViews()
+            if (isGroup) slot.addView(Ui.pill(this, R.drawable.ic_pin, if (pinned) "Épinglé" else "Épingler", pinned) { togglePin(f.value) }.apply {
+                contentDescription = if (pinned) "Désépingler ce bouquet" else "Épingler ce bouquet en haut de Direct"
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38)))
+        }
+        channelOrderRow?.let { row ->
+            row.removeAllViews()
+            row.visibility = if (isGroup) View.VISIBLE else View.GONE
+            if (isGroup) {
+                val h = Ui.dp(this, 36)
+                row.addView(Sheet.chip(this, "Ordre du fournisseur", !s.channelsAz) { vm.setChannelsAz(f.value, false) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@MainActivity, 8) })
+                row.addView(Sheet.chip(this, "A–Z", s.channelsAz) { vm.setChannelsAz(f.value, true) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h))
+            }
+        }
+    }
+
+    /** Téléphone : recherche dans le bouquet ouvert, sans toucher à la liste de zapping du lecteur. */
+    private fun visibleChannels(s: MainViewModel.UiState): List<MainViewModel.ChannelItem> {
+        if (isTv || channelQuery.isBlank()) return s.channels
+        val q = ma.laplateforme.benditv.util.Text.norm(channelQuery)
+        return s.channels.filter { ma.laplateforme.benditv.util.Text.norm(it.row.name).contains(q) }
     }
 
     private fun selectCategory(i: Int, c: MainViewModel.Category) {
@@ -195,7 +412,14 @@ class MainActivity : AppCompatActivity() {
         searchField.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) { vm.search(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: Editable?) {
+                if (isTv) vm.search(s?.toString().orEmpty())
+                else {
+                    channelQuery = s?.toString().orEmpty()
+                    val st = vm.state.value
+                    channelAdapter.submit(visibleChannels(st), st.favorites)
+                }
+            }
         })
         searchField.setOnEditorActionListener { v, actionId, event ->
             val done = actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE ||
@@ -212,12 +436,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun render(s: MainViewModel.UiState) {
         val src = s.source
-        sourceName.text = src?.name ?: ""
 
         // Statut : actualisation en cours ou dernier échec (le catalogue local reste affiché).
         val status = when {
             s.refreshing -> "Actualisation du catalogue en arrière-plan…"
             src != null && src.lastStatus?.startsWith("Échec") == true -> src.lastStatus
+            s.loaded && s.hasSource && s.categories.isEmpty() -> "Aucun bouquet ne correspond. Efface un filtre pour en voir plus."
             else -> null
         }
         statusText.text = status
@@ -225,6 +449,7 @@ class MainActivity : AppCompatActivity() {
 
         if (!s.hasSource) {
             listPane.visibility = View.GONE
+            bouquetPane?.visibility = View.GONE
             categoryList.visibility = View.GONE
             emptyView.visibility = View.VISIBLE
             emptyText.setText(R.string.no_source)
@@ -232,16 +457,27 @@ class MainActivity : AppCompatActivity() {
             if (isTv) emptyAction.requestFocus()
             return
         }
-        listPane.visibility = View.VISIBLE
+        if (isTv) listPane.visibility = View.VISIBLE else setChannelsOpen(channelsOpen)
         categoryList.visibility = View.VISIBLE
         emptyAction.visibility = View.GONE
 
-        val selectedIndex = s.categories.indexOfFirst { it.filter == s.browseFilter }.coerceAtLeast(0)
+        renderBouquetControls(s)
+        val selectedIndex = if (isTv) s.categories.indexOfFirst { it.filter == s.browseFilter }.coerceAtLeast(0) else -1
         if (s.categories != categoryAdapter.items) categoryAdapter.submit(s.categories, selectedIndex)
+        renderChannelHeader(s)
+
+        // TV : sans favori, on ouvre d'emblée le premier bouquet plutôt qu'une liste vide.
+        if (isTv && !tvDefaultPicked && s.loaded && s.categories.size > 1) {
+            tvDefaultPicked = true
+            if (s.filter.kind == ChannelFilter.Kind.FAVORITES && s.favorites.isEmpty()) {
+                selectCategory(1, s.categories[1])
+                return
+            }
+        }
 
         if (s.listVersion != renderedVersion) {
             renderedVersion = s.listVersion
-            channelAdapter.submit(s.channels, s.favorites)
+            channelAdapter.submit(visibleChannels(s), s.favorites)
             if (pendingFocusChannelId == null && s.filter != renderedFilter) channelList.scrollToPosition(0)
             renderedFilter = s.filter
             restorePendingFocus()
@@ -253,7 +489,8 @@ class MainActivity : AppCompatActivity() {
             channelAdapter.updateFavorites(s.favorites)
         }
 
-        val empty = s.loaded && !s.loadingList && s.channels.isEmpty()
+        val channelsVisible = isTv || channelsOpen
+        val empty = channelsVisible && s.loaded && !s.loadingList && s.channels.isEmpty()
         emptyView.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) {
             emptyText.setText(
@@ -268,13 +505,17 @@ class MainActivity : AppCompatActivity() {
 
         if (s.loaded && !initialFocusDone && s.categories.isNotEmpty()) {
             initialFocusDone = true
-            // Au démarrage, « Reprendre » est déjà sélectionné.
-            if (isTv) focusCategory(0)
+            if (isTv) focusCategory(selectedIndex)
         }
         if (s.loaded && !autoStartChecked && src != null) {
             autoStartChecked = true
             maybeAutoStart(s)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("channels_open", channelsOpen)
     }
 
     /** Option « Ouvrir directement la dernière chaîne au démarrage ». */
@@ -289,25 +530,6 @@ class MainActivity : AppCompatActivity() {
             if (filter.kind == ChannelFilter.Kind.SEARCH) filter = ChannelFilter.ALL
             stopPreview()
             playerLauncher.launch(PlayerActivity.intent(this@MainActivity, src.id, filter, ch.id, st.profile))
-        }
-    }
-
-    private fun resumeLast() {
-        val s = vm.state.value
-        val src = s.source ?: return
-        val key = s.settings.lastChannelKey
-        if (key == null || s.settings.lastSourceId != src.id) {
-            Toast.makeText(this, R.string.empty_resume, Toast.LENGTH_SHORT).show()
-            return
-        }
-        lifecycleScope.launch {
-            val ch = app.catalog.channelByKey(src, key)
-            if (ch == null) {
-                Toast.makeText(this@MainActivity, "Cette chaîne n'existe plus dans la source.", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            stopPreview()
-            playerLauncher.launch(PlayerActivity.intent(this@MainActivity, src.id, ChannelFilter.RESUME, ch.id, s.settings.profile))
         }
     }
 
@@ -350,8 +572,11 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ Aperçu (TV)
 
     private fun setupPreview() {
-        val side = categoryList.parent as? LinearLayout ?: return
+        // Troisième colonne (maquette TV) : bouquets | chaînes | aperçu.
+        val channelsColumn = listPane.parent as? View ?: return
+        val root = channelsColumn.parent as? LinearLayout ?: return
         val d = resources.displayMetrics.density
+        channelsColumn.layoutParams = (channelsColumn.layoutParams as LinearLayout.LayoutParams).apply { width = (420 * d).toInt(); weight = 0f }
         val view = PlayerView(this).apply {
             useController = false
             isFocusable = false
@@ -359,21 +584,35 @@ class MainActivity : AppCompatActivity() {
             setKeepContentOnPlayerReset(false)
         }
         val frame = FrameLayout(this).apply {
-            setBackgroundResource(R.drawable.bg_field)
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding((2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         val title = TextView(this).apply {
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text))
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            text = "Aperçu"
+        }
+        val hint = TextView(this).apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text_dim))
             textSize = 13f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            text = "Aperçu : placez-vous sur une chaîne"
+            text = "Place-toi sur une chaîne : l'aperçu démarre sans le son. OK : plein écran."
         }
-        val w = (side.layoutParams?.width ?: (260 * d).toInt()).takeIf { it > 0 } ?: (260 * d).toInt()
-        side.addView(frame, 2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, w * 9 / 16))
-        side.addView(title, 3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = (4 * d).toInt(); bottomMargin = (8 * d).toInt()
-        })
+        val column = object : LinearLayout(this) {
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                if (w > 0) frame.layoutParams = frame.layoutParams.apply { height = w * 9 / 16 }
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * d).toInt()))
+            addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * d).toInt() })
+            addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * d).toInt() })
+        }
+        root.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = (22 * d).toInt() })
         previewView = view
         previewTitle = title
     }

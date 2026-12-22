@@ -15,12 +15,29 @@ import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.prefs.Settings
+import ma.laplateforme.benditv.data.source.Bouquets
 import ma.laplateforme.benditv.data.source.ChannelFilter
+import ma.laplateforme.benditv.util.Text
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ZapApp
 
-    data class Category(val filter: ChannelFilter, val title: String, val count: Int?, val subtitle: String? = null)
+    /** Une ligne de la liste des bouquets. [section] : titre affiché au-dessus (Épinglés, Bouquets de la playlist…). */
+    data class Category(
+        val filter: ChannelFilter,
+        val title: String,
+        val count: Int?,
+        val subtitle: String? = null,
+        val section: String? = null,
+        val pinned: Boolean = false,
+        val tile: String = "",
+    )
+
+    /** Filtres des bouquets (Pays, Langue, Thème) : seules les valeurs présentes dans la playlist sont proposées. */
+    data class BouquetFilter(val country: String? = null, val language: String? = null, val theme: String? = null) {
+        val count get() = listOfNotNull(country, language, theme).size
+    }
+    data class Facets(val countries: List<String> = emptyList(), val languages: List<String> = emptyList(), val themes: List<String> = emptyList())
     data class ChannelItem(val row: ChannelRow, val number: Int, val now: String?)
 
     data class UiState(
@@ -38,15 +55,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val favorites: Set<String> = emptySet(),
         val refreshing: Boolean = false,
         val loadingList: Boolean = false,
+        val bouquetQuery: String = "",
+        val bouquetFilter: BouquetFilter = BouquetFilter(),
+        val bouquetsAz: Boolean = false,
+        val facets: Facets = Facets(),
+        val bouquetsTotal: Int = 0,
+        val bouquetsShown: Int = 0,
+        val pinned: List<String> = emptyList(),
+        /** Ordre A–Z du bouquet ouvert (sinon ordre du fournisseur). */
+        val channelsAz: Boolean = false,
     )
 
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(UiState(filter = ChannelFilter.FAVORITES, browseFilter = ChannelFilter.FAVORITES, bouquetsAz = app.catalog.bouquetsAz))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var listJob: Job? = null
     private var searchJob: Job? = null
     private var favJob: Job? = null
-    private var groupsCache: List<Category> = emptyList()
+    private var groupsCache: List<ma.laplateforme.benditv.data.db.GroupRow> = emptyList()
     private var staleChecked = false
 
     init {
@@ -63,7 +89,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val sourceChanged = prev?.id != active.id
                     if (sourceChanged) observeFavorites(active.id)
                     if (prev == null || sourceChanged || prev.generation != active.generation || prev.epgGeneration != active.epgGeneration) {
-                        if (sourceChanged) _state.update { it.copy(filter = ChannelFilter.RESUME, browseFilter = ChannelFilter.RESUME) }
+                        if (sourceChanged) _state.update {
+                            it.copy(filter = ChannelFilter.FAVORITES, browseFilter = ChannelFilter.FAVORITES, bouquetFilter = BouquetFilter(), bouquetQuery = "")
+                        }
                         reloadAll(active)
                     } else {
                         rebuildCategories() // sous-titre « Reprendre » mis à jour
@@ -96,8 +124,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun reloadAll(src: SourceEntity) {
-        val groups = app.catalog.groups(src)
-        groupsCache = groups.map { Category(ChannelFilter.group(it.title), it.title, it.count) }
+        groupsCache = app.catalog.groups(src)
+        val pinned = app.catalog.pinnedGroups(src.id)
+        val tags = groupsCache.map { Bouquets.tags(it.title) }
+        fun facet(sel: (Bouquets.Tags) -> String?) = tags.mapNotNull(sel).groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+        _state.update {
+            it.copy(pinned = pinned, facets = Facets(facet { t -> t.country }, facet { t -> t.language }, facet { t -> t.theme }))
+        }
         rebuildCategories()
         loadChannels(_state.value.filter)
     }
@@ -105,13 +139,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun rebuildCategories() {
         val s = _state.value
         val src = s.source ?: return
-        val resumeName = s.settings.lastChannelName?.takeIf { s.settings.lastSourceId == src.id }
+        val bf = s.bouquetFilter
+        val q = Text.norm(s.bouquetQuery)
+        val pinnedSet = s.pinned.toHashSet()
+        val counts = groupsCache.associate { it.title to it.count }
+        fun cat(title: String, section: String?) = Category(
+            ChannelFilter.group(title), title, counts[title], section = section,
+            pinned = title in pinnedSet, tile = Bouquets.tags(title).tile,
+        )
+        val visible = groupsCache.filter { g ->
+            val t = Bouquets.tags(g.title)
+            (bf.country == null || t.country == bf.country) && (bf.language == null || t.language == bf.language) &&
+                (bf.theme == null || t.theme == bf.theme) && (q.isEmpty() || Text.norm(g.title).contains(q))
+        }
+        val ordered = if (s.bouquetsAz) visible.sortedBy { Text.norm(it.title) } else visible
+        val pinnedVisible = s.pinned.filter { p -> counts.containsKey(p) && ordered.any { it.title == p } }
+        val rest = ordered.filter { it.title !in pinnedSet }
+
         val cats = ArrayList<Category>(groupsCache.size + 3)
-        cats += Category(ChannelFilter.RESUME, "Reprendre", null, resumeName)
-        cats += Category(ChannelFilter.FAVORITES, "Favoris", s.favorites.size)
-        cats += Category(ChannelFilter.ALL, "Toutes les chaînes", src.channelCount)
-        cats += groupsCache
-        _state.update { it.copy(categories = cats) }
+        val filtering = bf.count > 0 || q.isNotEmpty()
+        if (!filtering) cats += Category(ChannelFilter.FAVORITES, "Mes chaînes favorites", s.favorites.size, tile = "★")
+        pinnedVisible.forEachIndexed { i, t -> cats += cat(t, if (i == 0) "Épinglés" else null) }
+        rest.forEachIndexed { i, g -> cats += cat(g.title, if (i == 0) "Bouquets de la playlist" else null) }
+        if (!filtering) cats += Category(ChannelFilter.ALL, "Toutes les chaînes", src.channelCount, section = "Autres", tile = "∞")
+        _state.update { it.copy(categories = cats, bouquetsTotal = groupsCache.size, bouquetsShown = ordered.size) }
+    }
+
+    // ------------------------------------------------------------------ Bouquets
+
+    fun searchBouquets(q: String) {
+        if (q == _state.value.bouquetQuery) return
+        _state.update { it.copy(bouquetQuery = q) }
+        rebuildCategories()
+    }
+
+    fun setBouquetFilter(f: BouquetFilter) {
+        _state.update { it.copy(bouquetFilter = f) }
+        rebuildCategories()
+    }
+
+    /** Nombre de bouquets qu'afficherait ce filtre (bouton « Voir N bouquets »). */
+    fun countFor(f: BouquetFilter): Int = groupsCache.count { g ->
+        val t = Bouquets.tags(g.title)
+        (f.country == null || t.country == f.country) && (f.language == null || t.language == f.language) && (f.theme == null || t.theme == f.theme)
+    }
+
+    fun setBouquetsAz(az: Boolean) {
+        app.catalog.bouquetsAz = az
+        _state.update { it.copy(bouquetsAz = az) }
+        rebuildCategories()
+    }
+
+    fun togglePin(group: String, onDone: (Boolean) -> Unit) {
+        val src = _state.value.source ?: return
+        viewModelScope.launch {
+            val on = app.catalog.togglePin(src.id, group)
+            _state.update { it.copy(pinned = app.catalog.pinnedGroups(src.id)) }
+            rebuildCategories()
+            onDone(on)
+        }
+    }
+
+    fun isAz(group: String): Boolean = _state.value.source?.let { app.catalog.isAz(it.id, group) } ?: false
+
+    fun setChannelsAz(group: String, az: Boolean) {
+        val src = _state.value.source ?: return
+        app.catalog.setAz(src.id, group, az)
+        if (_state.value.filter == ChannelFilter.group(group)) loadChannels(_state.value.filter, force = true)
     }
 
     fun select(filter: ChannelFilter) {
@@ -141,8 +235,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val rows = app.catalog.rows(src, filter)
             val epg = app.epg.nowNextFor(src, rows)
             val items = rows.mapIndexed { i, r -> ChannelItem(r, i + 1, epg[r.id]?.now?.title) }
+            val az = filter.kind == ChannelFilter.Kind.GROUP && app.catalog.isAz(src.id, filter.value)
             _state.update {
-                it.copy(loaded = true, filter = filter, channels = items, listVersion = it.listVersion + 1, loadingList = false)
+                it.copy(loaded = true, filter = filter, channels = items, listVersion = it.listVersion + 1, loadingList = false, channelsAz = az)
             }
         }
     }
