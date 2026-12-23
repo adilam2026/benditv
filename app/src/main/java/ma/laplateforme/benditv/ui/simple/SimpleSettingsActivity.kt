@@ -185,7 +185,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         val v = ma.laplateforme.benditv.ui.common.Sheet.option(this, title, desc, on) { focusKey = tag; onClick() }
         v.tag = tag
         root.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this, 4)
+            bottomMargin = Ui.dp(this@SimpleSettingsActivity, 4)
         })
     }
 
