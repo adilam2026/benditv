@@ -83,6 +83,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private var attempt = 0L
     private var stopped = false
     private var preview = false
+    private var previewMenuShown = false
     private var retryStep = 0
     private var currentIssue: PlaybackIssue.Kind? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -118,6 +119,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private var okPending = false
     private val sequence = ArrayList<Pair<Int, Long>>()
     private val digits = StringBuilder()
+    private var digitsCommitOnUp = false
     private var adminOpen = false
 
     private val longPressRunnable = Runnable {
@@ -131,6 +133,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private val loadRunnable = Runnable { loadCurrent() }
     private val retryRunnable = Runnable { if (items.isNotEmpty()) loadCurrent() }
     private val digitsRunnable = Runnable { commitDigits() }
+    private val hideDigitsRunnable = Runnable { digitsView.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -168,6 +171,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             finish()
             return
         }
+        visible = true
+        if (!preview && mode.interruptedBySleep) mode.interruptedBySleep = false
         registerNetwork()
         if (stopped) {
             stopped = false
@@ -185,6 +190,14 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     override fun onStop() {
         super.onStop()
+        visible = false
+        // Écran éteint (mise en veille) pendant la lecture : on le note pour pouvoir reprendre au réveil.
+        // Retour, Accueil ou une autre appli : sortie volontaire, rien n'est relancé.
+        val asleep = !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        if (!preview && !isFinishing && asleep) {
+            mode.interruptedBySleep = true
+            Log.i(PERF, "stopped_by_sleep")
+        }
         stopped = true
         handler.removeCallbacks(loadRunnable)
         handler.removeCallbacks(retryRunnable)
@@ -230,6 +243,11 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             index = if (keep >= 0) keep else mode.startIndex(list.map { it.entry })
             focus = index
             if (startPlayback) play(index, ZAP_START)
+            // Aperçu depuis les réglages : le menu latéral tel que la personne le verra.
+            if (preview && !previewMenuShown) {
+                previewMenuShown = true
+                root.post { openMenu(SystemClock.uptimeMillis()) }
+            }
         }
     }
 
@@ -258,7 +276,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         handler.removeCallbacks(showLoadingRunnable)
         handler.postDelayed(showLoadingRunnable, 700)
         refreshMenuMarks()
-        Log.i(PERF, "play ch=${index + 1} kind=$kind")
+        Log.i(PERF, "play ch=${index + 1} num=${items[index].entry.num} kind=$kind")
         if (kind == ZAP_KEY && mode.zapBanner) showBanner(items[index])
         handler.removeCallbacks(loadRunnable)
         // Zapping rapide : seule la dernière chaîne demandée est ouverte (un seul flux à la fois).
@@ -402,6 +420,12 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
         when (code) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (digits.isNotEmpty() || digitsCommitOnUp) {
+                    // Numéro en cours de saisie : OK le valide tout de suite (pas de menu, pas d'accès administrateur).
+                    if (down) { if (event.repeatCount == 0) { digitsCommitOnUp = true; handler.removeCallbacks(digitsRunnable) } }
+                    else { digitsCommitOnUp = false; okPending = false; commitDigits() }
+                    return true
+                }
                 if (down) {
                     if (event.repeatCount == 0) {
                         okDownAt = event.eventTime
@@ -430,7 +454,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
                 return true
             }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> {
-                if (down && event.repeatCount == 0) {
+                if (down && event.repeatCount == 0 && mode.chZap) {
                     clearSequence()
                     zap(if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
                 }
@@ -441,7 +465,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
                 return true
             }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9, in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> {
-                if (down && event.repeatCount == 0) {
+                // Répétition involontaire d'une touche maintenue : ignorée.
+                if (down && event.repeatCount == 0 && mode.directNumbers) {
                     clearSequence()
                     val d = if (code <= KeyEvent.KEYCODE_9) code - KeyEvent.KEYCODE_0 else code - KeyEvent.KEYCODE_NUMPAD_0
                     typeDigit(d)
@@ -467,25 +492,43 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private fun clearSequence() = sequence.clear()
 
+    /**
+     * Accès direct par numéro : les chiffres s'affichent en haut à droite ; la chaîne se lance
+     * 800 ms après le dernier chiffre, ou tout de suite avec OK. Un numéro inconnu ne change rien.
+     * Seules les chaînes de la sélection sont accessibles.
+     */
     private fun typeDigit(d: Int) {
         if (items.isEmpty()) return
-        if (digits.length >= 3) digits.clear()
+        if (digits.length >= MAX_DIGITS) digits.clear()
         digits.append(d)
+        handler.removeCallbacks(hideDigitsRunnable)
         digitsView.text = digits
         digitsView.visibility = View.VISIBLE
         handler.removeCallbacks(digitsRunnable)
-        handler.postDelayed(digitsRunnable, if (digits.length >= items.size.toString().length) 700 else 1500)
+        if (digits.length >= MAX_DIGITS) commitDigits() else handler.postDelayed(digitsRunnable, DIGIT_WAIT_MS)
     }
 
     private fun commitDigits() {
-        val n = digits.toString().toIntOrNull()
+        handler.removeCallbacks(digitsRunnable)
+        val typed = digits.toString()
         digits.clear()
-        digitsView.visibility = View.GONE
-        if (n != null && n in 1..items.size && n - 1 != index) {
-            zapCount++
-            play(n - 1, ZAP_KEY)
-            if (menuShown) { focus = index; renderFocus() }
+        val n = typed.toIntOrNull()
+        val target = if (n == null) -1 else items.indexOfFirst { it.entry.num == n }
+        Log.i(PERF, "digits n=${n ?: 0} found=${target >= 0}")
+        if (target < 0) {
+            // Numéro inconnu : la chaîne actuelle continue, le numéro saisi s'efface.
+            if (n != null) {
+                digitsView.text = "$typed  —"
+                handler.postDelayed(hideDigitsRunnable, 1500)
+            } else digitsView.visibility = View.GONE
+            return
         }
+        digitsView.visibility = View.GONE
+        if (target != index) {
+            zapCount++
+            play(target, ZAP_KEY)
+        } else if (mode.zapBanner) showBanner(items[index])
+        if (menuShown) { focus = index; renderFocus(); scrollToFocus() }
     }
 
     // ------------------------------------------------------------------ Menu latéral
@@ -549,7 +592,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         menu = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(0xE00E1015.toInt())
+                setColor((mode.menuLook.alpha shl 24) or 0x0E1015)
                 cornerRadius = Ui.dpf(c, 22f)
                 setStroke(Ui.dp(c, 1), 0x22FFFFFF)
             }
@@ -644,7 +687,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
                 isClickable = true
                 setOnClickListener { focus = i; renderFocus(); scheduleAutoClose(); selectFocused() }
             }
-            val number = Ui.text(c, "%02d".format(i + 1), 17f, R.color.text_dim, bold = true).apply {
+            val number = Ui.text(c, numLabel(item.entry.num), 17f, R.color.text_dim, bold = true).apply {
                 minWidth = Ui.dp(c, 34)
             }
             val logo = ImageView(c).apply {
@@ -715,7 +758,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     // ------------------------------------------------------------------ Bandeau et messages
 
     private fun showBanner(item: Item) {
-        bannerNumber.text = "%02d".format(index + 1)
+        bannerNumber.text = numLabel(item.entry.num)
         bannerName.text = item.ch.name
         bannerProgramme.text = ""
         bannerProgramme.visibility = View.GONE
@@ -725,7 +768,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         }
         banner.visibility = View.VISIBLE
         handler.removeCallbacks(hideBannerRunnable)
-        handler.postDelayed(hideBannerRunnable, BANNER_MS)
+        handler.postDelayed(hideBannerRunnable, mode.bannerSec.coerceIn(1, 10) * 1000L)
         bannerJob?.cancel()
         bannerJob = lifecycleScope.launch {
             val nn = try { app.epg.nowNext(item.src, item.ch.tvgId, item.ch.nameNorm) } catch (_: Exception) { null }
@@ -872,7 +915,12 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         private const val LONG_PRESS_MS = 5_000L
         private const val SEQUENCE_WINDOW_MS = 5_000L
         private const val SETTLE_MS = 220L
-        private const val BANNER_MS = 3_000L
+        private const val DIGIT_WAIT_MS = 800L
+        private const val MAX_DIGITS = 4
+        fun numLabel(n: Int) = if (n in 1..99) "%02d".format(n) else n.toString()
+
+        /** Vrai pendant que l'écran du mode simplifié est visible (utilisé à la sortie de veille). */
+        @Volatile var visible = false
         private const val ZAP_START = 0
         private const val ZAP_KEY = 1
         private const val ZAP_MENU = 2

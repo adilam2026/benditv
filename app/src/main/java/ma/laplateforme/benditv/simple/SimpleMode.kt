@@ -20,13 +20,26 @@ class SimpleMode private constructor(context: Context) {
     private val sp: SharedPreferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Chaîne autorisée : référence stable + nom et logo mémorisés pour l'affichage hors connexion. */
-    data class Entry(val sourceId: Long, val sourceCreatedAt: Long, val key: String, val name: String, val logo: String?) {
+    data class Entry(
+        val sourceId: Long,
+        val sourceCreatedAt: Long,
+        val key: String,
+        val name: String,
+        val logo: String?,
+        /** Numéro de la chaîne sur la télécommande (1 à 9999), unique dans la sélection. 0 = à attribuer. */
+        val num: Int = 0,
+    ) {
         val id: String get() = "$sourceId|$sourceCreatedAt|$key"
-        fun toJson() = JSONObject().put("s", sourceId).put("c", sourceCreatedAt).put("k", key).put("n", name).put("l", logo ?: "")
+        fun toJson() = JSONObject().put("s", sourceId).put("c", sourceCreatedAt).put("k", key).put("n", name).put("l", logo ?: "").put("#", num)
 
         companion object {
-            fun from(o: JSONObject) = Entry(o.getLong("s"), o.optLong("c"), o.getString("k"), o.optString("n"), o.optString("l").ifBlank { null })
+            fun from(o: JSONObject) = Entry(o.getLong("s"), o.optLong("c"), o.getString("k"), o.optString("n"), o.optString("l").ifBlank { null }, o.optInt("#", 0))
         }
+    }
+
+    enum class MenuLook(val label: String, val alpha: Int) {
+        LIGHT("Transparent", 0x99), STANDARD("Standard", 0xCC), OPAQUE("Opaque, plus lisible", 0xF2);
+        companion object { fun of(s: String?) = entries.firstOrNull { it.name == s } ?: STANDARD }
     }
 
     enum class Start(val label: String) {
@@ -47,9 +60,40 @@ class SimpleMode private constructor(context: Context) {
         }
         set(list) {
             val a = JSONArray()
-            list.distinctBy { it.id }.forEach { a.put(it.toJson()) }
+            numbered(list.distinctBy { it.id }).forEach { a.put(it.toJson()) }
             sp.edit().putString(K_CHANNELS, a.toString()).commit()
         }
+
+    /**
+     * Numéros attribués : un numéro déjà donné ne change jamais tout seul (ajout, retrait, déplacement,
+     * actualisation de playlist). Une chaîne sans numéro reçoit le premier numéro libre après le plus grand.
+     * La sélection de la version 3.1 (sans numéros) est numérotée 1, 2, 3… dans son ordre.
+     */
+    private fun numbered(list: List<Entry>): List<Entry> {
+        val used = HashSet<Int>()
+        val keep = list.map { e -> if (e.num in 1..MAX_NUMBER && used.add(e.num)) e.num else 0 }
+        var next = (used.maxOrNull() ?: 0)
+        return list.mapIndexed { i, e ->
+            if (keep[i] > 0) e.copy(num = keep[i]) else {
+                do { next++ } while (next in used)
+                used += next
+                e.copy(num = next)
+            }
+        }
+    }
+
+    /** Numérotation automatique : 1, 2, 3… dans l'ordre de la sélection. */
+    fun renumberAuto() {
+        channels = channels.mapIndexed { i, e -> e.copy(num = i + 1) }
+    }
+
+    /** Numéro personnalisé. Refusé s'il est hors limites ou déjà pris par une autre chaîne. */
+    fun setNumber(id: String, n: Int): Boolean {
+        val list = channels
+        if (n !in 1..MAX_NUMBER || list.any { it.num == n && it.id != id }) return false
+        channels = list.map { if (it.id == id) it.copy(num = n) else it }
+        return true
+    }
 
     /** Dernière chaîne regardée AVEC SUCCÈS (première image affichée). */
     var lastId: String?
@@ -72,6 +116,40 @@ class SimpleMode private constructor(context: Context) {
     var zapBanner: Boolean
         get() = sp.getBoolean(K_BANNER, true)
         set(v) { sp.edit().putBoolean(K_BANNER, v).commit() }
+
+    /** Durée du bandeau de changement de chaîne, en secondes (3 par défaut). */
+    var bannerSec: Int
+        get() = sp.getInt(K_BANNER_SEC, 3)
+        set(v) { sp.edit().putInt(K_BANNER_SEC, v).commit() }
+
+    /** Accès direct par numéro de chaîne (touches 0 à 9). */
+    var directNumbers: Boolean
+        get() = sp.getBoolean(K_NUMBERS, true)
+        set(v) { sp.edit().putBoolean(K_NUMBERS, v).commit() }
+
+    /** CH+ / CH− (ou Page haut / bas) changent de chaîne. */
+    var chZap: Boolean
+        get() = sp.getBoolean(K_CH, true)
+        set(v) { sp.edit().putBoolean(K_CH, v).commit() }
+
+    var menuLook: MenuLook
+        get() = MenuLook.of(sp.getString(K_LOOK, null))
+        set(v) { sp.edit().putString(K_LOOK, v.name).commit() }
+
+    /** Lancer BendiTV au démarrage de la box (désactivé par défaut). */
+    var autoStart: Boolean
+        get() = sp.getBoolean(K_AUTOSTART, false)
+        set(v) { sp.edit().putBoolean(K_AUTOSTART, v).commit() }
+
+    /** Reprendre la lecture à la sortie de veille si BendiTV jouait au moment de la mise en veille. */
+    var resumeAfterSleep: Boolean
+        get() = sp.getBoolean(K_RESUME, false)
+        set(v) { sp.edit().putBoolean(K_RESUME, v).commit() }
+
+    /** Vrai si la mise en veille a interrompu la lecture du mode simplifié (et non une sortie volontaire). */
+    var interruptedBySleep: Boolean
+        get() = sp.getBoolean(K_SLEPT, false)
+        set(v) { sp.edit().putBoolean(K_SLEPT, v).commit() }
 
     /** Haut / Bas changent de chaîne quand le menu est fermé. */
     var arrowZap: Boolean
@@ -107,6 +185,15 @@ class SimpleMode private constructor(context: Context) {
         private const val K_BANNER = "zap_banner"
         private const val K_ARROWS = "arrow_zap"
         private const val K_WRAP = "wrap"
+        private const val K_BANNER_SEC = "banner_sec"
+        private const val K_NUMBERS = "direct_numbers"
+        private const val K_CH = "ch_zap"
+        private const val K_LOOK = "menu_look"
+        private const val K_AUTOSTART = "auto_start"
+        private const val K_RESUME = "resume_after_sleep"
+        private const val K_SLEPT = "interrupted_by_sleep"
+        const val MAX_NUMBER = 9999
+        val BANNER_SECS = listOf(2, 3, 5)
 
         val TIMEOUTS = listOf(5, 8, 15, 30, 0)
         fun timeoutLabel(s: Int) = if (s == 0) "Jamais" else "$s secondes"

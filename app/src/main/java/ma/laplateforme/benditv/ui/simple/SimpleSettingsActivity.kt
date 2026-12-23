@@ -22,6 +22,7 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.source.Session
 import ma.laplateforme.benditv.security.AdminLock
+import ma.laplateforme.benditv.simple.AutoStart
 import ma.laplateforme.benditv.simple.SimpleMode
 import ma.laplateforme.benditv.ui.common.PinDialog
 import ma.laplateforme.benditv.ui.common.Ui
@@ -57,9 +58,64 @@ class SimpleSettingsActivity : AppCompatActivity() {
         })
     }
 
+    private var unlocked = false
+
     override fun onResume() {
         super.onResume()
+        // Ouvert depuis le mode complet alors qu'un PIN administrateur existe : PIN d'abord.
+        if (!unlocked && AdminLock.hasPin(this) && !SimpleMode.adminSession && !intent.getBooleanExtra(EXTRA_FROM_SIMPLE, false)) {
+            if (gateShown) return
+            gateShown = true
+            PinDialog(this, PinDialog.Mode.AdminVerify, "Réglages du mode TV simplifié : saisis le PIN administrateur.",
+                onCancel = { finish() }, onForgot = { recoverAtGate() }) {
+                unlocked = true
+                refresh()
+            }.show()
+            return
+        }
+        unlocked = true
         refresh()
+    }
+    private var gateShown = false
+
+    /** « PIN oublié ? » : seul le code de récupération permet de choisir un nouveau PIN. */
+    private fun recoverAtGate() {
+        val field = android.widget.EditText(this).apply {
+            hint = "XXXX-XXXX-XXXX"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val p = Ui.dp(this@SimpleSettingsActivity, 20)
+            setPadding(p, Ui.dp(this@SimpleSettingsActivity, 8), p, 0)
+            addView(field)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Code de récupération")
+            .setMessage("Saisis le code de récupération à 12 caractères remis lors de la création du PIN administrateur.")
+            .setView(box)
+            .setNegativeButton("Annuler") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .setPositiveButton("Valider") { _, _ ->
+                val code = field.text.toString()
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.Default) { AdminLock.checkRecovery(this@SimpleSettingsActivity, code) }
+                    val msg = when (r) {
+                        is AdminLock.Result.Ok -> null
+                        is AdminLock.Result.Locked -> "Trop d'essais. Réessaie dans ${AdminLock.format(r.remainingMs)}."
+                        is AdminLock.Result.Wrong -> if (r.waitMs > 0) "Code incorrect. Réessaie dans ${AdminLock.format(r.waitMs)}." else "Code incorrect."
+                    }
+                    if (msg == null) {
+                        unlocked = true
+                        createPin {}
+                    } else {
+                        AlertDialog.Builder(this@SimpleSettingsActivity).setMessage(msg).setPositiveButton("OK", null)
+                            .setOnDismissListener { finish() }.show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun refresh() {
@@ -91,20 +147,24 @@ class SimpleSettingsActivity : AppCompatActivity() {
             setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 8))
         })
 
-        header("Activation")
+        header("Démarrage")
         row("act", "Mode TV simplifié : " + if (mode.enabled) "activé" else "désactivé") { toggleEnabled() }
         if (!Device.isTv(c)) note("Le mode TV simplifié est prévu pour la télévision (Mi Box). Il peut être préparé ici.")
         if (list.isEmpty() || !AdminLock.hasPin(c)) {
             note("Pour l'activer : au moins une chaîne autorisée et un PIN administrateur.")
         }
-        row("preview", "Aperçu (Retour pour revenir ici)", enabled = list.isNotEmpty()) {
-            startActivity(Intent(c, SimpleTvActivity::class.java).putExtra(SimpleTvActivity.EXTRA_PREVIEW, true))
+        row("autostart", "Lancer BendiTV au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
+        autoStartNote()
+        row("resume", "Reprendre la lecture à la sortie de veille : " + yes(mode.resumeAfterSleep)) {
+            mode.resumeAfterSleep = !mode.resumeAfterSleep; render()
         }
+        note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte BendiTV ou revient à l'accueil, " +
+            "BendiTV ne se relance pas.")
         if (mode.enabled) row("launch", "Lancer le mode simplifié maintenant") { launchSimple() }
 
-        header("Démarrage")
-        val fixedName = list.firstOrNull { it.id == mode.fixedId }?.name
-        option("start_last", "Dernière chaîne regardée", "Recommandé : comme un récepteur", mode.start == SimpleMode.Start.LAST) {
+        header("Chaîne au démarrage")
+        val fixedName = list.firstOrNull { it.id == mode.fixedId }?.let { "${SimpleTvActivity.numLabel(it.num)} ${it.name}" }
+        option("start_last", "Dernière chaîne regardée", "Par défaut : comme un récepteur", mode.start == SimpleMode.Start.LAST) {
             mode.start = SimpleMode.Start.LAST; render()
         }
         option("start_first", "Première chaîne de la sélection", null, mode.start == SimpleMode.Start.FIRST) {
@@ -113,22 +173,40 @@ class SimpleSettingsActivity : AppCompatActivity() {
         option("start_fixed", "Chaîne fixe" + (fixedName?.let { " : $it" } ?: ""), "Toujours la même chaîne à l'ouverture",
             mode.start == SimpleMode.Start.FIXED) { chooseFixed() }
 
-        header("Chaînes autorisées (${list.size})")
+        header("Télécommande")
+        row("numbers", "Accès direct par numéro de chaîne (touches 0 à 9) : " + yes(mode.directNumbers)) {
+            mode.directNumbers = !mode.directNumbers; render()
+        }
+        row("arrows", "Flèches haut et bas pour zapper : " + yes(mode.arrowZap)) { mode.arrowZap = !mode.arrowZap; render() }
+        row("ch", "Touches CH+ et CH− pour zapper (si la télécommande en a) : " + yes(mode.chZap)) { mode.chZap = !mode.chZap; render() }
+        row("banner", "Bandeau lors du changement de chaîne : " + yes(mode.zapBanner)) { mode.zapBanner = !mode.zapBanner; render() }
+        if (mode.zapBanner) row("banner_sec", "Durée du bandeau : ${mode.bannerSec} secondes") {
+            val all = SimpleMode.BANNER_SECS
+            mode.bannerSec = all[(all.indexOf(mode.bannerSec) + 1) % all.size]; render()
+        }
+        row("wrap", "Navigation circulaire (après la dernière, la première) : " + yes(mode.wrap)) { mode.wrap = !mode.wrap; render() }
+
+        header("Gestion des chaînes (${list.size})")
         row("add", "Ajouter des chaînes") { ChannelPicker(this) { refresh() }.show() }
         row("import", "Importer mes favoris") { importFavorites() }
+        row("renumber", "Numéroter automatiquement (1, 2, 3… dans l'ordre ci-dessous)", enabled = list.isNotEmpty()) { confirmRenumber() }
+        row("preview", "Prévisualiser le menu latéral (Retour pour revenir ici)", enabled = list.isNotEmpty()) {
+            startActivity(Intent(c, SimpleTvActivity::class.java).putExtra(SimpleTvActivity.EXTRA_PREVIEW, true))
+        }
         if (list.isEmpty()) note("Aucune chaîne pour l'instant. La personne verra : « Aucune chaîne disponible. Contactez votre administrateur. »")
-        else note("Choisis une chaîne pour la monter, la descendre, la placer en premier ou en dernier, ou la retirer. " +
-            "Retirer une chaîne ne touche ni la playlist ni tes favoris.")
+        else note("Choisis une chaîne pour changer son numéro, la déplacer ou la retirer. Un numéro attribué ne change pas " +
+            "quand tu ajoutes une chaîne ou que la playlist est actualisée. Retirer une chaîne ne touche ni la playlist ni tes favoris.")
         list.forEachIndexed { i, e -> channelRow(i, e) }
 
-        header("Comportement")
+        header("Comportement du menu")
         row("timeout", "Fermeture automatique du menu : " + SimpleMode.timeoutLabel(mode.menuTimeoutSec)) {
             val all = SimpleMode.TIMEOUTS
             mode.menuTimeoutSec = all[(all.indexOf(mode.menuTimeoutSec) + 1) % all.size]; render()
         }
-        row("banner", "Bandeau de zapping (2 à 3 s) : " + yes(mode.zapBanner)) { mode.zapBanner = !mode.zapBanner; render() }
-        row("arrows", "Haut / Bas changent de chaîne : " + yes(mode.arrowZap)) { mode.arrowZap = !mode.arrowZap; render() }
-        row("wrap", "Navigation circulaire (après la dernière, la première) : " + yes(mode.wrap)) { mode.wrap = !mode.wrap; render() }
+        row("look", "Fond du menu : " + mode.menuLook.label) {
+            val all = SimpleMode.MenuLook.entries
+            mode.menuLook = all[(mode.menuLook.ordinal + 1) % all.size]; render()
+        }
 
         header("Sécurité")
         val hasPin = AdminLock.hasPin(c)
@@ -203,7 +281,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
             tag = "ch:" + e.id
             setOnClickListener { focusKey = "ch:" + e.id; channelActions(i, e) }
         }
-        v.addView(Ui.text(c, "%02d".format(i + 1), 16f, R.color.accent_2, bold = true).apply { minWidth = Ui.dp(c, 40) })
+        v.addView(Ui.text(c, SimpleTvActivity.numLabel(e.num), 16f, R.color.accent_2, bold = true).apply { minWidth = Ui.dp(c, 52) })
         val texts = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(Ui.text(c, e.name, 16f, R.color.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         val sub = when {
@@ -223,6 +301,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
     private fun channelActions(i: Int, e: SimpleMode.Entry) {
         val n = mode.channels.size
         val actions = ArrayList<Pair<String, () -> Unit>>()
+        actions += "Changer le numéro" to { askNumber(e) }
         if (i > 0) actions += "Monter" to { move(i, i - 1) }
         if (i < n - 1) actions += "Descendre" to { move(i, i + 1) }
         if (i > 0) actions += "Placer en premier" to { move(i, 0) }
@@ -242,10 +321,90 @@ class SimpleSettingsActivity : AppCompatActivity() {
             refresh()
         }
         AlertDialog.Builder(this)
-            .setTitle("%02d — %s".format(i + 1, e.name))
+            .setTitle("${SimpleTvActivity.numLabel(e.num)} — ${e.name}")
             .setItems(actions.map { it.first }.toTypedArray()) { _, w -> actions[w].second() }
             .setNegativeButton("Fermer", null)
             .show()
+    }
+
+    private fun askNumber(e: SimpleMode.Entry) {
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(e.num.toString())
+            selectAll()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val p = Ui.dp(this@SimpleSettingsActivity, 22)
+            setPadding(p, Ui.dp(this@SimpleSettingsActivity, 8), p, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Numéro de ${e.name}")
+            .setMessage("De 1 à ${SimpleMode.MAX_NUMBER}. Ce numéro reste le même quand tu ajoutes des chaînes ou que la playlist est actualisée.")
+            .setView(box)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Valider") { _, _ ->
+                val n = input.text.toString().trim().toIntOrNull()
+                val other = n?.let { v -> mode.channels.firstOrNull { it.num == v && it.id != e.id } }
+                when {
+                    n == null || n !in 1..SimpleMode.MAX_NUMBER ->
+                        Toast.makeText(this, "Numéro invalide : choisis un nombre de 1 à ${SimpleMode.MAX_NUMBER}.", Toast.LENGTH_LONG).show()
+                    other != null ->
+                        Toast.makeText(this, "Le numéro $n est déjà utilisé par ${other.name}.", Toast.LENGTH_LONG).show()
+                    mode.setNumber(e.id, n) -> { focusKey = "ch:" + e.id; render() }
+                }
+            }
+            .show()
+        input.requestFocus()
+    }
+
+    private fun confirmRenumber() {
+        AlertDialog.Builder(this)
+            .setTitle("Numéroter automatiquement ?")
+            .setMessage("Les chaînes prendront les numéros 1, 2, 3… dans l'ordre de la liste. Les numéros personnalisés seront remplacés.")
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Numéroter") { _, _ -> mode.renumberAuto(); render() }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ Lancement automatique
+
+    private fun toggleAutoStart() {
+        mode.autoStart = !mode.autoStart
+        render()
+        if (mode.autoStart && !AutoStart.allowedBySystem(this)) askOverlayPermission()
+    }
+
+    private fun autoStartNote() {
+        val api = android.os.Build.VERSION.SDK_INT
+        val android = "Android ${android.os.Build.VERSION.RELEASE}"
+        when {
+            api < android.os.Build.VERSION_CODES.Q ->
+                note("Sur cet appareil ($android), aucune autorisation supplémentaire n'est nécessaire.")
+            AutoStart.allowedBySystem(this) ->
+                note("Sur cet appareil ($android), l'autorisation « Afficher par-dessus les autres applications » est accordée.")
+            else -> {
+                note("Sur cet appareil ($android), Android ne laisse BendiTV s'ouvrir seule qu'avec l'autorisation " +
+                    "« Afficher par-dessus les autres applications ». Sans elle, la box démarre normalement sur l'accueil.")
+                row("overlay", "Autoriser l'ouverture au démarrage") { askOverlayPermission() }
+            }
+        }
+    }
+
+    private fun askOverlayPermission() {
+        val i = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))
+        try {
+            startActivity(i)
+        } catch (_: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("Autorisation à donner depuis un ordinateur")
+                .setMessage("Cette box n'affiche pas l'écran « Afficher par-dessus les autres applications ». " +
+                    "La procédure (une seule fois, avec un ordinateur) est décrite dans le guide administrateur de BendiTV. " +
+                    "Sans elle, BendiTV ne s'ouvre pas seule au démarrage : la box s'ouvre sur l'accueil Android TV.")
+                .setPositiveButton("Compris", null)
+                .show()
+        }
     }
 
     private fun move(from: Int, to: Int) {
@@ -265,7 +424,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Chaîne de démarrage")
-            .setItems(list.mapIndexed { i, e -> "%02d — %s".format(i + 1, e.name) }.toTypedArray()) { _, w ->
+            .setItems(list.map { e -> "${SimpleTvActivity.numLabel(e.num)} — ${e.name}" }.toTypedArray()) { _, w ->
                 mode.fixedId = list[w].id
                 mode.start = SimpleMode.Start.FIXED
                 render()

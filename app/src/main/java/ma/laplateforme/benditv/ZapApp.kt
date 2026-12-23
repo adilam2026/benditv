@@ -67,6 +67,7 @@ class ZapApp : Application(), ImageLoaderFactory {
             appScope.launch { runCatching { vod.backfillMeta() } }
         }
         registerActivityLifecycleCallbacks(SimpleGuard())
+        ma.laplateforme.benditv.simple.AutoStart.watchWakeUp(this)
     }
 
     /**

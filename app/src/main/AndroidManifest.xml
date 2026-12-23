@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Mode TV simplifié : lancement au démarrage de la box, seulement si l'administrateur l'active. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 10 et plus : seule voie officielle pour qu'une appli s'ouvre d'elle-même au démarrage.
+         Jamais accordée automatiquement : l'administrateur l'autorise dans les paramètres Android. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Un seul APK pour TV et téléphone : ni l'écran tactile ni Leanback ne sont obligatoires. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -36,6 +41,16 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".simple.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".ui.playlists.PlaylistPickerActivity"
