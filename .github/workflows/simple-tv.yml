@@ -1,7 +1,7 @@
 name: Mode TV simplifié sur émulateur Android TV
 
 # Émulateur Android TV 11 (x86, 1080p) : ce n'est pas une Mi Box physique.
-# Vérifie la mise à jour 3.0 -> 3.1, puis le mode TV simplifié : démarrage direct, menu latéral,
+# Vérifie la mise à jour 3.1 -> 3.2, puis le mode TV simplifié : démarrage direct, menu latéral,
 # télécommande, incidents, 100 changements de chaîne, persistance (arrêt forcé, réinstallation, redémarrage),
 # accès administrateur, PIN et désactivation. Captures, courte vidéo et mesures dans le journal.
 # APK signés avec une clé jetable créée pour l'occasion : jamais publiés, jamais destinés à la famille.
@@ -23,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 3.0 (version 6) et 3.1 (version 7), x86, clé jetable
+      - name: APK 3.1 (version 7) et 3.2 (version 8), x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -34,13 +34,13 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 6 = le code exact de la 3.0 installée chez Adil (commit 78c20c8).
-          git fetch --no-tags --depth=1 origin 78c20c82a0a83d052d1e18ebf312b065ca2e904e
-          git worktree add "$RUNNER_TEMP/v6" 78c20c82a0a83d052d1e18ebf312b065ca2e904e
-          (cd "$RUNNER_TEMP/v6" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=6 assembleRelease assembleReleaseAndroidTest)
+          # Version 7 = le code exact de la 3.1 publiée (commit 99dce70).
+          git fetch --no-tags --depth=1 origin 99dce70fa523c7031cc97fb71e87fb3209f68f4d
+          git worktree add "$RUNNER_TEMP/v6" 99dce70fa523c7031cc97fb71e87fb3209f68f4d
+          (cd "$RUNNER_TEMP/v6" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=7 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v6"/app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp "$RUNNER_TEMP/v6"/app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=7 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=8 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v7.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test7.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
@@ -89,3 +89,54 @@ jobs:
           echo "DEBUT_CAPTURES_simple"
           base64 -w 100 captures.tgz
           echo "FIN_CAPTURES_simple"
+
+  # Android TV 9 (API 28), la version d'Android de la Mi Box S d'origine : lancement au démarrage
+  # sans autorisation particulière, sortie volontaire, veille. Émulateur, pas une Mi Box physique.
+  demarrage-android-9:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: APK 3.2 (version 8), x86, clé jetable
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/jetable.p12"
+          export ZAPTV_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$ZAPTV_KEYSTORE_PASSWORD"
+          export ZAPTV_KEY_PASSWORD="$ZAPTV_KEYSTORE_PASSWORD" ZAPTV_KEY_ALIAS=jetable
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ZAPTV_KEYSTORE_PATH" -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
+            -dname "CN=Test emulateur" >/dev/null 2>&1
+          mkdir -p out
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=8 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/v7.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/test7.apk
+          rm -f "$ZAPTV_KEYSTORE_PATH"
+      - name: Vidéos de test
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+          mkdir -p out/real
+          A='-f lavfi -i sine=frequency=440:sample_rate=44100'
+          V='-t 120 -c:v libx264 -preset veryfast -crf 33 -pix_fmt yuv420p -g 25 -c:a aac -b:a 64k -shortest'
+          ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=25" $A $V out/real/mire.mp4
+          ffmpeg -loglevel error -f lavfi -i "smptehdbars=size=1280x720:rate=25" $A $V out/real/barres.mp4
+          ffmpeg -loglevel error -f lavfi -i "testsrc=size=1280x720:rate=25,hue=h=t*20" $A $V out/real/couleurs.mp4
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Émulateur Android TV 9
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/simple-tv-boot9.sh

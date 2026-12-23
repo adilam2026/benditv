@@ -236,6 +236,14 @@ class SimpleModeTest {
             entry(s1, rows1, "Chaîne hors service"),
         )
         assertFalse("désactivé par défaut", mode.enabled)
+        assertFalse("lancement au démarrage désactivé par défaut", mode.autoStart)
+        assertFalse("reprise après veille désactivée par défaut", mode.resumeAfterSleep)
+        assertTrue("accès direct par numéro activé par défaut", mode.directNumbers)
+        assertEquals("chaîne au démarrage par défaut", SimpleMode.Start.LAST, mode.start)
+        assertEquals("fermeture du menu par défaut", 8, mode.menuTimeoutSec)
+        assertEquals("bandeau par défaut", 3, mode.bannerSec)
+        assertEquals("numéros attribués dans l'ordre", (1..7).toList(), mode.channels.map { it.num })
+        log("valeurs par défaut : mode désactivé, lancement au démarrage désactivé, reprise désactivée, numéros 1 à 7, menu 8 s, bandeau 3 s")
         assertFalse("aucun PIN par défaut", AdminLock.hasPin(app))
         val code = AdminLock.setPin(app, "4826")
         recoveryFile().writeText(code)
@@ -426,7 +434,167 @@ class SimpleModeTest {
         log("RESULTAT OK noChannels")
     }
 
-    // ------------------------------------------------------------------ 6. désactivation
+    // ------------------------------------------------------------------ 6. accès direct par numéro
+
+    private fun num(name: String) = mode.channels.first { it.name == name }.num
+    private fun idOf(name: String) = mode.channels.first { it.name == name }.id
+
+    /** Chiffres tapés rapidement, comme sur une vraie télécommande (l'émulateur ne retarde pas ces touches). */
+    private fun dial(number: String, ok: Boolean = false) {
+        for (c in number) { instr.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (c - '0')); Thread.sleep(250) }
+        if (ok) instr.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    private fun waitLast(name: String, ms: Long = 6_000): Boolean {
+        val id = idOf(name)
+        val end = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < end) {
+            if (mode.lastId == id) return true
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    @Test
+    fun numbers() = runBlocking {
+        // Numéros personnalisés : 12 pour Cinéma Plus, 104 pour Sport Maroc. Pas de doublon.
+        mode.renumberAuto()
+        assertTrue(mode.setNumber(idOf("Cinéma Plus"), 12))
+        assertTrue(mode.setNumber(idOf("Sport Maroc"), 104))
+        assertFalse("numéro déjà pris refusé", mode.setNumber(idOf("Kids Club"), 12))
+        assertFalse("numéro 0 refusé", mode.setNumber(idOf("Kids Club"), 0))
+        log("numéros : " + mode.channels.joinToString { "${it.num} ${it.name}" })
+        mode.start = SimpleMode.Start.FIRST
+        mode.menuTimeoutSec = 8
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        assertTrue("démarrage sur la n° 1", waitLast("Atlas TV", 12_000))
+        Thread.sleep(2500)
+
+        dial("2")
+        assertTrue("touche 2 : chaîne n° 2", waitLast("Médina Info"))
+        log("RESULTAT OK numero 2")
+        Thread.sleep(1500)
+
+        dial("12")
+        shot("25-bandeau-acces-par-numero", 1300)
+        assertTrue("12 : Cinéma Plus (numéro personnalisé à 2 chiffres)", waitLast("Cinéma Plus"))
+        log("RESULTAT OK numero 12")
+        Thread.sleep(3500)
+
+        dial("104")
+        assertTrue("104 : Sport Maroc (3 chiffres)", waitLast("Sport Maroc"))
+        log("RESULTAT OK numero 104")
+        Thread.sleep(3500)
+
+        // 1 puis OK : validation immédiate, sans ouvrir le menu.
+        val t0 = SystemClock.uptimeMillis()
+        dial("1", ok = true)
+        assertTrue("1 + OK : chaîne n° 1", waitLast("Atlas TV"))
+        val ms = SystemClock.uptimeMillis() - t0
+        assertFalse("OK après un numéro n'ouvre pas le menu", visibleTexts().any { it == "MES CHAÎNES" })
+        log("RESULTAT OK numero 1 + OK (chaîne affichée en $ms ms, menu fermé)")
+        Thread.sleep(3500)
+
+        // Numéros inconnus (hors sélection) : la chaîne actuelle continue.
+        dial("99")
+        shot("24-numero-inconnu", 900)
+        Thread.sleep(2500)
+        assertEquals("99 inconnu : chaîne inchangée", idOf("Atlas TV"), mode.lastId)
+        dial("4")  // 4 n'existe plus (Cinéma Plus est passée au 12)
+        Thread.sleep(2500)
+        assertEquals("4 libéré : chaîne inchangée", idOf("Atlas TV"), mode.lastId)
+        dial("8")  // aucune chaîne n° 8 : Musique Maghreb et Planète Doc ne sont pas dans la sélection
+        Thread.sleep(2500)
+        assertEquals("8 hors sélection : chaîne inchangée", idOf("Atlas TV"), mode.lastId)
+        log("RESULTAT OK numeros inconnus")
+
+        // Touche 2 maintenue (répétitions automatiques) : un seul chiffre.
+        val t = SystemClock.uptimeMillis()
+        instr.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_2, 0))
+        for (r in 1..6) { Thread.sleep(60); instr.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_2, r)) }
+        instr.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_2, 0))
+        assertTrue("touche 2 maintenue : chaîne n° 2 (pas 2222)", waitLast("Médina Info"))
+        log("RESULTAT OK repetition")
+        Thread.sleep(3000)
+
+        // Accès par numéro désactivé : les chiffres n'ont plus d'effet.
+        mode.directNumbers = false
+        dial("1")
+        Thread.sleep(2500)
+        assertEquals("accès par numéro désactivé", idOf("Médina Info"), mode.lastId)
+        mode.directNumbers = true
+        log("RESULTAT OK acces par numero desactivable")
+
+        // Actualisation de la playlist (nouvelle chaîne ajoutée en tête) : numéros et sélection conservés.
+        top()?.finish()
+        Thread.sleep(1000)
+        val before = mode.channels.map { it.id to it.num }
+        val src = app.catalog.allSources().first { it.name == "Salon TV" }
+        val f = File(app.filesDir, "simpletest/salon.m3u")
+        val text = f.readText()
+        val extra = "#EXTINF:-1 group-title=\"Maroc\",Nouvelle Chaîne\n" + text.lines().first { it.startsWith("file:") } + "\n"
+        f.writeText(text.replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra"))
+        assertTrue("actualisation", app.catalog.refresh(src.id).ok)
+        val fresh = app.catalog.source(src.id)!!
+        assertEquals("numéros conservés après actualisation", before, mode.channels.map { it.id to it.num })
+        val stillThere = mode.channels.filter { it.sourceId == src.id }.all { app.catalog.channelByKey(fresh, it.key) != null }
+        assertTrue("chaînes retrouvées après actualisation", stillThere)
+        val row = app.catalog.rows(fresh, ChannelFilter.ALL).first { it.name == "Nouvelle Chaîne" }
+        mode.channels = mode.channels + SimpleMode.Entry(fresh.id, fresh.createdAt, row.channelKey, row.name, row.logo)
+        assertEquals("anciens numéros inchangés après ajout", before, mode.channels.dropLast(1).map { it.id to it.num })
+        assertEquals("nouvelle chaîne : premier numéro libre", 105, mode.channels.last().num)
+        log("RESULTAT OK numeros conserves apres actualisation et ajout (nouvelle chaîne : 105)")
+
+        // Réglages : numéros, actions, saisie d'un numéro, protégés par le PIN depuis le mode complet.
+        SimpleMode.adminSession = true
+        app.startActivity(Intent(app, SimpleSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue(waitTop(SimpleSettingsActivity::class.java))
+        shot("26-reglages-demarrage-et-telecommande", 2000)
+        scrollDown(900); shot("27-reglages-gestion-des-chaines")
+        scrollDown(900); shot("28-reglages-numeros")
+        if (clickNode("Cinéma Plus")) {
+            clickNode("Changer le numéro")
+            shot("29-changer-le-numero", 1200)
+            pressBack(); pressBack()
+        }
+        val a = top()
+        instr.runOnMainSync { a?.finish() }
+        Thread.sleep(1000)
+        SimpleMode.adminSession = false
+        app.startActivity(Intent(app, SimpleSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue("réglages : PIN demandé depuis le mode complet", waitText("Accès administrateur"))
+        assertFalse("rien n'est affiché avant le PIN", screenHas("Gestion des chaînes"))
+        shot("30-reglages-proteges-par-le-pin", 800)
+        clickNode("Annuler")
+        Thread.sleep(1500)
+        assertFalse("Annuler referme les réglages", top() is SimpleSettingsActivity)
+        mode.start = SimpleMode.Start.LAST
+        log("RESULTAT OK numbers")
+    }
+
+    /** Lancement automatique et reprise après veille (arguments -e auto true|false -e resume true|false). */
+    @Test
+    fun setAuto() {
+        val args = InstrumentationRegistry.getArguments()
+        args.getString("auto")?.let { mode.autoStart = it == "true" }
+        args.getString("resume")?.let { mode.resumeAfterSleep = it == "true" }
+        log("lancement au démarrage : ${mode.autoStart}, reprise après veille : ${mode.resumeAfterSleep}, " +
+            "autorisation Android : ${ma.laplateforme.benditv.simple.AutoStart.allowedBySystem(app)}")
+    }
+
+    @Test
+    fun prefsKept() {
+        assertTrue(mode.enabled)
+        assertTrue(mode.autoStart)
+        assertTrue(mode.resumeAfterSleep)
+        assertEquals(12, num("Cinéma Plus"))
+        assertEquals(104, num("Sport Maroc"))
+        assertEquals(105, num("Nouvelle Chaîne"))
+        log("RESULTAT OK prefsKept")
+    }
+
+    // ------------------------------------------------------------------ 7. désactivation
 
     @Test
     fun disable() = runBlocking {

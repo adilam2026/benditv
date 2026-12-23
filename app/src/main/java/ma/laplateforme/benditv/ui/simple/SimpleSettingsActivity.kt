@@ -378,14 +378,14 @@ class SimpleSettingsActivity : AppCompatActivity() {
 
     private fun autoStartNote() {
         val api = android.os.Build.VERSION.SDK_INT
-        val android = "Android ${android.os.Build.VERSION.RELEASE}"
+        val version = "Android ${android.os.Build.VERSION.RELEASE}"
         when {
             api < android.os.Build.VERSION_CODES.Q ->
-                note("Sur cet appareil ($android), aucune autorisation supplémentaire n'est nécessaire.")
+                note("Sur cet appareil ($version), aucune autorisation supplémentaire n'est nécessaire.")
             AutoStart.allowedBySystem(this) ->
-                note("Sur cet appareil ($android), l'autorisation « Afficher par-dessus les autres applications » est accordée.")
+                note("Sur cet appareil ($version), l'autorisation « Afficher par-dessus les autres applications » est accordée.")
             else -> {
-                note("Sur cet appareil ($android), Android ne laisse BendiTV s'ouvrir seule qu'avec l'autorisation " +
+                note("Sur cet appareil ($version), Android ne laisse BendiTV s'ouvrir seule qu'avec l'autorisation " +
                     "« Afficher par-dessus les autres applications ». Sans elle, la box démarre normalement sur l'accueil.")
                 row("overlay", "Autoriser l'ouverture au démarrage") { askOverlayPermission() }
             }

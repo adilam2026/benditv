@@ -1,7 +1,7 @@
 name: Test sur émulateur (installation et mise à jour)
 
 # Vérifie sur un émulateur Android :
-# que la mise à jour 3.0 -> 3.1 conserve playlist, favori et position de reprise,
+# que la mise à jour 3.1 -> 3.2 conserve playlist, favori et position de reprise,
 # et que l'accès privé (PIN, attente après PIN faux) tient après un redémarrage.
 # Les APK de ce test sont signés avec une clé jetable créée pour l'occasion :
 # ils ne sont jamais publiés ni destinés à la famille.
@@ -23,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 3.0 (version 6) et 3.1 (version 7) signés avec une clé jetable
+      - name: APK 3.1 (version 7) et 3.2 (version 8) signés avec une clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -34,14 +34,14 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 6 = le code exact de la 3.0 installée chez Adil (commit 78c20c8),
-          # version 7 = le code de cette branche : on teste la vraie mise à jour 3.0 -> 3.1.
-          git fetch --no-tags --depth=1 origin 78c20c82a0a83d052d1e18ebf312b065ca2e904e
-          git worktree add "$RUNNER_TEMP/v5" 78c20c82a0a83d052d1e18ebf312b065ca2e904e
-          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=6 assembleRelease assembleReleaseAndroidTest)
+          # Version 7 = le code exact de la 3.1 installée chez Adil (commit 99dce70),
+          # version 8 = le code de cette branche : on teste la vraie mise à jour 3.1 -> 3.2.
+          git fetch --no-tags --depth=1 origin 99dce70fa523c7031cc97fb71e87fb3209f68f4d
+          git worktree add "$RUNNER_TEMP/v5" 99dce70fa523c7031cc97fb71e87fb3209f68f4d
+          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=7 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/release/app-release.apk out/v5.apk
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=7 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=8 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"

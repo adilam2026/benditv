@@ -42,12 +42,12 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
 adb shell chmod 777 /data/local/tmp/shots
 
-echo "=== 1. Mise à jour 3.0 -> 3.1"
-adb install out/v6.apk >/dev/null && ok "3.0 installée (versionCode $(vcode))" || ko "installation de la 3.0"
+echo "=== 1. Mise à jour 3.1 -> 3.2"
+adb install out/v6.apk >/dev/null && ok "3.1 installée (versionCode $(vcode))" || ko "installation de la 3.1"
 adb install out/test6.apk >/dev/null
-t UpgradeTest#seed && ok "3.0 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.0"
-adb install -r out/v7.apk >/dev/null && ok "3.1 installée par-dessus la 3.0" || ko "mise à jour vers la 3.1"
-check '[ "$(vcode)" = "7" ]' "versionCode 7 après la mise à jour (même identifiant, même clé)"
+t UpgradeTest#seed && ok "3.1 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.1"
+adb install -r out/v7.apk >/dev/null && ok "3.2 installée par-dessus la 3.1" || ko "mise à jour vers la 3.2"
+check '[ "$(vcode)" = "8" ]' "versionCode 8 après la mise à jour (même identifiant, même clé)"
 adb install -r out/test7.apk >/dev/null
 t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"
 
@@ -115,7 +115,7 @@ check '[ -n "$A" ] && [ -n "$B" ] && [ "$A" != "$B" ]' "CH+ et CH− changent de
 k KEYCODE_2; sleep 4
 check '[ "$(lastplay)" = "2" ]' "touche 2 : chaîne n° 2"
 k KEYCODE_7; sleep 10; shot 07-chaine-indisponible
-check '[ "$(lastplay)" = "7" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
+check '[ "$(lastplay)" = "8" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
 k DPAD_DOWN; sleep 3
 check '[ "$(lastplay)" = "1" ]' "depuis la chaîne en panne, ▼ zappe (retour à la n° 1, liste en boucle)"
 
@@ -185,6 +185,88 @@ t SimpleModeTest#lockoutAfterRestart && ok "attente conservée après arrêt for
 adb shell am force-stop "$APP"
 t SimpleModeTest#noChannels && ok "aucune chaîne : message « Aucune chaîne disponible. Contactez votre administrateur. »" || ko "message aucune chaîne"
 adb shell am force-stop "$APP"
+
+echo "=== 13. Accès direct par numéro"
+t SimpleModeTest#numbers && ok "numéros : 2, 12, 104, 1 + OK, numéros inconnus ou hors sélection, touche maintenue, numéros conservés après actualisation, réglages protégés par le PIN" || ko "accès direct par numéro"
+adb logcat -d -s BendiPerf:I | tr -d '\r' | grep -E "digits|play " | tail -30
+adb logcat -d -s System.out:I | tr -d '\r' | grep "BENDITV-SIMPLE RESULTAT" | sed 's/^.*BENDITV-SIMPLE //'
+adb shell am force-stop "$APP"
+
+echo "=== 14. Lancement automatique au démarrage et reprise après veille (Android TV 11)"
+OVL() { adb shell appops get "$APP" SYSTEM_ALERT_WINDOW | tr -d '\r'; }
+reboot_wait() {
+  adb logcat -c
+  adb reboot; sleep 5; adb wait-for-device
+  for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
+  adb shell svc power stayon true
+}
+wait_frame() { for i in $(seq 1 "${1:-30}"); do perf | grep -q "first_frame_ms" && return 0; sleep 2; done; return 1; }
+setauto() { adb shell am instrument -w -e auto "$1" -e resume "$2" -e class "ma.laplateforme.benditv.SimpleModeTest#setAuto" "$RUNNER" | tr -d '\r' | grep -E "OK \(|FAIL" || true; }
+adb shell am force-stop "$APP"
+EXPECT=2  # dernière chaîne regardée à la fin du test des numéros : Médina Info (2e de la liste)
+setauto true false
+adb shell appops set "$APP" SYSTEM_ALERT_WINDOW default
+echo "autorisation « par-dessus les autres applis » : $(OVL)"
+reboot_wait; sleep 25
+R="$(resumed)"; echo "$R"; perf
+check 'perf | grep -q "autostart reason=boot allowed=false" && ! echo "$R" | grep -q "ma.laplateforme.benditv"' "Android 11 sans l'autorisation : BendiTV ne force pas l'ouverture, la box démarre sur l'accueil"
+adb shell appops set "$APP" SYSTEM_ALERT_WINDOW allow
+echo "autorisation accordée : $(OVL)"
+reboot_wait
+T0=$(date +%s); wait_frame 40; T1=$(date +%s)
+R="$(resumed)"; echo "$R"; perf
+check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "Android 11 avec l'autorisation : au démarrage, mode simplifié et dernière chaîne ($EXPECT), sans aucune touche"
+echo "MESURE démarrage automatique : image affichée $((T1-T0)) s après la fin du démarrage d'Android (au plus)"
+shot 31-demarrage-automatique
+
+adb logcat -c
+k BACK; sleep 20
+R="$(resumed)"; echo "$R"
+check '! echo "$R" | grep -q "ma.laplateforme.benditv" && ! perf | grep -q "autostart"' "sortie volontaire (Retour) : BendiTV ne se relance pas"
+
+setauto true true
+start_app 8; wait_frame 15
+adb logcat -c
+k HOME; sleep 3; k SLEEP; sleep 6; k WAKEUP; sleep 12
+R="$(resumed)"; echo "$R"; perf
+check '! echo "$R" | grep -q "ma.laplateforme.benditv" && ! perf | grep -q "autostart"' "retour à l'accueil puis veille et réveil : BendiTV ne se relance pas"
+
+start_app 8; wait_frame 15
+adb logcat -c
+k SLEEP; sleep 8
+perf
+SLEPT=$(perf | grep -c "stopped_by_sleep" || true)
+k WAKEUP; sleep 3; adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+wait_frame 20
+R="$(resumed)"; echo "$R"; perf
+check '[ "$SLEPT" -ge 1 ] && echo "$R" | grep -q SimpleTvActivity && perf | grep -q first_frame_ms' "veille pendant la lecture puis réveil : la télévision reprend sur la même chaîne"
+perf | grep -q "autostart reason=wake" && echo "INFO : réveil, BendiTV relancée par la reprise après veille" || echo "INFO : réveil, Android a rouvert BendiTV de lui-même"
+
+adb install -r out/v7.apk >/dev/null
+t SimpleModeTest#prefsKept && ok "après mise à jour de l'APK : lancement automatique, reprise après veille et numéros personnalisés conservés" || ko "réglages conservés après mise à jour de l'APK"
+adb shell am force-stop "$APP"
+
+# Réseau absent au lancement puis rétabli
+adb shell svc wifi disable; adb shell svc data disable; sleep 6
+start_app 10
+NET=$(perf | grep -c "kind=NETWORK" || true)
+shot 32-connexion-indisponible
+adb shell svc wifi enable; adb shell svc data enable
+if [ "$NET" -ge 1 ]; then
+  adb logcat -c; wait_frame 30
+  check 'perf | grep -q first_frame_ms' "réseau absent au lancement : message « Connexion Internet indisponible. Reconnexion en cours… », puis reprise seule quand le réseau revient"
+else
+  echo "INFO : le réseau de l'émulateur n'a pas pu être coupé : test du réseau absent non réalisé ici"
+fi
+sleep 5
+adb shell am force-stop "$APP"
+
+setauto false false
+reboot_wait; sleep 25
+R="$(resumed)"; echo "$R"
+check '! perf | grep -q "autostart" && ! echo "$R" | grep -q "ma.laplateforme.benditv"' "option désactivée : la box redémarre normalement sur l'accueil"
+adb shell am force-stop "$APP"
+
 t SimpleModeTest#disable && ok "désactivation après confirmation, sélection conservée" || ko "désactivation"
 adb shell am force-stop "$APP"; start_app 8
 resumed
