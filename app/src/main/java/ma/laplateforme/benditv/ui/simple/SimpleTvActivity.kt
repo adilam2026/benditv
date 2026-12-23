@@ -837,7 +837,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         }
         add("Accéder temporairement au mode complet", false) {
             SimpleMode.adminSession = true
-            startActivity(Intent(c, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            startActivity(Intent(c, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             finish()
         }
         add("Désactiver le mode simplifié", false) { confirmDisable() }

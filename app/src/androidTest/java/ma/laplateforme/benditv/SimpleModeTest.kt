@@ -304,7 +304,9 @@ class SimpleModeTest {
         instr.runOnMainSync { findView(settings.window.decorView) { v -> v is android.widget.ScrollView && v.isShown }?.scrollTo(0, 0) }
         Thread.sleep(800)
         if (clickNode("Ajouter des chaînes")) {
-            shot("15-choix-des-chaines", 2500)
+            Thread.sleep(1500)
+            clickNode("Salon TV")
+            shot("15-choix-des-chaines", 2000)
             pressBack()
         }
         pressBack()

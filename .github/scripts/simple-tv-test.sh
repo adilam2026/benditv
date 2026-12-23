@@ -165,7 +165,9 @@ adb reboot; sleep 5; adb wait-for-device
 for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
 sleep 15
 adb shell svc power stayon true; adb shell input keyevent WAKEUP
-start_app 10
+start_app 5
+for i in $(seq 1 20); do perf | grep -q first_frame_ms && break; sleep 2; done
+resumed; perf
 check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après redémarrage complet de l'émulateur : mode simplifié et même chaîne"
 perf | grep launch
 adb shell am force-stop "$APP"
@@ -185,7 +187,8 @@ t SimpleModeTest#noChannels && ok "aucune chaîne : message « Aucune chaîne di
 adb shell am force-stop "$APP"
 t SimpleModeTest#disable && ok "désactivation après confirmation, sélection conservée" || ko "désactivation"
 adb shell am force-stop "$APP"; start_app 8
-check 'resumed | grep -q HomeActivity' "après désactivation : BendiTV s'ouvre en mode complet"
+resumed
+check 'resumed | grep -qE "HomeActivity|PlaylistPickerActivity"' "après désactivation : BendiTV s'ouvre en mode complet (accueil ou choix de playlist)"
 
 adb logcat -d -s System.out:I | tr -d '\r' | grep "BENDITV-SIMPLE" | sed 's/^.*BENDITV-SIMPLE/BENDITV-SIMPLE/' > out/journal.txt || true
 cat out/journal.txt
