@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Mode TV simplifié sur émulateur Android TV (voir .github/workflows/simple-tv.yml).
+# Ce n'est PAS une Mi Box : émulateur Android TV 11 (x86), télécommande simulée par « adb input ».
+set -uo pipefail
+APP=ma.laplateforme.benditv
+RUNNER=ma.laplateforme.benditv.upgradetest/androidx.test.runner.AndroidJUnitRunner
+PASS=0; FAIL=0
+ok() { echo "RESULTAT OK : $*"; PASS=$((PASS+1)); }
+ko() { echo "RESULTAT ECHEC : $*"; FAIL=$((FAIL+1)); }
+check() { if eval "$1"; then ok "$2"; else ko "$2"; fi; }
+t() {
+  local out
+  out="$(adb shell am instrument -w -e class "ma.laplateforme.benditv.$1" "$RUNNER" | tr -d '\r')"
+  echo "$out" | grep -v "^INSTRUMENTATION_STATUS" | head -60
+  echo "$out" | grep -q "OK (1 test)"
+}
+vcode() { adb shell dumpsys package "$APP" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
+resumed() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "mResumedActivity|topResumedActivity" || true; }
+shot() { adb shell screencap -p "/data/local/tmp/shots/$1.png"; echo "capture $1"; }
+k() { adb shell input keyevent "$@"; }
+perf() { adb logcat -d -s BendiPerf:I | tr -d '\r' | sed 's/^.*BendiPerf: //'; }
+plays() { perf | grep -c "^play " || true; }
+lastplay() { perf | grep "^play " | tail -1 | sed 's/.*ch=\([0-9]*\).*/\1/'; }
+lastframe() { perf | grep -E "first_frame_ms" | tail -1 | sed 's/.*ch=\([0-9]*\).*/\1/'; }
+start_app() { adb logcat -c; adb shell am start -W -n "$APP/.ui.home.HomeActivity" | tr -d '\r' | grep -E "TotalTime|WaitTime" || true; sleep "${1:-7}"; }
+pss() { adb shell dumpsys meminfo "$APP" | tr -d '\r' | grep -m1 "TOTAL" | awk '{print $2}'; }
+
+adb shell getprop ro.build.version.release
+adb shell getprop ro.build.characteristics
+adb shell wm size
+if adb root >/dev/null 2>&1; then
+  sleep 3; adb wait-for-device
+  adb shell "setprop persist.sys.locale fr-FR; setprop ctl.restart zygote" || true
+  sleep 10; adb wait-for-device
+  until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
+  sleep 8
+fi
+adb shell settings put system screen_off_timeout 1800000
+adb shell svc power stayon true
+adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
+adb shell chmod 777 /data/local/tmp/shots
+
+echo "=== 1. Mise à jour 3.0 -> 3.1"
+adb install out/v6.apk >/dev/null && ok "3.0 installée (versionCode $(vcode))" || ko "installation de la 3.0"
+adb install out/test6.apk >/dev/null
+t UpgradeTest#seed && ok "3.0 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.0"
+adb install -r out/v7.apk >/dev/null && ok "3.1 installée par-dessus la 3.0" || ko "mise à jour vers la 3.1"
+check '[ "$(vcode)" = "7" ]' "versionCode 7 après la mise à jour (même identifiant, même clé)"
+adb install -r out/test7.apk >/dev/null
+t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"
+
+echo "=== 2. Par défaut : mode complet"
+start_app 8
+R="$(resumed)"; echo "$R"
+check 'echo "$R" | grep -q HomeActivity' "mode simplifié désactivé par défaut : BendiTV s'ouvre normalement"
+adb shell am force-stop "$APP"
+
+echo "=== 3. Configuration (sélection sur 2 playlists, PIN administrateur, activation)"
+for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
+adb shell chmod -R 755 /data/local/tmp/real
+t SimpleModeTest#setup && ok "sélection de 7 chaînes sur 2 playlists, PIN haché, mode activé" || ko "configuration"
+
+echo "=== 4. Démarrage direct"
+adb shell am force-stop "$APP"
+start_app 8
+R="$(resumed)"; echo "$R"; perf
+check 'echo "$R" | grep -q SimpleTvActivity' "lancement : plein écran du mode simplifié, sans écran intermédiaire"
+check '[ "$(lastframe)" = "1" ]' "première utilisation : première chaîne de la sélection affichée"
+shot 01-plein-ecran
+
+echo "=== 5. Menu latéral et télécommande"
+adb shell "screenrecord --time-limit 36 --bit-rate 4000000 /sdcard/demo.mp4" &
+REC=$!
+sleep 2
+k DPAD_CENTER; sleep 1.2; shot 02-menu-sur-la-video
+P0=$(plays)
+k DPAD_DOWN; sleep 0.6; k DPAD_DOWN; sleep 1; shot 03-focus-different-de-la-chaine-en-cours
+check '[ "$(plays)" = "$P0" ]' "menu ouvert : ▲ ▼ déplacent la sélection sans changer de chaîne"
+k DPAD_CENTER; sleep 3.5; shot 04-autre-chaine-menu-reste-ouvert
+check '[ "$(lastplay)" = "3" ] && ! perf | grep -q "menu_closed"' "OK sur une autre chaîne : elle se lance, le menu reste ouvert"
+k DPAD_CENTER; sleep 1.2
+check 'perf | grep -q "menu_closed reason=ok"' "OK sur la chaîne en cours : le menu se ferme"
+shot 05-plein-ecran-sans-menu
+k DPAD_DOWN; sleep 0.9; shot 06-bandeau-de-zapping
+check '[ "$(lastplay)" = "4" ]' "menu fermé : ▼ passe à la chaîne suivante"
+sleep 3; k DPAD_UP; sleep 3
+check '[ "$(lastplay)" = "3" ]' "menu fermé : ▲ revient à la chaîne précédente"
+k DPAD_CENTER; sleep 1.2; k DPAD_DOWN; sleep 0.5; k DPAD_DOWN; sleep 0.5; k DPAD_CENTER; sleep 3; k DPAD_CENTER; sleep 4
+wait "$REC" 2>/dev/null || true
+perf | grep menu_open_ms
+
+echo "=== 6. Fermeture automatique (8 s par défaut)"
+adb logcat -c
+k DPAD_CENTER; sleep 6
+check '! perf | grep -q "menu_closed"' "menu encore ouvert après 6 s"
+sleep 4
+check 'perf | grep -q "menu_closed reason=timeout"' "menu fermé automatiquement après 8 s"
+
+echo "=== 7. Touches CH+ / CH− et chiffres"
+adb logcat -c
+k CHANNEL_UP; sleep 2; A=$(lastplay); k CHANNEL_DOWN; sleep 2; B=$(lastplay)
+echo "CH+ -> $A, CH- -> $B"
+check '[ -n "$A" ] && [ -n "$B" ] && [ "$A" != "$B" ]' "CH+ et CH− changent de chaîne"
+k 2; sleep 3
+check '[ "$(lastplay)" = "2" ]' "touche 2 : chaîne n° 2"
+k 7; sleep 9; shot 07-chaine-indisponible
+check '[ "$(lastplay)" = "7" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
+k DPAD_DOWN; sleep 3
+check '[ "$(lastplay)" = "1" ]' "depuis la chaîne en panne, ▼ zappe (retour à la n° 1, liste en boucle)"
+
+echo "=== 8. Touche maintenue : un seul changement"
+sleep 2; P0=$(plays)
+adb shell input keyevent --longpress DPAD_DOWN; sleep 2
+echo "changements pour un appui long : $(( $(plays) - P0 ))"
+check '[ $(( $(plays) - P0 )) -eq 1 ]' "▼ maintenu : un seul changement de chaîne (pas de rafale)"
+
+echo "=== 9. 100 changements de chaîne"
+PID0="$(adb shell pidof $APP | tr -d '\r')"
+M0=$(pss); echo "mémoire avant (PSS, Ko) : $M0"
+adb logcat -c
+for i in $(seq 1 100); do k DPAD_DOWN; sleep 1.4; done
+sleep 4
+M1=$(pss); echo "mémoire après (PSS, Ko) : $M1"
+PID1="$(adb shell pidof $APP | tr -d '\r')"
+check '[ -n "$PID1" ] && [ "$PID0" = "$PID1" ]' "100 changements de chaîne sans plantage ni redémarrage de l'appli"
+perf | grep zap_first_frame_ms | sed 's/.*zap_first_frame_ms=\([0-9]*\).*/\1/' | sort -n > /tmp/zaps.txt
+N=$(wc -l < /tmp/zaps.txt)
+if [ "$N" -gt 0 ]; then
+  MED=$(awk '{a[NR]=$1} END{print a[int((NR+1)/2)]}' /tmp/zaps.txt)
+  P90=$(awk '{a[NR]=$1} END{i=int(NR*0.9); if(i<1)i=1; print a[i]}' /tmp/zaps.txt)
+  MAX=$(tail -1 /tmp/zaps.txt); MIN=$(head -1 /tmp/zaps.txt)
+  echo "MESURE zapping : $N images affichées, médiane ${MED} ms, 90 % sous ${P90} ms, min ${MIN} ms, max ${MAX} ms"
+fi
+echo "MESURE mémoire PSS : avant ${M0} Ko, après ${M1} Ko"
+EXPECT=$(lastframe); echo "dernière chaîne affichée : $EXPECT"
+
+echo "=== 10. Retour"
+adb logcat -c
+k DPAD_CENTER; sleep 1.2; k BACK; sleep 1.5
+check 'perf | grep -q "menu_closed reason=back" && resumed | grep -q SimpleTvActivity' "menu ouvert : Retour ferme le menu sans quitter"
+k BACK; sleep 2.5
+check '! resumed | grep -q "ma.laplateforme.benditv"' "menu fermé : Retour quitte BendiTV"
+
+echo "=== 11. Persistance"
+start_app 8
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "relance : mode simplifié et dernière chaîne regardée ($EXPECT)"
+perf | grep launch
+adb shell am force-stop "$APP"; start_app 8
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après arrêt forcé : même chaîne ($EXPECT)"
+perf | grep launch
+adb install -r out/v7.apk >/dev/null; start_app 8
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après réinstallation de l'APK par-dessus : réglages et chaîne conservés"
+adb reboot; sleep 5; adb wait-for-device
+for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
+sleep 15
+adb shell svc power stayon true; adb shell input keyevent WAKEUP
+start_app 10
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après redémarrage complet de l'émulateur : mode simplifié et même chaîne"
+perf | grep launch
+adb shell am force-stop "$APP"
+
+echo "=== 12. Accès administrateur"
+t SimpleModeTest#admin && ok "OK maintenu 5 s, séquence ◀◀◀▶▶▶, PIN, menu administrateur, réglages, mode complet temporaire" || ko "accès administrateur"
+adb shell am force-stop "$APP"; start_app 8
+check 'resumed | grep -q SimpleTvActivity' "mode complet temporaire : la relance revient au mode simplifié"
+adb shell am force-stop "$APP"
+t SimpleModeTest#creationScreens && ok "création du PIN : PIN trop simple refusé" || ko "écran de création du PIN"
+adb shell am force-stop "$APP"
+t SimpleModeTest#lockout && ok "5 PIN faux : attente de 30 s, bon PIN refusé pendant l'attente" || ko "attente après PIN faux"
+adb shell am force-stop "$APP"
+t SimpleModeTest#lockoutAfterRestart && ok "attente conservée après arrêt forcé ; code de récupération puis bon PIN acceptés" || ko "attente après redémarrage et récupération"
+adb shell am force-stop "$APP"
+t SimpleModeTest#noChannels && ok "aucune chaîne : message « Aucune chaîne disponible. Contactez votre administrateur. »" || ko "message aucune chaîne"
+adb shell am force-stop "$APP"
+t SimpleModeTest#disable && ok "désactivation après confirmation, sélection conservée" || ko "désactivation"
+adb shell am force-stop "$APP"; start_app 8
+check 'resumed | grep -q HomeActivity' "après désactivation : BendiTV s'ouvre en mode complet"
+
+adb logcat -d -s System.out:I | tr -d '\r' | grep "BENDITV-SIMPLE" | sed 's/^.*BENDITV-SIMPLE/BENDITV-SIMPLE/' > out/journal.txt || true
+cat out/journal.txt
+mkdir -p out/shots
+adb pull /data/local/tmp/shots out/shots >/dev/null
+adb pull /sdcard/demo.mp4 out/demo.mp4 >/dev/null 2>&1 || echo "vidéo de démonstration non enregistrée"
+echo "BILAN : $PASS vérifications réussies, $FAIL en échec"
+exit 0

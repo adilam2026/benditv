@@ -124,7 +124,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         longFired = true
         openAdmin()
     }
-    private val autoCloseRunnable = Runnable { closeMenu() }
+    private var menuShown = false
+    private val autoCloseRunnable = Runnable { closeMenu("timeout") }
     private val hideBannerRunnable = Runnable { banner.visibility = View.GONE }
     private val showLoadingRunnable = Runnable { loading.visibility = View.VISIBLE }
     private val loadRunnable = Runnable { loadCurrent() }
@@ -150,7 +151,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    menu.visibility == View.VISIBLE -> closeMenu()
+                    menuShown -> closeMenu("back")
                     // Retour : on quitte BendiTV. Au prochain lancement, le mode simplifié revient.
                     else -> finish()
                 }
@@ -257,6 +258,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         handler.removeCallbacks(showLoadingRunnable)
         handler.postDelayed(showLoadingRunnable, 700)
         refreshMenuMarks()
+        Log.i(PERF, "play ch=${index + 1} kind=$kind")
         if (kind == ZAP_KEY && mode.zapBanner) showBanner(items[index])
         handler.removeCallbacks(loadRunnable)
         // Zapping rapide : seule la dernière chaîne demandée est ouverte (un seul flux à la fois).
@@ -309,9 +311,9 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         if (!firstFrameSeen) {
             firstFrameSeen = true
             val sinceProcess = if (Build.VERSION.SDK_INT >= 24) now - Process.getStartElapsedRealtime() else -1
-            Log.i(PERF, "launch_first_frame_ms=${now - createdAt} since_process_ms=$sinceProcess")
+            Log.i(PERF, "launch_first_frame_ms=${now - createdAt} since_process_ms=$sinceProcess ch=${index + 1}")
         } else {
-            Log.i(PERF, "zap_first_frame_ms=${now - zapStartedAt} zaps=$zapCount")
+            Log.i(PERF, "zap_first_frame_ms=${now - zapStartedAt} zaps=$zapCount ch=${index + 1}")
         }
     }
 
@@ -332,6 +334,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
         currentIssue = kind
+        Log.i(PERF, "issue ch=${index + 1} kind=$kind")
         val item = items.getOrNull(index)
         val now = System.currentTimeMillis()
         val expired = item != null && ((item.src.expiresAt in 1 until now) || item.src.lastErrorKind == "expired")
@@ -394,7 +397,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
-        val menuOpen = menu.visibility == View.VISIBLE
+        val menuOpen = menuShown
         if (down && menuOpen) scheduleAutoClose()
 
         when (code) {
@@ -481,7 +484,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         if (n != null && n in 1..items.size && n - 1 != index) {
             zapCount++
             play(n - 1, ZAP_KEY)
-            if (menu.visibility == View.VISIBLE) { focus = index; renderFocus() }
+            if (menuShown) { focus = index; renderFocus() }
         }
     }
 
@@ -491,6 +494,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         if (items.isEmpty() || adminOpen) return
         focus = index
         refreshMenuMarks()
+        menuShown = true
+        menu.animate().cancel()
         menu.visibility = View.VISIBLE
         menu.alpha = 0f
         menu.translationX = -Ui.dpf(this, 28f)
@@ -502,11 +507,13 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         scheduleAutoClose()
     }
 
-    private fun closeMenu() {
+    private fun closeMenu(reason: String = "ok") {
         handler.removeCallbacks(autoCloseRunnable)
-        if (menu.visibility != View.VISIBLE) return
+        if (!menuShown) return
+        menuShown = false
+        Log.i(PERF, "menu_closed reason=$reason")
         menu.animate().alpha(0f).translationX(-Ui.dpf(this, 28f)).setDuration(120)
-            .withEndAction { menu.visibility = View.GONE }.start()
+            .withEndAction { if (!menuShown) menu.visibility = View.GONE }.start()
     }
 
     private fun scheduleAutoClose() {
