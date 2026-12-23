@@ -211,6 +211,7 @@ reboot_wait; sleep 25
 R="$(resumed)"; echo "$R"; perf
 check 'perf | grep -q "autostart reason=boot allowed=false" && ! echo "$R" | grep -q "ma.laplateforme.benditv"' "Android 11 sans l'autorisation : BendiTV ne force pas l'ouverture, la box démarre sur l'accueil"
 adb shell appops set "$APP" SYSTEM_ALERT_WINDOW allow
+adb shell appops write-settings   # Android n'écrit les autorisations sur disque qu'après un délai : on force l'écriture avant le redémarrage
 echo "autorisation accordée : $(OVL)"
 reboot_wait
 T0=$(date +%s); wait_frame 40; T1=$(date +%s)

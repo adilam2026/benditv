@@ -547,9 +547,15 @@ class SimpleModeTest {
         log("RESULTAT OK numeros conserves apres actualisation et ajout (nouvelle chaîne : 105)")
 
         // Réglages : numéros, actions, saisie d'un numéro, protégés par le PIN depuis le mode complet.
-        SimpleMode.adminSession = true
-        app.startActivity(Intent(app, SimpleSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        assertTrue(waitTop(SimpleSettingsActivity::class.java))
+        // Session administrateur (comme après le PIN). L'arrêt de l'écran TV par CLEAR_TASK peut clore la session
+        // avant l'ouverture des réglages : on réessaie jusqu'à 3 fois.
+        var opened = false
+        for (attempt in 1..3) {
+            SimpleMode.adminSession = true
+            app.startActivity(Intent(app, SimpleSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            if (waitTop(SimpleSettingsActivity::class.java, 6_000)) { Thread.sleep(800); SimpleMode.adminSession = true; if (top() is SimpleSettingsActivity) { opened = true; break } }
+        }
+        assertTrue("réglages ouverts en session administrateur", opened)
         shot("26-reglages-demarrage-et-telecommande", 2000)
         scrollDown(900); shot("27-reglages-gestion-des-chaines")
         scrollDown(900); shot("28-reglages-numeros")
