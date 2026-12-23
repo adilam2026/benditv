@@ -126,7 +126,8 @@ class SimpleModeTest {
     /** Clic par l'accessibilité (trouve aussi les textes des fenêtres de dialogue). */
     private fun clickNode(text: String): Boolean {
         val root = instr.uiAutomation.rootInActiveWindow ?: return false
-        var node = root.findAccessibilityNodeInfosByText(text).firstOrNull()
+        val found = root.findAccessibilityNodeInfosByText(text)
+        var node = found.firstOrNull { it.text?.toString()?.trim() == text } ?: found.firstOrNull()
         while (node != null && !node.isClickable) node = node.parent
         val done = node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true
         Thread.sleep(2000)
@@ -252,6 +253,14 @@ class SimpleModeTest {
         log("RESULTAT OK setup")
     }
 
+    /** Règle la fermeture automatique du menu (argument -e timeout N). */
+    @Test
+    fun setTimeout() {
+        val v = InstrumentationRegistry.getArguments().getString("timeout")?.toIntOrNull() ?: 8
+        mode.menuTimeoutSec = v
+        log("fermeture automatique du menu : $v s")
+    }
+
     // ------------------------------------------------------------------ 2. accès administrateur
 
     @Test
@@ -291,7 +300,8 @@ class SimpleModeTest {
         scrollDown(1200); shot("13-reglages-mode-simplifie-5")
         // Actions sur une chaîne de la sélection.
         if (clickNode("Kids Club")) { shot("14-actions-sur-une-chaine"); pressBack() }
-        instr.runOnMainSync { findView(top()!!.window.decorView) { v -> v is android.widget.ScrollView && v.isShown }?.scrollTo(0, 0) }
+        val settings = top()!!
+        instr.runOnMainSync { findView(settings.window.decorView) { v -> v is android.widget.ScrollView && v.isShown }?.scrollTo(0, 0) }
         Thread.sleep(800)
         if (clickNode("Ajouter des chaînes")) {
             shot("15-choix-des-chaines", 2500)

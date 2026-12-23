@@ -14,6 +14,8 @@ t() {
   echo "$out" | grep -v "^INSTRUMENTATION_STATUS" | head -60
   echo "$out" | grep -q "OK (1 test)"
 }
+# Règle la fermeture automatique du menu (relance le processus de l'appli).
+timeout_menu() { adb shell am instrument -w -e timeout "$1" -e class "ma.laplateforme.benditv.SimpleModeTest#setTimeout" "$RUNNER" | tr -d '\r' | grep -E "OK \(|FAIL" || true; }
 vcode() { adb shell dumpsys package "$APP" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
 resumed() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E "mResumedActivity|topResumedActivity" || true; }
 shot() { adb shell screencap -p "/data/local/tmp/shots/$1.png"; echo "capture $1"; }
@@ -61,6 +63,9 @@ adb shell chmod -R 755 /data/local/tmp/real
 t SimpleModeTest#setup && ok "sélection de 7 chaînes sur 2 playlists, PIN haché, mode activé" || ko "configuration"
 
 echo "=== 4. Démarrage direct"
+# Sur cet émulateur, chaque touche simulée met plusieurs secondes à arriver : menu laissé ouvert 30 s pour les étapes 4-5,
+# puis remis à 8 s (valeur par défaut) pour vérifier la fermeture automatique à l'étape 6.
+timeout_menu 30
 adb shell am force-stop "$APP"
 start_app 8
 R="$(resumed)"; echo "$R"; perf
@@ -69,7 +74,7 @@ check '[ "$(lastframe)" = "1" ]' "première utilisation : première chaîne de l
 shot 01-plein-ecran
 
 echo "=== 5. Menu latéral et télécommande"
-adb shell "screenrecord --time-limit 36 --bit-rate 4000000 /sdcard/demo.mp4" &
+adb shell "screenrecord --time-limit 50 --bit-rate 4000000 /sdcard/demo.mp4" &
 REC=$!
 sleep 2
 k DPAD_CENTER; sleep 1.2; shot 02-menu-sur-la-video
@@ -90,20 +95,26 @@ wait "$REC" 2>/dev/null || true
 perf | grep menu_open_ms
 
 echo "=== 6. Fermeture automatique (8 s par défaut)"
+adb shell am force-stop "$APP"
+timeout_menu 8
+start_app 8
 adb logcat -c
-k DPAD_CENTER; sleep 6
-check '! perf | grep -q "menu_closed"' "menu encore ouvert après 6 s"
-sleep 4
-check 'perf | grep -q "menu_closed reason=timeout"' "menu fermé automatiquement après 8 s"
+k DPAD_CENTER; sleep 14
+adb logcat -d -v epoch -s BendiPerf:I | tr -d '\r' | grep -E "menu_open_ms|menu_closed"
+T0=$(adb logcat -d -v epoch -s BendiPerf:I | tr -d '\r' | grep -m1 "menu_open_ms" | awk '{print $1}')
+T1=$(adb logcat -d -v epoch -s BendiPerf:I | tr -d '\r' | grep -m1 "menu_closed reason=timeout" | awk '{print $1}')
+DT=$(awk -v a="$T0" -v b="$T1" 'BEGIN{ if (a=="" || b=="") print -1; else printf "%.1f", b-a }')
+echo "MESURE fermeture automatique : ${DT} s après l'ouverture du menu"
+check 'awk -v d="$DT" "BEGIN{exit !(d>=7.5 && d<=9)}"' "menu fermé automatiquement 8 s après son ouverture (mesuré : ${DT} s)"
 
 echo "=== 7. Touches CH+ / CH− et chiffres"
 adb logcat -c
 k CHANNEL_UP; sleep 2; A=$(lastplay); k CHANNEL_DOWN; sleep 2; B=$(lastplay)
 echo "CH+ -> $A, CH- -> $B"
 check '[ -n "$A" ] && [ -n "$B" ] && [ "$A" != "$B" ]' "CH+ et CH− changent de chaîne"
-k 2; sleep 3
+k KEYCODE_2; sleep 4
 check '[ "$(lastplay)" = "2" ]' "touche 2 : chaîne n° 2"
-k 7; sleep 9; shot 07-chaine-indisponible
+k KEYCODE_7; sleep 10; shot 07-chaine-indisponible
 check '[ "$(lastplay)" = "7" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
 k DPAD_DOWN; sleep 3
 check '[ "$(lastplay)" = "1" ]' "depuis la chaîne en panne, ▼ zappe (retour à la n° 1, liste en boucle)"
