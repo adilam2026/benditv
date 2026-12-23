@@ -1,7 +1,7 @@
 name: Mode Récepteur sur émulateur Android TV
 
 # Émulateur Android TV 11 (x86, 1080p) : ce n'est pas une Mi Box physique.
-# Vérifie la mise à jour 3.2 -> 3.3, puis le mode Récepteur : démarrage direct, menu latéral,
+# Vérifie la mise à jour 3.3 -> 3.3.1, puis le mode Récepteur : démarrage direct, menu latéral,
 # télécommande, incidents, 100 changements de chaîne, persistance (arrêt forcé, réinstallation, redémarrage),
 # accès administrateur, PIN et désactivation. Captures, courte vidéo et mesures dans le journal.
 # APK signés avec une clé jetable créée pour l'occasion : jamais publiés, jamais destinés à la famille.
@@ -23,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 3.2 (version 8) et 3.3 (version 9), x86, clé jetable
+      - name: APK 3.3 (version 9) et 3.3.1 (version 10), x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -34,13 +34,13 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 8 = le code exact de la 3.2 publiée (commit fe0c9f6).
-          git fetch --no-tags --depth=1 origin fe0c9f6632036f1d54c5270dc7688e710efea9f3
-          git worktree add "$RUNNER_TEMP/prev" fe0c9f6632036f1d54c5270dc7688e710efea9f3
-          (cd "$RUNNER_TEMP/prev" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=8 assembleRelease assembleReleaseAndroidTest)
+          # Version 9 = le code exact de la 3.3 publiée (commit 9f4736f).
+          git fetch --no-tags --depth=1 origin 9f4736f1cc4b8d2594f01d15f028b6d62043d265
+          git worktree add "$RUNNER_TEMP/prev" 9f4736f1cc4b8d2594f01d15f028b6d62043d265
+          (cd "$RUNNER_TEMP/prev" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=9 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/release/app-release.apk out/prev.apk
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/androidTest/release/*.apk out/test-prev.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=9 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/cur.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
-      - name: APK 3.3 (version 9), x86, clé jetable
+      - name: APK 3.3.1 (version 10), x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -111,7 +111,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=9 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/cur.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"

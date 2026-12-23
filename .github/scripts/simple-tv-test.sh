@@ -43,10 +43,10 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
 adb shell chmod 777 /data/local/tmp/shots
 
-echo "=== 1. Mise à jour 3.2 -> 3.3"
-adb install out/prev.apk >/dev/null && ok "3.2 installée (versionCode $(vcode))" || ko "installation de la 3.2"
+echo "=== 1. Mise à jour 3.3 -> 3.3.1"
+adb install out/prev.apk >/dev/null && ok "3.3 installée (versionCode $(vcode))" || ko "installation de la 3.3"
 adb install out/test-prev.apk >/dev/null
-t UpgradeTest#seed && ok "3.2 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.2"
+t UpgradeTest#seed && ok "3.3 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.3"
 
 echo "=== 2. Par défaut : mode complet"
 start_app 8
@@ -54,13 +54,13 @@ R="$(resumed)"; echo "$R"
 check 'echo "$R" | grep -q HomeActivity' "mode Récepteur désactivé par défaut : BendiTV s'ouvre normalement"
 adb shell am force-stop "$APP"
 
-# Mode Récepteur configuré sur la 3.2 (7 chaînes, PIN, lancement au démarrage et reprise après veille), puis mise à jour.
+# Mode Récepteur configuré sur la 3.3 (7 chaînes, PIN, lancement au démarrage et reprise après veille), puis mise à jour.
 for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
 adb shell chmod -R 755 /data/local/tmp/real
-t SimpleModeTest#setup >/dev/null && setauto true true >/dev/null && echo "3.2 : mode Récepteur configuré" || echo "3.2 : configuration du mode Récepteur incomplète"
+t SimpleModeTest#setup >/dev/null && setauto true true >/dev/null && echo "3.3 : mode Récepteur configuré" || echo "3.3 : configuration du mode Récepteur incomplète"
 adb shell am force-stop "$APP"
-adb install -r out/cur.apk >/dev/null && ok "3.3 installée par-dessus la 3.2" || ko "mise à jour vers la 3.3"
-check '[ "$(vcode)" = "9" ]' "versionCode 9 après la mise à jour (même identifiant, même clé)"
+adb install -r out/cur.apk >/dev/null && ok "3.3.1 installée par-dessus la 3.3" || ko "mise à jour vers la 3.3.1"
+check '[ "$(vcode)" = "10" ]' "versionCode 10 après la mise à jour (même identifiant, même clé)"
 adb install -r out/test-cur.apk >/dev/null
 t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"
 t SimpleModeTest#receiverKept && ok "après mise à jour : mode Récepteur, 7 chaînes et numéros, lancement au démarrage, reprise après veille et PIN conservés" || ko "mode Récepteur conservé après mise à jour"

@@ -3,12 +3,17 @@ package ma.laplateforme.benditv.data.source
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import ma.laplateforme.benditv.data.db.PinnedGroupEntity
@@ -44,6 +49,47 @@ data class SourceForm(
 }
 
 data class Outcome(val ok: Boolean, val message: String, val details: List<String> = emptyList())
+
+/**
+ * Premier import d'une nouvelle playlist, suivi pas à pas.
+ * [live] se termine dès que les chaînes en direct sont enregistrées (ou dès l'échec) ;
+ * les films et séries continuent ensuite en arrière-plan jusqu'à [finished].
+ * [progress] décrit l'étape en cours ; [progressAt] avance à chaque progrès réel.
+ */
+class FirstImport internal constructor() {
+    val live = CompletableDeferred<Outcome>()
+    val finished = CompletableDeferred<Outcome>()
+    @Volatile var progress: String = "Connexion au serveur…"
+        private set
+    @Volatile var progressAt: Long = System.currentTimeMillis()
+        private set
+    val startedAt: Long = System.currentTimeMillis()
+    private var abandoned = false
+
+    internal fun step(text: String) {
+        progress = text
+        progressAt = System.currentTimeMillis()
+    }
+
+    /** Abandon par l'écran qui attend (délai dépassé). Faux si le direct était déjà prêt. */
+    @Synchronized fun abandon(): Boolean {
+        if (live.isCompleted) return false
+        abandoned = true
+        return true
+    }
+
+    @Synchronized internal fun liveReady(o: Outcome): Boolean {
+        if (abandoned) return false
+        liveOk = o.ok
+        live.complete(o)
+        return true
+    }
+
+    private var liveOk = false
+    @Synchronized internal fun liveSucceeded() = liveOk
+
+    @Synchronized internal fun isAbandoned() = abandoned
+}
 
 /** Session de l'utilisateur : profil courant et masquage des catégories adultes. */
 object Session {
@@ -149,13 +195,22 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
      * valide et les favoris restent intacts. Pour Xtream, le direct est validé d'abord
      * (utilisable tout de suite), puis les films et séries sont importés.
      */
-    suspend fun refresh(sourceId: Long): Outcome = withContext(Dispatchers.IO) {
+    suspend fun refresh(
+        sourceId: Long,
+        progress: ((String) -> Unit)? = null,
+        exclusive: Boolean = true,
+        onLiveReady: ((Outcome) -> Unit)? = null,
+    ): Outcome = withContext(Dispatchers.IO) {
         if (sourceId in _refreshing.value) return@withContext Outcome(false, "Actualisation déjà en cours.")
         _refreshing.update { it + sourceId }
         try {
-            refreshMutex.lock()
+            if (!exclusive) return@withContext doRefresh(sourceId, progress, onLiveReady)
+            if (!refreshMutex.tryLock()) {
+                progress?.invoke("En attente de la fin d'une autre actualisation…")
+                refreshMutex.lock()
+            }
             try {
-                doRefresh(sourceId)
+                doRefresh(sourceId, progress, onLiveReady)
             } finally {
                 refreshMutex.unlock()
             }
@@ -164,7 +219,62 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         }
     }
 
-    private suspend fun doRefresh(sourceId: Long): Outcome {
+    /**
+     * Premier import d'une playlist qui vient d'être enregistrée (ajout par QR code ou à la télécommande).
+     * Il tourne dans [scope] (celui de l'application), sans attendre une autre actualisation : l'écran
+     * d'ajout ne reste jamais bloqué derrière l'actualisation d'une autre playlist. En cas d'échec avant
+     * le direct, ou d'abandon, la playlist est supprimée : rien n'est gardé.
+     */
+    fun firstImport(scope: CoroutineScope, sourceId: Long): FirstImport {
+        val imp = FirstImport()
+        scope.launch(Dispatchers.IO) {
+            val r = try {
+                refresh(sourceId, progress = { imp.step(it) }, exclusive = false, onLiveReady = { imp.liveReady(it) })
+            } catch (e: CancellationException) {
+                Outcome(false, "Import interrompu.")
+            } catch (t: Throwable) {
+                SafeLog.w("Premier import échoué : ${t.javaClass.simpleName}")
+                Outcome(false, userMessage(t))
+            }
+            if (!imp.liveSucceeded()) {
+                runCatching { deleteSource(sourceId) }
+                imp.live.complete(Outcome(false, r.message.removePrefix("Échec de l'actualisation : ").ifBlank { "Import interrompu." }))
+            }
+            imp.finished.complete(r)
+        }
+        return imp
+    }
+
+    /**
+     * Attend que le direct soit prêt, en appelant [onTick] chaque seconde (étape, secondes écoulées).
+     * Renvoie une erreur claire si plus rien n'avance pendant [stallMs] ou si l'ensemble dépasse [maxMs] :
+     * l'écran ne peut donc jamais rester indéfiniment sur « chargement ».
+     */
+    suspend fun awaitLive(
+        imp: FirstImport,
+        stallMs: Long = IMPORT_STALL_MS,
+        maxMs: Long = IMPORT_MAX_MS,
+        onTick: (String, Int) -> Unit,
+    ): Outcome {
+        while (!imp.live.isCompleted) {
+            val now = System.currentTimeMillis()
+            val stalled = now - imp.progressAt > stallMs
+            val tooLong = now - imp.startedAt > maxMs
+            if ((stalled || tooLong) && imp.abandon()) {
+                SafeLog.w("Premier import abandonné : ${if (stalled) "aucun progrès" else "trop long"}")
+                return Outcome(
+                    false,
+                    if (stalled) "Le serveur de la playlist ne répond plus depuis ${stallMs / 1000} secondes. Vérifie l'adresse et ta connexion, puis réessaie."
+                    else "Le chargement dépasse ${maxMs / 60_000} minutes : le serveur est trop lent ou la playlist trop grande pour cet appareil. Réessaie plus tard.",
+                )
+            }
+            onTick(imp.progress, ((now - imp.startedAt) / 1000).toInt())
+            delay(1000)
+        }
+        return imp.live.await()
+    }
+
+    private suspend fun doRefresh(sourceId: Long, progress: ((String) -> Unit)?, onLiveReady: ((Outcome) -> Unit)?): Outcome {
         val src = sources.get(sourceId) ?: return Outcome(false, "Source introuvable.")
         val newGen = src.generation + 1
         val newVodGen = src.vodGeneration + 1
@@ -172,7 +282,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         vod.deleteGeneration(sourceId, newVodGen)
         vod.deleteEpisodeGeneration(sourceId, newVodGen)
         val result = try {
-            importInto(src, newGen, newVodGen, dryRun = false)
+            importInto(src, newGen, newVodGen, dryRun = false, progress = progress)
         } catch (e: Exception) {
             channels.deleteGeneration(sourceId, newGen)
             vod.deleteGeneration(sourceId, newVodGen)
@@ -207,20 +317,28 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                 sources.commitVod(sourceId, newVodGen, result.movies, result.series)
             }
         }
+        val vodPending = !result.vodDone && SourceType.of(src.type) == SourceType.XTREAM
+        if (onLiveReady != null) {
+            val liveText = if (vodPending) result.summary else result.summary +
+                if (result.movies + result.series > 0) ", ${result.movies} films et ${result.series} séries" else ""
+            onLiveReady(Outcome(true, liveText, result.samples))
+        }
         var vodNote = ""
-        if (!result.vodDone && SourceType.of(src.type) == SourceType.XTREAM) {
+        if (vodPending) {
             // Deuxième temps : films et séries, sans bloquer le direct déjà disponible.
             vodNote = try {
-                val (m, s) = importXtreamVod(src, newVodGen)
+                val (m, s) = importXtreamVod(src, newVodGen, progress)
                 db.withTransaction {
                     vod.deleteOtherGenerations(sourceId, newVodGen)
                     vod.deleteOtherEpisodes(sourceId, newVodGen)
                     sources.commitVod(sourceId, newVodGen, m, s)
                 }
+                progress?.invoke(if (m + s > 0) "Films et séries chargés : ${Text.thousands(m)} films et ${Text.thousands(s)} séries" else "Films et séries : aucun sur ce compte")
                 if (m + s > 0) ", $m films et $s séries" else ""
             } catch (e: Exception) {
                 vod.deleteGeneration(sourceId, newVodGen)
                 SafeLog.w("Films et séries non importés : ${e.javaClass.simpleName}")
+                progress?.invoke("Films et séries non chargés : " + userMessage(e).removeSuffix("."))
                 ". Films et séries non chargés : " + userMessage(e)
             }
         } else if (result.vodDone && result.movies + result.series > 0) {
@@ -273,7 +391,10 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                 if (errors > 0) ", $errors ligne${if (errors > 1) "s" else ""} ignorée${if (errors > 1) "s" else ""}" else ""
     }
 
-    private fun importInto(src: SourceEntity, gen: Int, vodGen: Int, dryRun: Boolean, plainUrl: String? = null): ImportResult {
+    private fun importInto(
+        src: SourceEntity, gen: Int, vodGen: Int, dryRun: Boolean, plainUrl: String? = null,
+        progress: ((String) -> Unit)? = null,
+    ): ImportResult {
         val type = SourceType.of(src.type)
         val location = plainUrl ?: Crypto.decrypt(src.urlEnc)
             ?: throw SourceException.Format("Identifiants illisibles : modifiez la source et ressaisissez-les.")
@@ -288,6 +409,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             )
             index++
             if (batch.size >= BATCH) flush(batch)
+            if (index % PROGRESS_STEP == 0) progress?.invoke("Chaînes reçues : ${Text.thousands(index)}")
         }
 
         when (type) {
@@ -295,8 +417,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                 val user = Crypto.decrypt(src.usernameEnc) ?: ""
                 val pass = Crypto.decrypt(src.passwordEnc) ?: ""
                 val client = XtreamClient(location, user, pass)
+                progress?.invoke("Connexion au serveur Xtream…")
                 val acc = client.authenticate()
+                progress?.invoke("Compte vérifié. Lecture des catégories…")
                 val cats = client.categories()
+                progress?.invoke("Téléchargement de la liste des chaînes…")
                 val catName = cats.associate { it.id to it.name }
                 val catOrder = cats.withIndex().associate { it.value.id to it.index }
                 var errors = 0
@@ -320,8 +445,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             SourceType.STALKER -> {
                 val mac = Crypto.decrypt(src.usernameEnc) ?: ""
                 val client = StalkerClient(location, mac)
+                progress?.invoke("Connexion au portail…")
                 client.token(forceNew = true)
+                progress?.invoke("Portail joignable. Lecture des catégories…")
                 val genres = client.genres()
+                progress?.invoke("Téléchargement de la liste des chaînes…")
                 val genreName = genres.associate { it.id to it.title }
                 val genreOrder = genres.withIndex().associate { it.value.id to it.index }
                 var errors = 0
@@ -364,10 +492,13 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                 db.runInTransaction(Runnable { vod.insertEpisodesBlocking(copy) })
             }
         }
+        progress?.invoke("Téléchargement de la playlist…")
         val (stream, base) = openPlaylist(type, location)
+        var read = 0
         val stats = stream.use { input ->
             val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 64 * 1024)
             M3uParser.parse(reader, base) { c ->
+                if (++read % PROGRESS_STEP == 0) progress?.invoke("Éléments lus : ${Text.thousands(read)}")
                 when (VodClassifier.kindOf(c.url)) {
                     VodClassifier.Kind.MOVIE -> {
                         movies++
@@ -424,7 +555,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     }
 
     /** Films et séries d'un compte Xtream, écrits dans la génération [vodGen]. */
-    private fun importXtreamVod(src: SourceEntity, vodGen: Int): Pair<Int, Int> {
+    private fun importXtreamVod(src: SourceEntity, vodGen: Int, progress: ((String) -> Unit)? = null): Pair<Int, Int> {
         val client = xtream(src)
         val batch = ArrayList<VodEntity>(BATCH)
         fun push(v: VodEntity) {
@@ -451,6 +582,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                     ), m.genre)
                 )
                 movies++
+                if (movies % PROGRESS_STEP == 0) progress?.invoke("Films reçus : ${Text.thousands(movies)}")
             }
         }.onFailure { if (it is SourceException.Auth) throw it }
         var series = 0
@@ -470,6 +602,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                     ), s.genre)
                 )
                 series++
+                if (series % PROGRESS_STEP == 0) progress?.invoke("Séries reçues : ${Text.thousands(series)}")
             }
         }.onFailure { if (it is SourceException.Auth) throw it }
         if (batch.isNotEmpty()) db.runInTransaction(Runnable { vod.insertAllBlocking(ArrayList(batch)) })
@@ -623,6 +756,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     companion object {
         private const val BATCH = 500
+        private const val PROGRESS_STEP = 500
+        /** Premier import : abandon si rien n'avance pendant ce délai (plus long que le délai de lecture réseau). */
+        @Volatile var IMPORT_STALL_MS = 90_000L
+        /** Premier import : durée maximale avant que le direct soit prêt. */
+        @Volatile var IMPORT_MAX_MS = 8 * 60_000L
         const val STALE_CATALOG_MS = 12 * 3600_000L
         const val STALKER_PREFIX = "stalker:"
         const val XTREAM_MOVIE_PREFIX = "xm:"

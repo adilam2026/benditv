@@ -337,13 +337,14 @@ class AddPlaylistActivity : AppCompatActivity() {
                 val sec = PlaylistLock.newSecret(pin)
                 app.catalog.setPrivate(id, true, sec.hash, sec.salt)
             }
-            status.text = "Chargement des chaînes, films et séries… Un grand catalogue peut prendre une minute."
-            val r = app.catalog.refresh(id)
+            // Le direct suffit pour continuer : les films et séries se chargent ensuite en arrière-plan.
+            // L'étape en cours et le temps écoulé s'affichent ; l'import est abandonné s'il n'avance plus.
+            val imp = app.catalog.firstImport(app.appScope, id)
+            val r = app.catalog.awaitLive(imp) { stepText, seconds -> status.text = "$stepText (${seconds} s)" }
             progress.visibility = View.GONE
             connect.isEnabled = true
             if (!r.ok) {
-                // Rien n'est conservé après un échec : l'utilisateur corrige et réessaie.
-                app.catalog.deleteSource(id)
+                // Rien n'est conservé après un échec (la playlist est déjà supprimée) : l'utilisateur corrige et réessaie.
                 status.setTextColor(Ui.color(this@AddPlaylistActivity, R.color.danger))
                 status.text = r.message.removePrefix("Échec de l'actualisation : ")
                 connect.requestFocus()

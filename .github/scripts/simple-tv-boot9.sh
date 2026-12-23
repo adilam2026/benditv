@@ -29,7 +29,7 @@ reboot_wait() {
 adb shell getprop ro.build.version.release
 adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
-adb install out/cur.apk >/dev/null && ok "3.3 installée" || ko "installation"
+adb install out/cur.apk >/dev/null && ok "3.3.1 installée" || ko "installation"
 adb install out/test-cur.apk >/dev/null
 for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
 adb shell chmod -R 755 /data/local/tmp/real

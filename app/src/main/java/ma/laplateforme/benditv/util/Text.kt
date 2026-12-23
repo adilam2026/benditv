@@ -16,6 +16,14 @@ object Text {
 
     /** Clé stable d'une chaîne M3U : survit au changement de jeton dans l'URL du flux. */
     fun channelKey(name: String, group: String): String = "n:" + norm(name) + "|" + norm(group)
+
+    /** 12345 -> « 12 345 » (espace insécable). */
+    fun thousands(n: Int): String {
+        val s = n.toString()
+        val out = StringBuilder()
+        s.forEachIndexed { i, c -> if (i > 0 && (s.length - i) % 3 == 0) out.append('\u00A0'); out.append(c) }
+        return out.toString()
+    }
 }
 
 /**
