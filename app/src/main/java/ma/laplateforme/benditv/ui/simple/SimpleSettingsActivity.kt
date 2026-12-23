@@ -66,7 +66,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         if (!unlocked && AdminLock.hasPin(this) && !SimpleMode.adminSession && !intent.getBooleanExtra(EXTRA_FROM_SIMPLE, false)) {
             if (gateShown) return
             gateShown = true
-            PinDialog(this, PinDialog.Mode.AdminVerify, "Réglages du mode TV simplifié : saisis le PIN administrateur.",
+            PinDialog(this, PinDialog.Mode.AdminVerify, "Réglages du mode Récepteur : saisis le PIN administrateur.",
                 onCancel = { finish() }, onForgot = { recoverAtGate() }) {
                 unlocked = true
                 refresh()
@@ -141,15 +141,15 @@ class SimpleSettingsActivity : AppCompatActivity() {
         root.removeAllViews()
         val c = this
         val list = mode.channels
-        root.addView(Ui.title(c, "Mode TV simplifié", 26f))
+        root.addView(Ui.title(c, "Mode Récepteur", 26f))
         root.addView(Ui.text(c, "BendiTV comme un récepteur : la dernière chaîne en plein écran, OK pour la liste des chaînes. " +
             "Une seule application, rien d'autre à apprendre pour la personne qui regarde.", 14f, R.color.text_dim).apply {
             setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 8))
         })
 
         header("Démarrage")
-        row("act", "Mode TV simplifié : " + if (mode.enabled) "activé" else "désactivé") { toggleEnabled() }
-        if (!Device.isTv(c)) note("Le mode TV simplifié est prévu pour la télévision (Mi Box). Il peut être préparé ici.")
+        row("act", "Mode Récepteur : " + if (mode.enabled) "activé" else "désactivé") { toggleEnabled() }
+        if (!Device.isTv(c)) note("Le mode Récepteur est prévu pour la télévision (Mi Box). Il peut être préparé ici.")
         if (list.isEmpty() || !AdminLock.hasPin(c)) {
             note("Pour l'activer : au moins une chaîne autorisée et un PIN administrateur.")
         }
@@ -161,7 +161,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         }
         note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte BendiTV ou revient à l'accueil, " +
             "BendiTV ne se relance pas.")
-        if (mode.enabled) row("launch", "Lancer le mode simplifié maintenant") { launchSimple() }
+        if (mode.enabled) row("launch", "Lancer le mode Récepteur maintenant") { launchSimple() }
 
         header("Chaîne au démarrage")
         val fixedName = list.firstOrNull { it.id == mode.fixedId }?.let { "${SimpleTvActivity.numLabel(it.num)} ${it.name}" }
@@ -482,11 +482,12 @@ class SimpleSettingsActivity : AppCompatActivity() {
     private fun toggleEnabled() {
         if (mode.enabled) {
             AlertDialog.Builder(this)
-                .setTitle("Désactiver le mode TV simplifié ?")
-                .setMessage("BendiTV s'ouvrira en mode complet. La sélection et l'ordre des chaînes sont conservés.")
+                .setTitle("Désactiver le mode Récepteur ?")
+                .setMessage("BendiTV s'ouvrira en mode complet et ne se lancera plus au démarrage de la box. Les chaînes, leur ordre et leurs numéros sont conservés.")
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Désactiver") { _, _ ->
                     mode.enabled = false
+                    mode.autoStart = false
                     SimpleMode.adminSession = false
                     render()
                 }
@@ -494,7 +495,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
             return
         }
         if (mode.channels.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("Ajoute au moins une chaîne autorisée avant d'activer le mode simplifié.")
+            AlertDialog.Builder(this).setMessage("Ajoute au moins une chaîne autorisée avant d'activer le mode Récepteur.")
                 .setPositiveButton("Ajouter des chaînes") { _, _ -> ChannelPicker(this) { refresh() }.show() }
                 .setNegativeButton("Annuler", null).show()
             return
@@ -509,7 +510,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
 
     private fun confirmEnable() {
         AlertDialog.Builder(this)
-            .setTitle("Activer le mode TV simplifié ?")
+            .setTitle("Activer le mode Récepteur ?")
             .setMessage(ACCESS_HELP + "\n\nBendiTV s'ouvrira désormais directement sur la télévision, sur cet appareil.")
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Activer") { _, _ ->
@@ -546,7 +547,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_FROM_SIMPLE = "from_simple"
         const val ACCESS_HELP =
-            "Accès administrateur depuis la télévision : menu fermé, maintiens OK environ 5 secondes, " +
-                "puis saisis le PIN. Méthode de secours : ◀ ◀ ◀ puis ▶ ▶ ▶ en moins de 5 secondes."
+            "Accès administrateur depuis la télévision : appuie sur ◀ (flèche gauche), choisis « Administrer », " +
+                "puis saisis le PIN. Accès de secours : OK pour ouvrir « Mes chaînes », ◀ jusqu'au cadenas, puis OK."
     }
 }

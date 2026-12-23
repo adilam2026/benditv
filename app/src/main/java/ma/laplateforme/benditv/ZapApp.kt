@@ -80,6 +80,7 @@ class ZapApp : Application(), ImageLoaderFactory {
 
         override fun onActivityStarted(activity: Activity) {
             started++
+            if (started == 1) ma.laplateforme.benditv.simple.AdminSession.onAppVisible()
             if (activity is SimpleTvActivity || activity.isFinishing) return
             if (SimpleMode.mustRoute(activity)) {
                 activity.startActivity(
@@ -92,7 +93,11 @@ class ZapApp : Application(), ImageLoaderFactory {
 
         override fun onActivityStopped(activity: Activity) {
             started = (started - 1).coerceAtLeast(0)
-            if (started == 0 && !activity.isChangingConfigurations) SimpleMode.adminSession = false
+            if (started == 0 && !activity.isChangingConfigurations) {
+                // Mise en veille : la session administrateur continue. Retour jusqu'à la sortie : elle s'arrête.
+                val asleep = !(activity.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+                ma.laplateforme.benditv.simple.AdminSession.onAppHidden(asleep = asleep, finishing = activity.isFinishing)
+            }
         }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

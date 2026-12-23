@@ -77,7 +77,7 @@ object Nav {
 
     /** Accès administrateur temporaire au mode complet : bouton de retour toujours visible en haut. */
     private fun simpleReturnBar(activity: Activity): View = TextView(activity).apply {
-        text = "Accès administrateur temporaire  ·  Revenir au mode TV simplifié"
+        text = "Accès administrateur temporaire  ·  Revenir au mode Récepteur"
         setTextColor(ContextCompat.getColor(activity, R.color.on_accent))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(typeface, Typeface.BOLD)

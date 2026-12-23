@@ -57,12 +57,18 @@ import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.home.HomeActivity
 
 /**
- * Mode TV simplifié : BendiTV comme un ancien récepteur numérique.
+ * Mode Récepteur : BendiTV comme un récepteur numérique.
  *
  * - Au lancement : la dernière chaîne regardée, en plein écran, sans écran intermédiaire.
- * - OK : la liste « MES CHAÎNES » à gauche, par-dessus la vidéo (qui n'est jamais redimensionnée,
- *   déplacée ni relancée). Haut / Bas : chaîne précédente / suivante. Retour : quitter.
- * - Accès administrateur : OK maintenu 5 secondes (menu fermé) ou ◀◀◀ ▶▶▶, puis PIN.
+ * - Menu fermé : ▲ / ▼ chaîne précédente / suivante, OK la liste « MES CHAÎNES » (par-dessus la vidéo,
+ *   jamais redimensionnée ni relancée), ◀ la fenêtre « Mode Récepteur » (accès administrateur),
+ *   ▶ rien, Retour quitte BendiTV, chiffres accès direct, CH+ / CH− zapping.
+ * - Menu ouvert : ▲ / ▼ déplacent la sélection, OK lit la chaîne (ou ferme la liste sur la chaîne en cours),
+ *   ▶ ferme la liste, ◀ va au cadenas de l'en-tête, Retour ferme la liste.
+ * - Accès administrateur : fenêtre de confirmation (« Continuer la TV » par défaut), puis PIN administrateur.
+ *   Aucun appui long, double appui ni combinaison de touches.
+ * - Toutes les touches passent par [dispatchKeyEvent], selon l'état de l'écran ([UiState]) : un appui
+ *   n'est traité qu'une seule fois, par un seul élément.
  * - Un seul lecteur, un seul flux ouvert à la fois. Aucune URL ni identifiant affiché.
  */
 class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
@@ -113,20 +119,32 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private class RowViews(val row: LinearLayout, val number: TextView, val logo: ImageView, val name: TextView, val live: TextView)
 
-    // Télécommande
-    private var okDownAt = 0L
-    private var longFired = false
-    private var okPending = false
-    private val sequence = ArrayList<Pair<Int, Long>>()
+    // Télécommande : un seul point d'entrée, qui dépend de l'état de l'écran.
+    private enum class UiState { TV, MENU, CHOICE, DIALOG }
+    private var ui = UiState.TV
+    private val menuShown get() = ui == UiState.MENU
+    /** Touches dont l'action se fait au relâchement (OK dans les fenêtres, Retour), avec l'état au moment de l'appui. */
+    private val pendingUp = HashMap<Int, UiState>()
     private val digits = StringBuilder()
-    private var digitsCommitOnUp = false
-    private var adminOpen = false
+    private var lockFocused = false
+    private var recovering = false
 
-    private val longPressRunnable = Runnable {
-        longFired = true
-        openAdmin()
-    }
-    private var menuShown = false
+    // Fenêtres « Mode Récepteur », administration et désactivation : dans l'écran TV, la vidéo continue derrière.
+    private lateinit var choiceScrim: View
+    private lateinit var choiceCard: LinearLayout
+    private lateinit var choiceTitle: TextView
+    private lateinit var choiceMessage: TextView
+    private lateinit var choiceButtons: LinearLayout
+    private val choiceViews = ArrayList<TextView>()
+    private var choiceKind = ""
+    private var choiceActions: List<() -> Unit> = emptyList()
+    private var choiceFocus = 0
+    private var choiceTimeoutMs = 0L
+    private var choiceBack: () -> Unit = {}
+    private val choiceTimeoutRunnable = Runnable { if (ui == UiState.CHOICE) backToTv("timeout") }
+    private lateinit var lockBox: FrameLayout
+    private lateinit var lockIcon: ImageView
+    private lateinit var lockHint: TextView
     private val autoCloseRunnable = Runnable { closeMenu("timeout") }
     private val hideBannerRunnable = Runnable { banner.visibility = View.GONE }
     private val showLoadingRunnable = Runnable { loading.visibility = View.VISIBLE }
@@ -153,11 +171,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when {
-                    menuShown -> closeMenu("back")
-                    // Retour : on quitte BendiTV. Au prochain lancement, le mode simplifié revient.
-                    else -> finish()
-                }
+                handleBack()
             }
         })
         loadChannels(startPlayback = true)
@@ -172,6 +186,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             return
         }
         visible = true
+        // Retour à l'écran TV (par « Revenir au mode Récepteur » ou en quittant les réglages) : fin de la session administrateur.
+        if (!preview) SimpleMode.adminSession = false
         if (!preview && mode.interruptedBySleep) mode.interruptedBySleep = false
         registerNetwork()
         if (stopped) {
@@ -180,12 +196,6 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             val currentId = items.getOrNull(index)?.entry?.id
             loadChannels(startPlayback = true, keepId = currentId)
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // L'accès temporaire au mode complet s'arrête dès que le mode simplifié revient à l'écran.
-        if (!preview) SimpleMode.adminSession = false
     }
 
     override fun onStop() {
@@ -201,7 +211,9 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         stopped = true
         handler.removeCallbacks(loadRunnable)
         handler.removeCallbacks(retryRunnable)
-        handler.removeCallbacks(longPressRunnable)
+        pendingUp.clear()
+        // Fenêtre d'administration ouverte avant la veille : au réveil, la télévision seule.
+        if (ui == UiState.CHOICE) backToTv("stop")
         attempt++
         engine.stop()
         unregisterNetwork()
@@ -414,83 +426,113 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-        val down = event.action == KeyEvent.ACTION_DOWN
-        val menuOpen = menuShown
-        if (down && menuOpen) scheduleAutoClose()
+        // Volume, Accueil, etc. : comportement normal d'Android.
+        if (!isRemoteKey(code)) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP) {
+            // Relâchement traité seulement si l'appui a été reçu ici, dans le même état d'écran.
+            // Ex. : OK qui valide le PIN dans sa fenêtre ne déclenche ensuite rien sur l'écran TV.
+            val state = pendingUp.remove(code)
+            if (state != null && state == ui) onKeyReleased(code)
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        val repeat = event.repeatCount
+        if (repeat == 0) pendingUp.remove(code)
+        when (ui) {
+            UiState.DIALOG -> {}
+            UiState.CHOICE -> { scheduleChoiceTimeout(); choiceKey(code, repeat) }
+            UiState.MENU -> { scheduleAutoClose(); menuKey(code, repeat, event.eventTime) }
+            UiState.TV -> tvKey(code, repeat, event.eventTime)
+        }
+        return true
+    }
 
-        when (code) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
-                if (digits.isNotEmpty() || digitsCommitOnUp) {
-                    // Numéro en cours de saisie : OK le valide tout de suite (pas de menu, pas d'accès administrateur).
-                    if (down) { if (event.repeatCount == 0) { digitsCommitOnUp = true; handler.removeCallbacks(digitsRunnable) } }
-                    else { digitsCommitOnUp = false; okPending = false; commitDigits() }
-                    return true
-                }
-                if (down) {
-                    if (event.repeatCount == 0) {
-                        okDownAt = event.eventTime
-                        longFired = false
-                        okPending = true
-                        // Menu fermé : OK maintenu 5 s ouvre l'accès administrateur (le menu ne s'ouvre pas).
-                        if (!menuOpen) handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
-                    }
-                    return true
-                }
-                handler.removeCallbacks(longPressRunnable)
-                if (!okPending) return true
-                okPending = false
-                if (longFired) return true
-                clearSequence()
-                if (menuOpen) selectFocused() else openMenu(okDownAt)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (!down) return true
-                clearSequence()
+    private fun isOk(code: Int) = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+        code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
+
+    private fun isChannelKey(code: Int) = code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_CHANNEL_DOWN ||
+        code == KeyEvent.KEYCODE_PAGE_UP || code == KeyEvent.KEYCODE_PAGE_DOWN
+
+    private fun digitOf(code: Int) = when (code) {
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+        else -> -1
+    }
+
+    private fun isRemoteKey(code: Int) = isOk(code) || isChannelKey(code) || digitOf(code) >= 0 ||
+        code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+
+    /** Lecture plein écran, menu fermé. */
+    private fun tvKey(code: Int, repeat: Int, at: Long) {
+        // Touche maintenue : une seule action, pas une rafale.
+        if (repeat > 0) return
+        val d = digitOf(code)
+        when {
+            isOk(code) -> if (digits.isNotEmpty()) commitDigits() else openMenu(at)
+            code == KeyEvent.KEYCODE_DPAD_UP -> if (mode.arrowZap) zap(-1)
+            code == KeyEvent.KEYCODE_DPAD_DOWN -> if (mode.arrowZap) zap(1)
+            isChannelKey(code) -> if (mode.chZap) zap(channelDelta(code))
+            code == KeyEvent.KEYCODE_DPAD_LEFT -> openConfirm("tv")
+            code == KeyEvent.KEYCODE_DPAD_RIGHT -> {} // ▶ : aucune action
+            code == KeyEvent.KEYCODE_BACK -> pendingUp[code] = ui
+            d >= 0 -> if (mode.directNumbers) typeDigit(d)
+        }
+    }
+
+    /** Liste « MES CHAÎNES » ouverte. */
+    private fun menuKey(code: Int, repeat: Int, at: Long) {
+        val d = digitOf(code)
+        when {
+            code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
                 val delta = if (code == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                if (menuOpen) moveFocus(delta)
-                // Touche maintenue : un seul changement de chaîne, pas une rafale.
-                else if (event.repeatCount == 0 && mode.arrowZap) zap(delta)
-                return true
+                if (!lockFocused) moveFocus(delta)
+                // Le cadenas ne fait pas partie de la liste : ▼ ramène à la liste, ▲ ne fait rien.
+                else if (delta > 0 && repeat == 0 && items.isNotEmpty()) focusLock(false)
             }
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> {
-                if (down && event.repeatCount == 0 && mode.chZap) {
-                    clearSequence()
-                    zap(if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_PAGE_UP) 1 else -1)
-                }
-                return true
+            repeat > 0 -> {}
+            isOk(code) -> when {
+                digits.isNotEmpty() -> commitDigits()
+                lockFocused -> openConfirm("menu")
+                else -> selectFocused()
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (down && event.repeatCount == 0 && !menuOpen) trackSequence(code, event.eventTime)
-                return true
-            }
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9, in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> {
-                // Répétition involontaire d'une touche maintenue : ignorée.
-                if (down && event.repeatCount == 0 && mode.directNumbers) {
-                    clearSequence()
-                    val d = if (code <= KeyEvent.KEYCODE_9) code - KeyEvent.KEYCODE_0 else code - KeyEvent.KEYCODE_NUMPAD_0
-                    typeDigit(d)
-                }
-                return true
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    /** Méthode de secours : ◀ ◀ ◀ puis ▶ ▶ ▶ en moins de 5 secondes, menu fermé. */
-    private fun trackSequence(code: Int, at: Long) {
-        sequence += code to at
-        while (sequence.size > SEQUENCE.size) sequence.removeAt(0)
-        if (sequence.size == SEQUENCE.size &&
-            sequence.map { it.first } == SEQUENCE &&
-            sequence.last().second - sequence.first().second <= SEQUENCE_WINDOW_MS
-        ) {
-            clearSequence()
-            openAdmin()
+            isChannelKey(code) -> if (mode.chZap) zap(channelDelta(code))
+            code == KeyEvent.KEYCODE_DPAD_LEFT -> if (!lockFocused) focusLock(true)
+            code == KeyEvent.KEYCODE_DPAD_RIGHT -> if (lockFocused && items.isNotEmpty()) focusLock(false) else closeMenu("right")
+            code == KeyEvent.KEYCODE_BACK -> pendingUp[code] = ui
+            d >= 0 -> if (mode.directNumbers) typeDigit(d)
         }
     }
 
-    private fun clearSequence() = sequence.clear()
+    /** Fenêtres d'administration : flèches pour choisir, OK pour valider, Retour pour revenir à la TV. */
+    private fun choiceKey(code: Int, repeat: Int) {
+        when {
+            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP -> moveChoice(-1)
+            code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_DOWN -> moveChoice(1)
+            repeat > 0 -> {}
+            // Validation au relâchement : la fenêtre suivante ne reçoit jamais la fin de cet appui.
+            isOk(code) || code == KeyEvent.KEYCODE_BACK -> pendingUp[code] = ui
+            // Chiffres et CH+ / CH− : aucun changement de chaîne tant qu'une fenêtre est ouverte.
+            else -> {}
+        }
+    }
+
+    private fun onKeyReleased(code: Int) {
+        if (code == KeyEvent.KEYCODE_BACK) { handleBack(); return }
+        if (ui == UiState.CHOICE && isOk(code)) activateChoice()
+    }
+
+    private fun handleBack() {
+        when (ui) {
+            UiState.CHOICE -> choiceBack()
+            UiState.MENU -> closeMenu("back")
+            // Retour : on quitte BendiTV. Au prochain lancement, le mode Récepteur revient.
+            UiState.TV -> finish()
+            UiState.DIALOG -> {}
+        }
+    }
+
+    private fun channelDelta(code: Int) = if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_PAGE_UP) 1 else -1
 
     /**
      * Accès direct par numéro : les chiffres s'affichent en haut à droite ; la chaîne se lance
@@ -528,16 +570,19 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             zapCount++
             play(target, ZAP_KEY)
         } else if (mode.zapBanner) showBanner(items[index])
-        if (menuShown) { focus = index; renderFocus(); scrollToFocus() }
+        if (menuShown) { lockFocused = false; focus = index; renderFocus(); scrollToFocus() }
     }
 
     // ------------------------------------------------------------------ Menu latéral
 
     private fun openMenu(pressedAt: Long) {
-        if (items.isEmpty() || adminOpen) return
+        if (ui != UiState.TV) return
         focus = index
+        // Aucune chaîne (liste vide, chargement) : la liste s'ouvre quand même, sur le cadenas.
+        lockFocused = items.isEmpty()
+        if (items.isEmpty()) showEmptyList()
         refreshMenuMarks()
-        menuShown = true
+        ui = UiState.MENU
         menu.animate().cancel()
         menu.visibility = View.VISIBLE
         menu.alpha = 0f
@@ -552,8 +597,9 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private fun closeMenu(reason: String = "ok") {
         handler.removeCallbacks(autoCloseRunnable)
-        if (!menuShown) return
-        menuShown = false
+        if (ui != UiState.MENU) return
+        ui = UiState.TV
+        lockFocused = false
         Log.i(PERF, "menu_closed reason=$reason")
         menu.animate().alpha(0f).translationX(-Ui.dpf(this, 28f)).setDuration(120)
             .withEndAction { if (!menuShown) menu.visibility = View.GONE }.start()
@@ -576,6 +622,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     }
 
     private fun selectFocused() {
+        if (items.isEmpty()) return
         if (focus == index) {
             // OK sur la chaîne déjà regardée : on masque la liste.
             closeMenu()
@@ -583,6 +630,22 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             zapCount++
             play(focus, ZAP_MENU)
         }
+    }
+
+    /** ◀ depuis la liste : sélection du cadenas ; ▶ (ou ▼) : retour à la chaîne sélectionnée avant. */
+    private fun focusLock(on: Boolean) {
+        lockFocused = on
+        Log.i(PERF, "menu_lock focused=$on")
+        renderFocus()
+        if (!on) scrollToFocus()
+    }
+
+    private fun showEmptyList() {
+        menuList.removeAllViews()
+        rows.clear()
+        menuList.addView(Ui.text(this, if (loaded) "Aucune chaîne disponible." else "Chargement des chaînes…", 16f, R.color.text_dim).apply {
+            setPadding(Ui.dp(this@SimpleTvActivity, 10), Ui.dp(this@SimpleTvActivity, 8), 0, 0)
+        })
     }
 
     private fun buildOverlays() {
@@ -601,11 +664,32 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             visibility = View.GONE
             isFocusable = false
         }
-        val heading = Ui.text(c, "MES CHAÎNES", 15f, R.color.text, bold = true).apply {
-            letterSpacing = 0.14f
-            setPadding(Ui.dp(c, 8), 0, 0, Ui.dp(c, 12))
+        // En-tête : cadenas (accès administrateur, hors de la liste et sans numéro) puis « MES CHAÎNES ».
+        val header = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(c, 2), 0, 0, Ui.dp(c, 4))
         }
-        menu.addView(heading)
+        lockIcon = ImageView(c).apply {
+            setImageResource(R.drawable.ic_lock)
+            setColorFilter(Ui.color(c, R.color.text_dim))
+        }
+        lockBox = FrameLayout(c).apply {
+            contentDescription = "Administration"
+            isClickable = true
+            setOnClickListener { if (ui == UiState.MENU) { lockFocused = true; renderFocus(); openConfirm("menu") } }
+            addView(lockIcon, FrameLayout.LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22), Gravity.CENTER))
+        }
+        header.addView(lockBox, LinearLayout.LayoutParams(Ui.dp(c, 46), Ui.dp(c, 42)).apply { marginEnd = Ui.dp(c, 10) })
+        val heading = Ui.text(c, "MES CHAÎNES", 15f, R.color.text, bold = true).apply { letterSpacing = 0.14f }
+        header.addView(heading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        menu.addView(header)
+        lockHint = Ui.text(c, "Administration  ·  OK pour ouvrir", 13f, R.color.accent_2, bold = true).apply {
+            setPadding(Ui.dp(c, 6), 0, 0, Ui.dp(c, 4))
+            visibility = View.GONE
+        }
+        menu.addView(lockHint)
+        menu.addView(View(c), LinearLayout.LayoutParams(1, Ui.dp(c, 8)))
         menuList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         menuScroll = ScrollView(c).apply {
             isVerticalScrollBarEnabled = false
@@ -676,11 +760,44 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             visibility = View.GONE
         }
         root.addView(loading, FrameLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.CENTER))
+
+        // Fenêtres d'administration, au centre, par-dessus la vidéo qui continue.
+        choiceScrim = View(c).apply { setBackgroundColor(0x66000000); visibility = View.GONE }
+        root.addView(choiceScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        choiceCard = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(0xF2101218.toInt())
+                cornerRadius = Ui.dpf(c, 26f)
+                setStroke(Ui.dp(c, 1), 0x2EFFFFFF)
+            }
+            setPadding(Ui.dp(c, 34), Ui.dp(c, 28), Ui.dp(c, 34), Ui.dp(c, 26))
+            visibility = View.GONE
+        }
+        val choiceHead = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        choiceHead.addView(ImageView(c).apply {
+            setImageResource(R.drawable.ic_lock)
+            setColorFilter(Ui.color(c, R.color.accent_2))
+        }, LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { marginEnd = Ui.dp(c, 12) })
+        choiceTitle = Ui.text(c, "", 26f, R.color.text, bold = true)
+        choiceHead.addView(choiceTitle)
+        choiceCard.addView(choiceHead)
+        choiceMessage = Ui.text(c, "", 18f, R.color.text_dim).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 22))
+        }
+        choiceCard.addView(choiceMessage)
+        choiceButtons = LinearLayout(c)
+        choiceCard.addView(choiceButtons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val cw = (w * 0.5f).toInt().coerceAtLeast(Ui.dp(c, 460)).coerceAtMost(w - Ui.dp(c, 24))
+        root.addView(choiceCard, FrameLayout.LayoutParams(cw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
     private fun buildMenuRows() {
         menuList.removeAllViews()
         rows.clear()
+        if (items.isEmpty()) { showEmptyList(); return }
         val c = this
         items.forEachIndexed { i, item ->
             val row = LinearLayout(c).apply {
@@ -737,8 +854,15 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     }
 
     private fun renderFocus() {
+        lockBox.background = if (lockFocused) GradientDrawable().apply {
+            setColor(0x30FFFFFF)
+            cornerRadius = Ui.dpf(this@SimpleTvActivity, 12f)
+            setStroke(Ui.dp(this@SimpleTvActivity, 3), Ui.color(this@SimpleTvActivity, R.color.accent_2))
+        } else null
+        lockIcon.setColorFilter(Ui.color(this, if (lockFocused) R.color.text else R.color.text_dim))
+        lockHint.visibility = if (lockFocused) View.VISIBLE else View.GONE
         rows.forEachIndexed { i, r ->
-            r.row.background = if (i == focus) GradientDrawable().apply {
+            r.row.background = if (i == focus && !lockFocused) GradientDrawable().apply {
                 setColor(0x30FFFFFF)
                 cornerRadius = Ui.dpf(this@SimpleTvActivity, 12f)
                 setStroke(Ui.dp(this@SimpleTvActivity, 3), Ui.color(this@SimpleTvActivity, R.color.accent_2))
@@ -798,24 +922,140 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     // ------------------------------------------------------------------ Administration
 
-    private fun openAdmin() {
-        if (adminOpen) return
+    /**
+     * Fenêtre « Mode Récepteur » : ◀ pendant la lecture, ou OK sur le cadenas. La vidéo continue derrière.
+     * Une seule fenêtre à la fois : les appuis répétés ne l'ouvrent pas deux fois.
+     */
+    private fun openConfirm(from: String) {
+        if (ui != UiState.TV && ui != UiState.MENU) return
+        cancelDigits()
+        closeMenu("admin")
+        Log.i(PERF, "admin_ui open=confirm from=$from")
+        showChoice(
+            "confirm", "Mode Récepteur", "Souhaitez-vous accéder à l'administration ?",
+            listOf("Continuer la TV" to { backToTv("continue") }, "Administrer" to { askPin() }),
+            focus = 0, horizontal = true, timeoutMs = CONFIRM_TIMEOUT_MS,
+        ) { backToTv("back") }
+    }
+
+    private fun showChoice(
+        kind: String, title: String, message: String, options: List<Pair<String, () -> Unit>>,
+        focus: Int, horizontal: Boolean, timeoutMs: Long, onBack: () -> Unit,
+    ) {
+        val c = this
+        choiceKind = kind
+        choiceTitle.text = title
+        choiceMessage.text = message
+        choiceActions = options.map { it.second }
+        choiceBack = onBack
+        choiceTimeoutMs = timeoutMs
+        choiceButtons.removeAllViews()
+        choiceButtons.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        choiceViews.clear()
+        options.forEachIndexed { i, (label, _) ->
+            val b = Ui.text(c, label, 19f, R.color.text, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(Ui.dp(c, 18), Ui.dp(c, 15), Ui.dp(c, 18), Ui.dp(c, 15))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                setOnClickListener { if (ui == UiState.CHOICE) { choiceFocus = i; renderChoice(); activateChoice() } }
+            }
+            val lp = if (horizontal) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = Ui.dp(c, 14)
+            } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (i > 0) topMargin = Ui.dp(c, 10)
+            }
+            choiceButtons.addView(b, lp)
+            choiceViews += b
+        }
+        choiceFocus = focus.coerceIn(0, options.size - 1)
+        renderChoice()
+        ui = UiState.CHOICE
+        choiceScrim.visibility = View.VISIBLE
+        choiceCard.visibility = View.VISIBLE
+        scheduleChoiceTimeout()
+    }
+
+    /** Bouton sélectionné : fond rouge et contour blanc, lisible de loin. */
+    private fun renderChoice() {
+        choiceViews.forEachIndexed { i, v ->
+            val on = i == choiceFocus
+            v.background = GradientDrawable().apply {
+                cornerRadius = Ui.dpf(this@SimpleTvActivity, 16f)
+                if (on) {
+                    setColor(Ui.color(this@SimpleTvActivity, R.color.accent_2))
+                    setStroke(Ui.dp(this@SimpleTvActivity, 3), 0xFFFFFFFF.toInt())
+                } else {
+                    setColor(0x1FFFFFFF)
+                    setStroke(Ui.dp(this@SimpleTvActivity, 1), 0x24FFFFFF)
+                }
+            }
+            v.setTextColor(if (on) 0xFFFFFFFF.toInt() else Ui.color(this, R.color.text_dim))
+        }
+    }
+
+    private fun moveChoice(delta: Int) {
+        val n = (choiceFocus + delta).coerceIn(0, choiceViews.size - 1)
+        if (n == choiceFocus) return
+        choiceFocus = n
+        renderChoice()
+    }
+
+    private fun activateChoice() {
+        val action = choiceActions.getOrNull(choiceFocus) ?: return
+        Log.i(PERF, "admin_ui choice kind=$choiceKind index=$choiceFocus")
+        action()
+    }
+
+    private fun scheduleChoiceTimeout() {
+        handler.removeCallbacks(choiceTimeoutRunnable)
+        if (choiceTimeoutMs > 0) handler.postDelayed(choiceTimeoutRunnable, choiceTimeoutMs)
+    }
+
+    private fun hideChoice() {
+        handler.removeCallbacks(choiceTimeoutRunnable)
+        choiceScrim.visibility = View.GONE
+        choiceCard.visibility = View.GONE
+        choiceActions = emptyList()
+    }
+
+    /** Retour à la télévision : la chaîne n'a jamais été interrompue. */
+    private fun backToTv(reason: String) {
+        if (ui == UiState.MENU) return
+        hideChoice()
+        recovering = false
+        ui = UiState.TV
+        Log.i(PERF, "admin_ui closed reason=$reason")
+    }
+
+    private fun cancelDigits() {
+        handler.removeCallbacks(digitsRunnable)
+        digits.clear()
+        digitsView.visibility = View.GONE
+    }
+
+    /** PIN administrateur : fenêtre à part, les chiffres n'y changent jamais de chaîne. Retour : la TV. */
+    private fun askPin() {
         if (preview) {
             // Aperçu lancé depuis la configuration : l'accès administrateur ramène à la configuration.
             finish()
             return
         }
-        adminOpen = true
-        closeMenu()
+        hideChoice()
+        ui = UiState.DIALOG
+        recovering = false
+        Log.i(PERF, "admin_ui open=pin")
         PinDialog(
             this, PinDialog.Mode.AdminVerify, "",
-            onCancel = { adminOpen = false },
-            onForgot = { recover() },
+            onCancel = { if (!recovering) backToTv("pin_cancel") },
+            onForgot = { recovering = true; recover() },
         ) { showAdminMenu() }.show()
     }
 
     /** « PIN oublié ? » : seul le code de récupération remis à l'administrateur permet d'en choisir un nouveau. */
     private fun recover() {
+        ui = UiState.DIALOG
         val field = EditText(this).apply {
             hint = "XXXX-XXXX-XXXX"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -826,13 +1066,15 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             setPadding(p, Ui.dp(this@SimpleTvActivity, 8), p, 0)
             addView(field)
         }
+        var validated = false
         AlertDialog.Builder(this)
             .setTitle("Code de récupération")
             .setMessage("Saisis le code de récupération à 12 caractères remis lors de la création du PIN administrateur.")
             .setView(box)
-            .setNegativeButton("Annuler") { _, _ -> adminOpen = false }
-            .setOnCancelListener { adminOpen = false }
+            .setNegativeButton("Annuler", null)
+            .setOnDismissListener { if (!validated) backToTv("recovery_cancel") }
             .setPositiveButton("Valider") { _, _ ->
+                validated = true
                 val code = field.text.toString()
                 lifecycleScope.launch {
                     val r = withContext(Dispatchers.Default) { AdminLock.checkRecovery(this@SimpleTvActivity, code) }
@@ -850,89 +1092,90 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     }
 
     private fun chooseNewPin() {
-        PinDialog(this, PinDialog.Mode.AdminCreate, "", onCancel = { adminOpen = false }) { pin ->
+        ui = UiState.DIALOG
+        PinDialog(this, PinDialog.Mode.AdminCreate, "", onCancel = { backToTv("new_pin_cancel") }) { pin ->
             val code = AdminLock.setPin(this, pin)
             showRecoveryCode(this, code) { showAdminMenu() }
         }.show()
     }
 
     private fun info(text: String) {
+        ui = UiState.DIALOG
         AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null)
-            .setOnDismissListener { adminOpen = false }.show()
+            .setOnDismissListener { backToTv("info") }.show()
     }
 
+    /** Menu administrateur, après le PIN : « Revenir à la télévision » est sélectionné par défaut. */
     private fun showAdminMenu() {
-        adminOpen = true
-        val c = this
-        val dialog = android.app.Dialog(c)
-        val col = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = Ui.dp(c, 24)
-            setPadding(p, p, p, Ui.dp(c, 18))
-            setBackgroundColor(Ui.color(c, R.color.panel))
-        }
-        col.addView(Ui.title(c, "Accès administrateur", 22f))
-        col.addView(Ui.text(c, "La télévision continue derrière cette fenêtre.", 14f, R.color.text_dim).apply {
-            setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 14))
-        })
-        fun add(label: String, primary: Boolean, action: () -> Unit) {
-            col.addView(Ui.button(c, label, primary) { dialog.dismiss(); action() },
-                LinearLayout.LayoutParams(Ui.dp(c, 420), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(c, 8) })
-        }
-        add("Configurer le mode simplifié", true) {
-            SimpleMode.adminSession = true
-            startActivity(Intent(c, SimpleSettingsActivity::class.java).putExtra(SimpleSettingsActivity.EXTRA_FROM_SIMPLE, true))
-        }
-        add("Accéder temporairement au mode complet", false) {
-            SimpleMode.adminSession = true
-            startActivity(Intent(c, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-            finish()
-        }
-        add("Désactiver le mode simplifié", false) { confirmDisable() }
-        add("Revenir à la télévision", false) {}
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.setContentView(col)
-        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_card)
-        dialog.setOnDismissListener { adminOpen = false }
-        dialog.show()
-        col.getChildAt(2)?.requestFocus()
+        recovering = false
+        Log.i(PERF, "admin_ui open=admin")
+        showChoice(
+            "admin", "Administration", "La télévision continue derrière cette fenêtre.",
+            listOf(
+                "Configurer le mode Récepteur" to { openSettings() },
+                "Accéder au mode complet" to { openFullMode() },
+                "Désactiver le mode Récepteur" to { confirmDisable() },
+                "Revenir à la télévision" to { backToTv("admin_back") },
+            ),
+            focus = 3, horizontal = false, timeoutMs = ADMIN_TIMEOUT_MS,
+        ) { backToTv("back") }
+    }
+
+    /** Réglages du mode Récepteur, dans une session administrateur (aucun retour automatique à la TV). */
+    private fun openSettings() {
+        hideChoice()
+        ui = UiState.TV
+        SimpleMode.adminSession = true
+        startActivity(Intent(this, SimpleSettingsActivity::class.java).putExtra(SimpleSettingsActivity.EXTRA_FROM_SIMPLE, true))
+    }
+
+    /** Mode complet temporaire : le mode Récepteur reste activé et revient avec « Revenir au mode Récepteur ». */
+    private fun openFullMode() {
+        hideChoice()
+        ui = UiState.TV
+        SimpleMode.adminSession = true
+        startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
     }
 
     private fun confirmDisable() {
-        adminOpen = true
-        AlertDialog.Builder(this)
-            .setTitle("Désactiver le mode TV simplifié ?")
-            .setMessage("BendiTV s'ouvrira de nouveau en mode complet. La sélection de chaînes et leur ordre sont conservés.")
-            .setNegativeButton("Annuler", null)
-            .setPositiveButton("Désactiver") { _, _ ->
-                mode.enabled = false
-                SimpleMode.adminSession = false
-                startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                finish()
-            }
-            .setOnDismissListener { adminOpen = false }
-            .show()
+        Log.i(PERF, "admin_ui open=disable")
+        showChoice(
+            "disable", "Désactiver le mode Récepteur ?",
+            "BendiTV s'ouvrira en mode complet et ne se lancera plus au démarrage de la box. " +
+                "Vos chaînes, leur ordre et leurs numéros sont conservés.",
+            listOf("Annuler" to { showAdminMenu() }, "Désactiver" to { disable() }),
+            focus = 0, horizontal = true, timeoutMs = ADMIN_TIMEOUT_MS,
+        ) { showAdminMenu() }
+    }
+
+    /** Désactivation définitive : le lancement au démarrage est coupé aussi. Les chaînes restent enregistrées. */
+    private fun disable() {
+        hideChoice()
+        mode.enabled = false
+        mode.autoStart = false
+        mode.interruptedBySleep = false
+        SimpleMode.adminSession = false
+        Log.i(PERF, "receiver_disabled autostart=${mode.autoStart}")
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
     }
 
     companion object {
         const val EXTRA_PREVIEW = "preview"
         private const val PERF = "BendiPerf"
-        private const val LONG_PRESS_MS = 5_000L
-        private const val SEQUENCE_WINDOW_MS = 5_000L
+        private const val CONFIRM_TIMEOUT_MS = 20_000L
+        private const val ADMIN_TIMEOUT_MS = 60_000L
         private const val SETTLE_MS = 220L
         private const val DIGIT_WAIT_MS = 800L
         private const val MAX_DIGITS = 4
         fun numLabel(n: Int) = if (n in 1..99) "%02d".format(n) else n.toString()
 
-        /** Vrai pendant que l'écran du mode simplifié est visible (utilisé à la sortie de veille). */
+        /** Vrai pendant que l'écran du mode Récepteur est visible (utilisé à la sortie de veille). */
         @Volatile var visible = false
         private const val ZAP_START = 0
         private const val ZAP_KEY = 1
         private const val ZAP_MENU = 2
-        private val SEQUENCE = listOf(
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT,
-        )
 
         const val MSG_OFFLINE = "Connexion Internet indisponible. Reconnexion en cours…"
         const val MSG_UNAVAILABLE = "Cette chaîne est momentanément indisponible."

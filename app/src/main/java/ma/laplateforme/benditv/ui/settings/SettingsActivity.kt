@@ -108,13 +108,13 @@ class SettingsActivity : AppCompatActivity() {
         section(PAGE_ADVANCED)
         header("Réglages avancés")
         if (ma.laplateforme.benditv.util.Device.isTv(this)) {
-            button("Mode TV simplifié (expérience récepteur)") {
+            button("Mode Récepteur (expérience récepteur TV)") {
                 startActivity(Intent(this, ma.laplateforme.benditv.ui.simple.SimpleSettingsActivity::class.java))
             }
             note("Pour une personne qui veut seulement regarder la télévision : BendiTV s'ouvre sur la dernière chaîne, " +
                 "OK affiche ses chaînes. Protégé par un PIN administrateur.")
         } else {
-            note("Le mode TV simplifié se configure sur la télévision (Mi Box), dans Réglages > Réglages avancés.")
+            note("Le mode Récepteur se configure sur la télévision (Mi Box), dans Réglages > Réglages avancés.")
         }
 
         section(PAGE_HELP)
@@ -147,7 +147,7 @@ class SettingsActivity : AppCompatActivity() {
             menuRow(card, R.drawable.ic_add, "Playlists", "Changer, ajouter, modifier, QR code", PAGE_PLAYLISTS)
             menuRow(card, R.drawable.ic_play, "Lecture", "Lecteur, aperçu, préchargement, démarrage", PAGE_PLAYBACK)
             menuRow(card, R.drawable.ic_star, "Profils et contrôle parental", "Profils, code PIN, catégories adultes", PAGE_PROFILES)
-            menuRow(card, R.drawable.ic_tv, "Réglages avancés", "Mode TV simplifié (expérience récepteur)", PAGE_ADVANCED)
+            menuRow(card, R.drawable.ic_tv, "Réglages avancés", "Mode Récepteur (expérience récepteur TV)", PAGE_ADVANCED)
             menuRow(card, R.drawable.ic_settings, "Aide et diagnostic", "Test de la playlist, version de l'appli", PAGE_HELP)
             root.addView(card)
             menuNote = TextView(this).apply {

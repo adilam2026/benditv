@@ -203,13 +203,77 @@ class SimpleMode private constructor(context: Context) {
             instance ?: synchronized(this) { instance ?: SimpleMode(context).also { instance = it } }
 
         /**
-         * Accès temporaire au mode complet, accordé après le PIN administrateur.
-         * En mémoire seulement : il disparaît dès que BendiTV passe en arrière-plan ou s'arrête,
-         * et le prochain lancement revient au mode simplifié.
+         * Session administrateur temporaire (voir [AdminSession]). Ce n'est PAS le réglage enregistré
+         * [enabled] : elle vit en mémoire, et un vrai départ de BendiTV la termine.
          */
-        @Volatile var adminSession = false
+        var adminSession: Boolean
+            get() = AdminSession.isActive
+            set(v) { if (v) AdminSession.start() else AdminSession.end("explicit") }
 
         /** Vrai si l'écran demandé doit être remplacé par le mode simplifié. */
         fun mustRoute(context: Context) = get(context).enabled && !adminSession
+    }
+}
+
+/**
+ * Session administrateur temporaire du mode Récepteur, distincte :
+ * - du mode Récepteur enregistré ([SimpleMode.enabled], durable),
+ * - de l'état de l'écran TV (lecture, menu, fenêtres),
+ * - du lancement au démarrage et de la reprise après veille.
+ *
+ * Pendant la session, rien ne ramène de soi-même à la lecture simplifiée (changement d'écran,
+ * actualisation de playlist, reconnexion, mise en veille courte). Elle se termine :
+ * - par « Revenir au mode Récepteur » ou le retour à l'écran TV ;
+ * - quand BendiTV est réellement quittée (Retour jusqu'à la sortie, arrêt du processus, redémarrage) ;
+ * - après 5 minutes passées hors de BendiTV (touche Accueil, autre appli), ou 60 minutes de veille.
+ */
+object AdminSession {
+    const val AWAY_LIMIT_MS = 5 * 60_000L
+    const val SLEEP_LIMIT_MS = 60 * 60_000L
+
+    @Volatile private var active = false
+    @Volatile private var startedAt = 0L
+    @Volatile private var hiddenSince = 0L
+    @Volatile private var hiddenAsleep = false
+
+    val isActive: Boolean
+        get() {
+            if (!active) return false
+            val since = hiddenSince
+            if (since > 0) {
+                val limit = if (hiddenAsleep) SLEEP_LIMIT_MS else AWAY_LIMIT_MS
+                if (android.os.SystemClock.elapsedRealtime() - since > limit) end("expired")
+            }
+            return active
+        }
+
+    fun start() {
+        active = true
+        hiddenSince = 0L
+        startedAt = android.os.SystemClock.elapsedRealtime()
+        android.util.Log.i("BendiPerf", "admin_session start")
+    }
+
+    fun end(reason: String) {
+        if (active) android.util.Log.i("BendiPerf", "admin_session end reason=$reason")
+        active = false
+        hiddenSince = 0L
+    }
+
+    /** Plus aucun écran de BendiTV visible. */
+    fun onAppHidden(asleep: Boolean, finishing: Boolean) {
+        if (!active) return
+        // L'écran TV se ferme juste après l'ouverture du mode complet : ce n'est pas une sortie.
+        val justStarted = android.os.SystemClock.elapsedRealtime() - startedAt < 3_000L
+        if (finishing && !justStarted) { end("quit"); return }
+        hiddenSince = android.os.SystemClock.elapsedRealtime()
+        hiddenAsleep = asleep
+        android.util.Log.i("BendiPerf", "admin_session hidden asleep=$asleep")
+    }
+
+    /** Un écran de BendiTV redevient visible : la session continue si elle n'a pas expiré. */
+    fun onAppVisible() {
+        if (!isActive) return
+        hiddenSince = 0L
     }
 }

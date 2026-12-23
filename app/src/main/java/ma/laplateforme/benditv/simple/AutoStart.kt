@@ -51,6 +51,8 @@ object AutoStart {
                 if (intent.action != Intent.ACTION_SCREEN_ON) return
                 val mode = SimpleMode.get(app)
                 if (!mode.interruptedBySleep) return
+                // Administrateur en cours de réglage : jamais de reprise automatique par-dessus.
+                if (AdminSession.isActive) { mode.interruptedBySleep = false; return }
                 if (!mode.enabled || !mode.resumeAfterSleep) { mode.interruptedBySleep = false; return }
                 // Laisser d'abord Android rouvrir de lui-même l'écran qui était affiché.
                 handler.postDelayed({
@@ -72,7 +74,7 @@ class BootReceiver : BroadcastReceiver() {
         if (a != Intent.ACTION_BOOT_COMPLETED && !a.endsWith("QUICKBOOT_POWERON")) return
         val mode = SimpleMode.get(context)
         mode.interruptedBySleep = false
-        if (!mode.autoStart) return
+        if (!mode.autoStart || !mode.enabled) return
         AutoStart.launch(context, "boot")
     }
 }

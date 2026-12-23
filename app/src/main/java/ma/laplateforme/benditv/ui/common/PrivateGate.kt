@@ -232,7 +232,7 @@ class PinDialog(
             }
             is Mode.AdminCreate -> {
                 title.text = if (firstPin == null) "Choisis le PIN administrateur" else "Confirme le PIN administrateur"
-                subtitle.text = if (firstPin == null) "4 chiffres, différents de tes autres PIN. Il protège le mode TV simplifié."
+                subtitle.text = if (firstPin == null) "4 chiffres, différents de tes autres PIN. Il protège le mode Récepteur."
                 else "Saisis le même PIN une seconde fois."
             }
             is Mode.Create -> {
