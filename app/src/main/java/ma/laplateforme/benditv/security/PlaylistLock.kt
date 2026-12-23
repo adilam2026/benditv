@@ -91,6 +91,14 @@ object PlaylistLock {
         return Result.Wrong((FREE_TRIES - failures).coerceAtLeast(0), wait)
     }
 
+    /** Le PIN donné est-il celui de cette playlist ? Ne compte aucun essai (contrôle « PIN distinct »). */
+    fun matches(src: SourceEntity, pin: String): Boolean {
+        if (!src.privateAccess || !isValidPin(pin)) return false
+        val stored = Crypto.decrypt(src.pinHash) ?: return false
+        val salt = src.pinSalt ?: return false
+        return MessageDigest.isEqual(stored.toByteArray(), derive(pin, salt).toByteArray())
+    }
+
     /** Oublie le compteur d'une playlist supprimée. */
     fun forget(context: Context, src: SourceEntity) {
         prefs(context).edit().remove(keyFailures(src)).remove(keyStart(src)).remove(keyDuration(src)).commit()

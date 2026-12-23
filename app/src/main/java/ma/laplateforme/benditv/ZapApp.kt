@@ -1,7 +1,10 @@
 package ma.laplateforme.benditv
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -21,6 +24,8 @@ import ma.laplateforme.benditv.data.source.VodRepository
 import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.Http
 import ma.laplateforme.benditv.security.Crypto
+import ma.laplateforme.benditv.simple.SimpleMode
+import ma.laplateforme.benditv.ui.simple.SimpleTvActivity
 
 class ZapApp : Application(), ImageLoaderFactory {
     lateinit var db: ZapDatabase private set
@@ -56,8 +61,44 @@ class ZapApp : Application(), ImageLoaderFactory {
                 Session.hideAdult = user.profileKids || user.hasPin
             }
         }
-        // Après une mise à jour : complète titres propres, genres et années du catalogue existant.
-        appScope.launch { runCatching { vod.backfillMeta() } }
+        // Mode TV simplifié : rien de lourd au démarrage (ni films, ni séries, ni affiches).
+        if (!SimpleMode.get(this).enabled) {
+            // Après une mise à jour : complète titres propres, genres et années du catalogue existant.
+            appScope.launch { runCatching { vod.backfillMeta() } }
+        }
+        registerActivityLifecycleCallbacks(SimpleGuard())
+    }
+
+    /**
+     * Garde du mode TV simplifié : tant qu'il est actif, tout écran du mode complet (lancement,
+     * retour arrière, lien interne) est remplacé par l'écran TV, sauf pendant un accès administrateur.
+     * Cet accès s'arrête dès que BendiTV n'a plus aucun écran visible (sortie, veille, arrêt).
+     */
+    private inner class SimpleGuard : ActivityLifecycleCallbacks {
+        private var started = 0
+
+        override fun onActivityStarted(activity: Activity) {
+            started++
+            if (activity is SimpleTvActivity || activity.isFinishing) return
+            if (SimpleMode.mustRoute(activity)) {
+                activity.startActivity(
+                    Intent(activity, SimpleTvActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                )
+                activity.finish()
+            }
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            started = (started - 1).coerceAtLeast(0)
+            if (started == 0 && !activity.isChangingConfigurations) SimpleMode.adminSession = false
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+        override fun onActivityResumed(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
     }
 
     /** Change de profil (favoris, reprise et historique séparés). */

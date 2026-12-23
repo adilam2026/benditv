@@ -79,6 +79,16 @@
             android:screenOrientation="fullUser"
             android:theme="@style/Theme.BendiTV.Player" />
 
+        <!-- Mode TV simplifié : non exporté, ouvert seulement par BendiTV elle-même. -->
+        <activity
+            android:name=".ui.simple.SimpleTvActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:theme="@style/Theme.BendiTV.Player" />
+        <activity
+            android:name=".ui.simple.SimpleSettingsActivity"
+            android:exported="false" />
+
         <activity
             android:name=".ui.sources.SourcesActivity"
             android:exported="false" />

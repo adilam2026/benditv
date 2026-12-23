@@ -105,6 +105,18 @@ class SettingsActivity : AppCompatActivity() {
         btnPin = button("") { if (app.user.hasPin) pinMenu() else definePin() }
         btnUnlock = button("Afficher les catégories adultes pour cette session") { unlockAdult() }
 
+        section(PAGE_ADVANCED)
+        header("Réglages avancés")
+        if (ma.laplateforme.benditv.util.Device.isTv(this)) {
+            button("Mode TV simplifié (expérience récepteur)") {
+                startActivity(Intent(this, ma.laplateforme.benditv.ui.simple.SimpleSettingsActivity::class.java))
+            }
+            note("Pour une personne qui veut seulement regarder la télévision : BendiTV s'ouvre sur la dernière chaîne, " +
+                "OK affiche ses chaînes. Protégé par un PIN administrateur.")
+        } else {
+            note("Le mode TV simplifié se configure sur la télévision (Mi Box), dans Réglages > Réglages avancés.")
+        }
+
         section(PAGE_HELP)
         header("Aide et diagnostic")
         button(getString(R.string.diagnostic)) { startActivity(Intent(this, DiagnosticActivity::class.java)) }
@@ -135,6 +147,7 @@ class SettingsActivity : AppCompatActivity() {
             menuRow(card, R.drawable.ic_add, "Playlists", "Changer, ajouter, modifier, QR code", PAGE_PLAYLISTS)
             menuRow(card, R.drawable.ic_play, "Lecture", "Lecteur, aperçu, préchargement, démarrage", PAGE_PLAYBACK)
             menuRow(card, R.drawable.ic_star, "Profils et contrôle parental", "Profils, code PIN, catégories adultes", PAGE_PROFILES)
+            menuRow(card, R.drawable.ic_tv, "Réglages avancés", "Mode TV simplifié (expérience récepteur)", PAGE_ADVANCED)
             menuRow(card, R.drawable.ic_settings, "Aide et diagnostic", "Test de la playlist, version de l'appli", PAGE_HELP)
             root.addView(card)
             menuNote = TextView(this).apply {
@@ -213,6 +226,7 @@ class SettingsActivity : AppCompatActivity() {
         const val PAGE_PLAYBACK = "playback"
         const val PAGE_PROFILES = "profiles"
         const val PAGE_HELP = "help"
+        const val PAGE_ADVANCED = "advanced"
     }
 
     override fun onResume() {

@@ -58,6 +58,9 @@ object Nav {
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(activity, R.color.bg))
+            if (ma.laplateforme.benditv.simple.SimpleMode.get(activity).enabled && ma.laplateforme.benditv.simple.SimpleMode.adminSession) {
+                addView(simpleReturnBar(activity), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
             addView(header.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -70,6 +73,27 @@ object Nav {
         activity.setContentView(column)
         header.load()
         return header
+    }
+
+    /** Accès administrateur temporaire au mode complet : bouton de retour toujours visible en haut. */
+    private fun simpleReturnBar(activity: Activity): View = TextView(activity).apply {
+        text = "Accès administrateur temporaire  ·  Revenir au mode TV simplifié"
+        setTextColor(ContextCompat.getColor(activity, R.color.on_accent))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = ContextCompat.getDrawable(activity, R.drawable.bg_button_primary)
+        isFocusable = true
+        isClickable = true
+        setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+        setOnClickListener {
+            ma.laplateforme.benditv.simple.SimpleMode.adminSession = false
+            activity.startActivity(
+                Intent(activity, ma.laplateforme.benditv.ui.simple.SimpleTvActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            )
+            activity.finish()
+        }
     }
 
     private fun build(activity: Activity, current: Tab, vertical: Boolean): LinearLayout {

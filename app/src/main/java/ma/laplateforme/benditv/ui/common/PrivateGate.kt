@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.SourceEntity
+import ma.laplateforme.benditv.security.AdminLock
 import ma.laplateforme.benditv.security.PlaylistLock
 import ma.laplateforme.benditv.util.Device
 
@@ -77,12 +78,16 @@ class PinDialog(
     private val mode: Mode,
     private val action: String,
     private val onCancel: (() -> Unit)? = null,
+    private val onForgot: (() -> Unit)? = null,
     private val onOk: (String) -> Unit,
 ) {
     private var succeeded = false
     sealed class Mode {
         data class Verify(val source: SourceEntity) : Mode()
         data class Create(val playlistName: String) : Mode()
+        /** PIN administrateur du mode TV simplifié (distinct des autres PIN). */
+        object AdminVerify : Mode()
+        object AdminCreate : Mode()
     }
 
     private val tv = Device.isTv(activity)
@@ -100,8 +105,11 @@ class PinDialog(
 
     private val ticker = object : Runnable {
         override fun run() {
-            val m = mode as? Mode.Verify ?: return
-            val left = PlaylistLock.remainingMs(activity, m.source)
+            val left = when (val m = mode) {
+                is Mode.Verify -> PlaylistLock.remainingMs(activity, m.source)
+                is Mode.AdminVerify -> AdminLock.remainingMs(activity)
+                else -> return
+            }
             if (left > 0) {
                 setLocked(true)
                 message.setTextColor(Ui.color(activity, R.color.danger))
@@ -175,6 +183,9 @@ class PinDialog(
         if (mode is Mode.Verify) {
             bottom.addView(Ui.link(c, "PIN oublié ?") { PrivateGate.showForgot(activity) })
         }
+        if (mode is Mode.AdminVerify && onForgot != null) {
+            bottom.addView(Ui.link(c, "PIN oublié ?") { dialog.dismiss(); onForgot.invoke() })
+        }
         bottom.addView(Ui.link(c, "Annuler") { dialog.dismiss() })
         col.addView(bottom, lp(top = 8, wrap = true))
 
@@ -214,6 +225,15 @@ class PinDialog(
             is Mode.Verify -> {
                 title.text = "PIN de « ${mode.source.name} »"
                 subtitle.text = action.ifBlank { "Saisis le PIN à 4 chiffres de cette playlist." }
+            }
+            is Mode.AdminVerify -> {
+                title.text = "Accès administrateur"
+                subtitle.text = action.ifBlank { "Saisis le PIN administrateur à 4 chiffres." }
+            }
+            is Mode.AdminCreate -> {
+                title.text = if (firstPin == null) "Choisis le PIN administrateur" else "Confirme le PIN administrateur"
+                subtitle.text = if (firstPin == null) "4 chiffres, différents de tes autres PIN. Il protège le mode TV simplifié."
+                else "Saisis le même PIN une seconde fois."
             }
             is Mode.Create -> {
                 title.text = if (firstPin == null) "Choisis un PIN" else "Confirme le PIN"
@@ -261,6 +281,47 @@ class PinDialog(
                 succeeded = true
                 dialog.dismiss()
                 onOk(pin)
+            }
+            is Mode.AdminCreate -> {
+                val first = firstPin
+                if (first == null) {
+                    if (AdminLock.isWeak(pin)) { reset("PIN trop simple (1111, 1234…). Choisis-en un autre."); return }
+                    busy = true
+                    activity.lifecycleScope.launch {
+                        val app = ZapApp.get(activity)
+                        val clash = withContext(Dispatchers.Default) {
+                            app.user.checkPin(pin) || app.db.sources().all().any { PlaylistLock.matches(it, pin) }
+                        }
+                        busy = false
+                        if (clash) reset("Ce PIN est déjà utilisé ailleurs dans BendiTV. Choisis-en un autre.")
+                        else { firstPin = pin; reset() }
+                    }
+                    return
+                }
+                if (first != pin) { firstPin = null; reset("Les deux PIN ne correspondent pas. Recommence."); return }
+                succeeded = true
+                dialog.dismiss()
+                onOk(pin)
+            }
+            is Mode.AdminVerify -> {
+                busy = true
+                activity.lifecycleScope.launch {
+                    val r = withContext(Dispatchers.Default) { AdminLock.check(activity, pin) }
+                    busy = false
+                    when (r) {
+                        is AdminLock.Result.Ok -> { succeeded = true; dialog.dismiss(); onOk(pin) }
+                        is AdminLock.Result.Locked -> { reset(); handler.removeCallbacks(ticker); handler.post(ticker) }
+                        is AdminLock.Result.Wrong -> {
+                            if (r.waitMs > 0) {
+                                reset("PIN incorrect.")
+                                handler.removeCallbacks(ticker); handler.post(ticker)
+                            } else {
+                                reset(if (r.triesBeforeWait == 1) "PIN incorrect. Encore 1 essai avant une attente."
+                                else "PIN incorrect. Encore ${r.triesBeforeWait} essais avant une attente.")
+                            }
+                        }
+                    }
+                }
             }
             is Mode.Verify -> {
                 busy = true

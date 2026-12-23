@@ -19,6 +19,8 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
+import ma.laplateforme.benditv.simple.SimpleMode
+import ma.laplateforme.benditv.ui.simple.SimpleTvActivity
 import ma.laplateforme.benditv.data.db.ProgressEntity
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.db.VodEntity
@@ -64,6 +66,12 @@ class HomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (SimpleMode.mustRoute(this)) {
+            // Mode TV simplifié : directement la télévision, sans construire l'accueil.
+            startActivity(Intent(this, SimpleTvActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            finish()
+            return
+        }
         app = ZapApp.get(this)
         isTv = Device.isTv(this)
         autoStartDone = savedInstanceState != null
