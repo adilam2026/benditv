@@ -665,8 +665,11 @@ class DetailActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM).apply { setMargins(dp(6), 0, dp(6), dp(6)) })
         }
 
-        val num = Ui.text(this, "${e.episode}.", if (isTv) 16f else 14f, R.color.text_faint, bold = true)
         val name = episodeName(e)
+        // Pas de « 1. Épisode 1 » : le numéro n'est affiché à part que si l'épisode a un vrai titre.
+        val num = Ui.text(this, "${e.episode}.", if (isTv) 16f else 14f, R.color.text_faint, bold = true).apply {
+            if (name == "Épisode ${e.episode}") visibility = View.GONE
+        }
         val ttl = Ui.text(this, name, if (isTv) 16f else 14f, if (seen) R.color.text_dim else R.color.text, bold = true).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
