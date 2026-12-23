@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mode TV simplifié sur émulateur Android TV (voir .github/workflows/simple-tv.yml).
+# Mode Récepteur (ancien « mode TV simplifié ») sur émulateur Android TV (voir .github/workflows/simple-tv.yml).
 # Ce n'est PAS une Mi Box : émulateur Android TV 11 (x86), télécommande simulée par « adb input ».
 set -uo pipefail
 APP=ma.laplateforme.benditv
@@ -25,6 +25,7 @@ plays() { perf | grep -c "^play " || true; }
 lastplay() { perf | grep "^play " | tail -1 | sed 's/.*ch=\([0-9]*\).*/\1/'; }
 lastframe() { perf | grep -E "first_frame_ms" | tail -1 | sed 's/.*ch=\([0-9]*\).*/\1/'; }
 start_app() { adb logcat -c; adb shell am start -W -n "$APP/.ui.home.HomeActivity" | tr -d '\r' | grep -E "TotalTime|WaitTime" || true; sleep "${1:-7}"; }
+setauto() { adb shell am instrument -w -e auto "$1" -e resume "$2" -e class "ma.laplateforme.benditv.SimpleModeTest#setAuto" "$RUNNER" | tr -d '\r' | grep -E "OK \(|FAIL" || true; }
 pss() { adb shell dumpsys meminfo "$APP" | tr -d '\r' | grep -m1 "TOTAL" | awk '{print $2}'; }
 
 adb shell getprop ro.build.version.release
@@ -42,24 +43,31 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
 adb shell chmod 777 /data/local/tmp/shots
 
-echo "=== 1. Mise à jour 3.1 -> 3.2"
-adb install out/v6.apk >/dev/null && ok "3.1 installée (versionCode $(vcode))" || ko "installation de la 3.1"
-adb install out/test6.apk >/dev/null
-t UpgradeTest#seed && ok "3.1 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.1"
-adb install -r out/v7.apk >/dev/null && ok "3.2 installée par-dessus la 3.1" || ko "mise à jour vers la 3.2"
-check '[ "$(vcode)" = "8" ]' "versionCode 8 après la mise à jour (même identifiant, même clé)"
-adb install -r out/test7.apk >/dev/null
-t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"
+echo "=== 1. Mise à jour 3.2 -> 3.3"
+adb install out/prev.apk >/dev/null && ok "3.2 installée (versionCode $(vcode))" || ko "installation de la 3.2"
+adb install out/test-prev.apk >/dev/null
+t UpgradeTest#seed && ok "3.2 : playlist de test, favori et position de reprise enregistrés" || ko "préparation sur la 3.2"
 
 echo "=== 2. Par défaut : mode complet"
 start_app 8
 R="$(resumed)"; echo "$R"
-check 'echo "$R" | grep -q HomeActivity' "mode simplifié désactivé par défaut : BendiTV s'ouvre normalement"
+check 'echo "$R" | grep -q HomeActivity' "mode Récepteur désactivé par défaut : BendiTV s'ouvre normalement"
 adb shell am force-stop "$APP"
 
-echo "=== 3. Configuration (sélection sur 2 playlists, PIN administrateur, activation)"
+# Mode Récepteur configuré sur la 3.2 (7 chaînes, PIN, lancement au démarrage et reprise après veille), puis mise à jour.
 for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
 adb shell chmod -R 755 /data/local/tmp/real
+t SimpleModeTest#setup >/dev/null && setauto true true >/dev/null && echo "3.2 : mode Récepteur configuré" || echo "3.2 : configuration du mode Récepteur incomplète"
+adb shell am force-stop "$APP"
+adb install -r out/cur.apk >/dev/null && ok "3.3 installée par-dessus la 3.2" || ko "mise à jour vers la 3.3"
+check '[ "$(vcode)" = "9" ]' "versionCode 9 après la mise à jour (même identifiant, même clé)"
+adb install -r out/test-cur.apk >/dev/null
+t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"
+t SimpleModeTest#receiverKept && ok "après mise à jour : mode Récepteur, 7 chaînes et numéros, lancement au démarrage, reprise après veille et PIN conservés" || ko "mode Récepteur conservé après mise à jour"
+adb shell pm clear "$APP" >/dev/null
+t UpgradeTest#seed >/dev/null || true
+
+echo "=== 3. Configuration (sélection sur 2 playlists, PIN administrateur, activation)"
 t SimpleModeTest#setup && ok "sélection de 7 chaînes sur 2 playlists, PIN haché, mode activé" || ko "configuration"
 
 echo "=== 4. Démarrage direct"
@@ -69,7 +77,7 @@ timeout_menu 30
 adb shell am force-stop "$APP"
 start_app 8
 R="$(resumed)"; echo "$R"; perf
-check 'echo "$R" | grep -q SimpleTvActivity' "lancement : plein écran du mode simplifié, sans écran intermédiaire"
+check 'echo "$R" | grep -q SimpleTvActivity' "lancement : plein écran du mode Récepteur, sans écran intermédiaire"
 check '[ "$(lastframe)" = "1" ]' "première utilisation : première chaîne de la sélection affichée"
 shot 01-plein-ecran
 
@@ -157,12 +165,12 @@ check '! resumed | grep -q "ma.laplateforme.benditv"' "menu fermé : Retour quit
 
 echo "=== 11. Persistance"
 start_app 8
-check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "relance : mode simplifié et dernière chaîne regardée ($EXPECT)"
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "relance : mode Récepteur et dernière chaîne regardée ($EXPECT)"
 perf | grep launch
 adb shell am force-stop "$APP"; start_app 8
 check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après arrêt forcé : même chaîne ($EXPECT)"
 perf | grep launch
-adb install -r out/v7.apk >/dev/null; start_app 8
+adb install -r out/cur.apk >/dev/null; start_app 8
 check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après réinstallation de l'APK par-dessus : réglages et chaîne conservés"
 adb reboot; sleep 5; adb wait-for-device
 for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
@@ -171,14 +179,22 @@ adb shell svc power stayon true; adb shell input keyevent WAKEUP
 start_app 5
 for i in $(seq 1 20); do perf | grep -q first_frame_ms && break; sleep 2; done
 resumed; perf
-check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après redémarrage complet de l'émulateur : mode simplifié et même chaîne"
+check 'resumed | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "après redémarrage complet de l'émulateur : mode Récepteur et même chaîne"
 perf | grep launch
 adb shell am force-stop "$APP"
 
-echo "=== 12. Accès administrateur"
-t SimpleModeTest#admin && ok "OK maintenu 5 s, séquence ◀◀◀▶▶▶, PIN, menu administrateur, réglages, mode complet temporaire" || ko "accès administrateur"
+echo "=== 12. Accès administrateur (flèche gauche, cadenas, PIN, session administrateur)"
+t SimpleModeTest#admin && ok "◀ pendant la lecture : fenêtre « Mode Récepteur » sans coupure ; « Continuer la TV » par défaut ; Retour annule ; ◀ répété = une seule fenêtre ; PIN aux chiffres sans zapping ; PIN faux ; bon PIN aux chiffres et au pavé virtuel ; « Revenir à la télévision » par défaut" || ko "accès administrateur par la flèche gauche"
+adb shell am force-stop "$APP"
+t SimpleModeTest#adminLock && ok "cadenas : ◀ depuis la liste, ▶ ou ▼ pour revenir, hors de la liste, OK puis même PIN" || ko "cadenas de l'en-tête"
+adb shell am force-stop "$APP"
+t SimpleModeTest#adminSettings && ok "réglages : modification, coupure Internet et veille sans retour forcé ; session conservée en veille ; fin de session au retour volontaire" || ko "session administrateur dans les réglages"
+adb shell am force-stop "$APP"
+t SimpleModeTest#adminWithoutVideo && ok "accès administrateur avec une chaîne indisponible et sans Internet" || ko "accès administrateur sans vidéo"
+adb shell am force-stop "$APP"
+t SimpleModeTest#adminFullMode && ok "mode complet temporaire : changement d'écran, coupure Internet, veille sans boucle de retour ; « Revenir au mode Récepteur »" || ko "mode complet temporaire"
 adb shell am force-stop "$APP"; start_app 8
-check 'resumed | grep -q SimpleTvActivity' "mode complet temporaire : la relance revient au mode simplifié"
+check 'resumed | grep -q SimpleTvActivity' "BendiTV fermée puis relancée : la session administrateur est terminée, retour au mode Récepteur"
 adb shell am force-stop "$APP"
 t SimpleModeTest#creationScreens && ok "création du PIN : PIN trop simple refusé" || ko "écran de création du PIN"
 adb shell am force-stop "$APP"
@@ -186,7 +202,7 @@ t SimpleModeTest#lockout && ok "5 PIN faux : attente de 30 s, bon PIN refusé pe
 adb shell am force-stop "$APP"
 t SimpleModeTest#lockoutAfterRestart && ok "attente conservée après arrêt forcé ; code de récupération puis bon PIN acceptés" || ko "attente après redémarrage et récupération"
 adb shell am force-stop "$APP"
-t SimpleModeTest#noChannels && ok "aucune chaîne : message « Aucune chaîne disponible. Contactez votre administrateur. »" || ko "message aucune chaîne"
+t SimpleModeTest#noChannels && ok "aucune chaîne : message « Aucune chaîne disponible. Contactez votre administrateur. », accès administrateur par ◀ et par le cadenas" || ko "aucune chaîne"
 adb shell am force-stop "$APP"
 
 echo "=== 13. Accès direct par numéro"
@@ -204,7 +220,6 @@ reboot_wait() {
   adb shell svc power stayon true
 }
 wait_frame() { for i in $(seq 1 "${1:-30}"); do perf | grep -q "first_frame_ms" && return 0; sleep 2; done; return 1; }
-setauto() { adb shell am instrument -w -e auto "$1" -e resume "$2" -e class "ma.laplateforme.benditv.SimpleModeTest#setAuto" "$RUNNER" | tr -d '\r' | grep -E "OK \(|FAIL" || true; }
 adb shell am force-stop "$APP"
 # Dernière chaîne regardée avant les redémarrages (celle que BendiTV doit rouvrir seule).
 start_app 10; EXPECT=$(lastframe); echo "dernière chaîne regardée : $EXPECT"
@@ -226,7 +241,7 @@ adb shell dumpsys package "$APP" | tr -d '\r' | grep -i "SYSTEM_ALERT_WINDOW" | 
 if perf | grep -q "autostart reason=boot allowed=false.*lowRam=true"; then
   echo "INFO : cet émulateur Android TV 11 est une version allégée d'Android (faible mémoire) : Android y interdit l'autorisation « par-dessus les autres applications », donc l'ouverture au démarrage. Test non concluant ici, à vérifier sur la Mi Box."
 else
-  check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "Android 11 avec l'autorisation : au démarrage, mode simplifié et dernière chaîne ($EXPECT), sans aucune touche"
+  check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "Android 11 avec l'autorisation : au démarrage, mode Récepteur et dernière chaîne ($EXPECT), sans aucune touche"
   echo "MESURE démarrage automatique : image affichée $((T1-T0)) s après la fin du démarrage d'Android (au plus)"
 fi
 shot 31-demarrage-automatique
@@ -254,7 +269,7 @@ R="$(resumed)"; echo "$R"; perf
 check '[ "$SLEPT" -ge 1 ] && echo "$R" | grep -q SimpleTvActivity && perf | grep -q first_frame_ms' "veille pendant la lecture puis réveil : la télévision reprend sur la même chaîne"
 perf | grep -q "autostart reason=wake" && echo "INFO : réveil, BendiTV relancée par la reprise après veille" || echo "INFO : réveil, Android a rouvert BendiTV de lui-même"
 
-adb install -r out/v7.apk >/dev/null
+adb install -r out/cur.apk >/dev/null
 t SimpleModeTest#prefsKept && ok "après mise à jour de l'APK : lancement automatique, reprise après veille et numéros personnalisés conservés" || ko "réglages conservés après mise à jour de l'APK"
 adb shell am force-stop "$APP"
 
@@ -279,10 +294,14 @@ R="$(resumed)"; echo "$R"
 check '! perf | grep -q "autostart" && ! echo "$R" | grep -q "ma.laplateforme.benditv"' "option désactivée : la box redémarre normalement sur l'accueil"
 adb shell am force-stop "$APP"
 
-t SimpleModeTest#disable && ok "désactivation après confirmation, sélection conservée" || ko "désactivation"
+t SimpleModeTest#disable && ok "désactivation : « Annuler » par défaut, puis confirmation ; lancement au démarrage coupé ; chaînes, ordre et numéros conservés" || ko "désactivation"
 adb shell am force-stop "$APP"; start_app 8
 resumed
 check 'resumed | grep -qE "HomeActivity|PlaylistPickerActivity"' "après désactivation : BendiTV s'ouvre en mode complet (accueil ou choix de playlist)"
+adb shell am force-stop "$APP"
+reboot_wait; sleep 25
+R="$(resumed)"; echo "$R"
+check '! perf | grep -q "autostart" && ! echo "$R" | grep -q "ma.laplateforme.benditv"' "après désactivation : la box redémarre normalement sur l'accueil Android TV (aucun lancement automatique)"
 
 adb logcat -d -s System.out:I | tr -d '\r' | grep "BENDITV-SIMPLE" | sed 's/^.*BENDITV-SIMPLE/BENDITV-SIMPLE/' > out/journal.txt || true
 cat out/journal.txt

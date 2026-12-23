@@ -29,11 +29,11 @@ reboot_wait() {
 adb shell getprop ro.build.version.release
 adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots /data/local/tmp/real
-adb install out/v7.apk >/dev/null && ok "3.2 installée" || ko "installation"
-adb install out/test7.apk >/dev/null
+adb install out/cur.apk >/dev/null && ok "3.3 installée" || ko "installation"
+adb install out/test-cur.apk >/dev/null
 for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
 adb shell chmod -R 755 /data/local/tmp/real
-t SimpleModeTest#setup && ok "mode simplifié configuré (7 chaînes, PIN, activé)" || ko "configuration"
+t SimpleModeTest#setup && ok "mode Récepteur configuré (7 chaînes, PIN, activé)" || ko "configuration"
 adb logcat -c
 adb shell am start -W -n "$APP/.ui.home.HomeActivity" | tr -d '\r' | grep TotalTime
 wait_frame 20; sleep 3
@@ -44,7 +44,7 @@ setauto true false
 reboot_wait
 wait_frame 45
 R="$(resumed)"; echo "$R"; perf
-check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(perf | grep first_frame_ms | tail -1 | sed "s/.*ch=\([0-9]*\).*/\1/")" = "2" ]' "au démarrage, sans autorisation particulière : mode simplifié et dernière chaîne (2), sans aucune touche"
+check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(perf | grep first_frame_ms | tail -1 | sed "s/.*ch=\([0-9]*\).*/\1/")" = "2" ]' "au démarrage, sans autorisation particulière : mode Récepteur et dernière chaîne (2), sans aucune touche"
 adb shell screencap -p /data/local/tmp/shots/33-demarrage-automatique-android-9.png
 
 adb logcat -c

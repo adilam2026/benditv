@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Mode TV simplifié sur émulateur Android TV (voir .github/workflows/simple-tv.yml).
+ * Mode Récepteur (ancien « mode TV simplifié ») sur émulateur Android TV (voir .github/workflows/simple-tv.yml).
  * Playlists de test fictives : fichiers locaux, vidéos générées sur la machine de test, adresses 127.0.0.1.
  * Le PIN administrateur « 4826 » n'existe que dans ce test (APK signé avec une clé jetable, jamais publié).
  * Les captures sont écrites dans /data/local/tmp/shots/.
@@ -95,12 +95,69 @@ class SimpleModeTest {
         Thread.sleep(250)
     }
 
-    private fun longOk(holdMs: Long = 5_600) {
-        val t = SystemClock.uptimeMillis()
-        instr.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-        Thread.sleep(holdMs)
-        instr.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-        Thread.sleep(1200)
+    private fun perfLog(): List<String> = shell("logcat -d -s BendiPerf:I").lines().map { it.substringAfter("BendiPerf: ") }
+    private fun count(prefix: String) = perfLog().count { it.startsWith(prefix) }
+    private fun plays() = count("play ")
+
+    private fun waitGone(text: String, ms: Long = 6_000): Boolean {
+        val end = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < end) {
+            if (!screenHas(text)) return true
+            Thread.sleep(300)
+        }
+        return false
+    }
+
+    private val ASK = "Souhaitez-vous accéder à l'administration ?"
+
+    /** ◀ pendant la lecture : fenêtre « Mode Récepteur ». */
+    private fun openConfirm() {
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue("◀ : fenêtre « Mode Récepteur »", waitText(ASK))
+    }
+
+    /** ◀, ▶ sur « Administrer », OK : fenêtre du PIN administrateur. */
+    private fun openPin() {
+        openConfirm()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("« Administrer » : fenêtre du PIN", waitText("Accès administrateur"))
+        Thread.sleep(600)
+    }
+
+    /** Menu administrateur : « Revenir à la télévision » (4e) sélectionné ; ▲ n fois puis OK. */
+    private fun adminChoose(upTimes: Int) {
+        assertTrue("menu administrateur", waitText("Configurer le mode Récepteur"))
+        repeat(upTimes) { key(KeyEvent.KEYCODE_DPAD_UP) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        Thread.sleep(1500)
+    }
+
+    private fun waitSession(on: Boolean, ms: Long = 5_000): Boolean {
+        val end = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < end) {
+            if (SimpleMode.adminSession == on) return true
+            Thread.sleep(200)
+        }
+        return SimpleMode.adminSession == on
+    }
+
+    private fun sleepAndWake(seconds: Long = 8) {
+        shell("input keyevent SLEEP")
+        Thread.sleep(seconds * 1000)
+        shell("input keyevent WAKEUP")
+        Thread.sleep(2500)
+        shell("wm dismiss-keyguard")
+        Thread.sleep(4000)
+        instr.waitForIdleSync()
+    }
+
+    /** Coupe puis rétablit le réseau de l'émulateur (Wi-Fi et données). */
+    private fun networkBlip() {
+        shell("svc wifi disable"); shell("svc data disable")
+        Thread.sleep(5000)
+        shell("svc wifi enable"); shell("svc data enable")
+        Thread.sleep(9000)
     }
 
     private fun typePin(pin: String) {
@@ -269,15 +326,15 @@ class SimpleModeTest {
         log("fermeture automatique du menu : $v s")
     }
 
-    // ------------------------------------------------------------------ 2. accès administrateur
+    // ------------------------------------------------------------------ 2. accès administrateur (flèche gauche)
 
     @Test
     fun admin() = runBlocking {
         launch()
-        assertTrue("démarrage direct sur le mode simplifié", waitTop(SimpleTvActivity::class.java, 15_000))
+        assertTrue("démarrage direct sur le mode Récepteur", waitTop(SimpleTvActivity::class.java, 15_000))
         Thread.sleep(6000)
 
-        // Menu des chaînes : aucune adresse, aucun identifiant de playlist à l'écran.
+        // Menu des chaînes : cadenas dans l'en-tête, aucune adresse ni identifiant de playlist.
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         Thread.sleep(800)
         val texts = visibleTexts()
@@ -288,79 +345,276 @@ class SimpleModeTest {
         Thread.sleep(1000)
         assertTrue("Retour ferme le menu sans quitter", top() is SimpleTvActivity)
 
-        // OK maintenu 5 s : fenêtre « Accès administrateur ».
-        longOk()
-        assertTrue("fenêtre PIN après OK maintenu", waitText("Accès administrateur"))
-        shot("11-pin-administrateur")
-        typePin("48")
-        shot("11b-pin-en-cours-de-saisie", 300)
-        typePin("26")
-        assertTrue("menu administrateur", waitText("Configurer le mode simplifié"))
-        shot("12-menu-administrateur")
-        log("OK maintenu 5 s + bon PIN : menu administrateur")
+        // 1. ◀ pendant la lecture : fenêtre de confirmation, la vidéo continue derrière.
+        val p0 = plays()
+        openConfirm()
+        assertTrue(screenHas("Mode Récepteur") && screenHas("Continuer la TV") && screenHas("Administrer"))
+        shot("11-fenetre-mode-recepteur", 1200)
+        assertEquals("la chaîne n'est pas relancée", p0, plays())
+        log("◀ : fenêtre « Mode Récepteur », vidéo en cours")
 
-        clickNode("Configurer le mode simplifié")
-        assertTrue(waitTop(SimpleSettingsActivity::class.java))
-        shot("13-reglages-mode-simplifie-1", 1500)
-        scrollDown(700); shot("13-reglages-mode-simplifie-2")
-        scrollDown(700); shot("13-reglages-mode-simplifie-3")
-        scrollDown(900); shot("13-reglages-mode-simplifie-4")
-        scrollDown(1200); shot("13-reglages-mode-simplifie-5")
-        // Actions sur une chaîne de la sélection.
-        if (clickNode("Kids Club")) { shot("14-actions-sur-une-chaine"); pressBack() }
+        // 2. OK sur « Continuer la TV » (sélectionné par défaut) : retour à la télévision.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("Continuer la TV ferme la fenêtre", waitGone(ASK))
+        assertTrue(top() is SimpleTvActivity)
+        assertEquals(p0, plays())
+        log("OK : « Continuer la TV » (choix par défaut), retour à la télévision sans coupure")
+
+        // 3. Retour dans la fenêtre : annule, ne quitte pas BendiTV.
+        openConfirm()
+        key(KeyEvent.KEYCODE_BACK)
+        assertTrue(waitGone(ASK))
+        Thread.sleep(800)
+        assertTrue("Retour annule sans quitter", top() is SimpleTvActivity)
+        log("Retour : fenêtre annulée, télévision")
+
+        // 4. Appuis répétés sur ◀ : une seule fenêtre.
+        val opens = count("admin_ui open=confirm")
+        repeat(3) { instr.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT) }
+        Thread.sleep(1500)
+        assertEquals("◀ appuyé 3 fois : une seule fenêtre", opens + 1, count("admin_ui open=confirm"))
+        // Dans la fenêtre, ◀ reste sur « Continuer la TV » : OK ramène à la télévision.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone(ASK))
+        log("◀ ×3 : une seule fenêtre ouverte")
+
+        // 5. « Administrer » puis PIN : les chiffres ne changent pas de chaîne, Retour revient à la TV.
+        val p1 = plays()
+        openConfirm()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        shot("12-administrer-selectionne", 600)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitText("Accès administrateur"))
+        shot("13-pin-administrateur")
+        typePin("48")
+        shot("13b-pin-en-cours-de-saisie", 300)
+        assertEquals("chiffres du PIN : aucun changement de chaîne", p1, plays())
+        key(KeyEvent.KEYCODE_BACK)
+        Thread.sleep(1500)
+        assertFalse("Retour : pas d'accès", screenHas("Configurer le mode Récepteur"))
+        assertTrue("Retour : la télévision", top() is SimpleTvActivity && !screenHas(ASK))
+        assertEquals(p1, plays())
+        log("PIN : chiffres sans zapping ; Retour annule et revient à la télévision")
+
+        // 6. PIN faux : message simple, pas d'accès.
+        openPin()
+        typePin("1111")
+        assertTrue("message PIN faux", waitText("PIN incorrect"))
+        shot("14-pin-incorrect", 300)
+        assertFalse(screenHas("Configurer le mode Récepteur"))
+        key(KeyEvent.KEYCODE_BACK)
+        Thread.sleep(1500)
+        log("PIN faux : « PIN incorrect », pas d'accès")
+
+        // 7. Bon PIN tapé avec les chiffres : menu administrateur, « Revenir à la télévision » par défaut.
+        openPin()
+        typePin("4826")
+        assertTrue(waitText("Configurer le mode Récepteur"))
+        assertTrue(screenHas("Accéder au mode complet") && screenHas("Désactiver le mode Récepteur") && screenHas("Revenir à la télévision"))
+        shot("15-menu-administrateur")
+        val menus = count("menu_open_ms")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("OK : « Revenir à la télévision » (choix par défaut)", waitGone("Configurer le mode Récepteur"))
+        Thread.sleep(1000)
+        assertTrue(top() is SimpleTvActivity)
+        assertEquals("le même OK n'ouvre pas la liste des chaînes", menus, count("menu_open_ms"))
+        assertFalse(SimpleMode.adminSession)
+        log("bon PIN (touches chiffres) : menu administrateur, « Revenir à la télévision » par défaut")
+
+        // 8. Bon PIN sans touches chiffres : pavé virtuel, flèches et OK (1 → 4 → 8 → 2 → 6).
+        openPin()
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)                                       // 4
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER)    // 8
+        shot("16-pin-pave-virtuel", 300)
+        key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER)         // 2
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER)    // 6
+        assertTrue("PIN au pavé virtuel : menu administrateur", waitText("Configurer le mode Récepteur"))
+        Thread.sleep(800)
+        assertTrue("l'OK qui valide le PIN ne déclenche rien d'autre : le menu reste affiché", screenHas("Configurer le mode Récepteur"))
+        assertEquals("aucun choix fait dans le menu par cet OK", "admin_ui open=admin", perfLog().last { it.startsWith("admin_ui") })
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone("Configurer le mode Récepteur"))
+        log("bon PIN sans touches chiffres (flèches + OK) : menu administrateur")
+        log("RESULTAT OK admin")
+    }
+
+    /** Cadenas de l'en-tête « MES CHAÎNES ». */
+    @Test
+    fun adminLock() = runBlocking {
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        Thread.sleep(6000)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        Thread.sleep(800)
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        val p0 = plays()
+        // ▲ depuis le haut de la liste n'atteint jamais le cadenas.
+        repeat(4) { key(KeyEvent.KEYCODE_DPAD_UP) }
+        assertFalse("▲ : le cadenas n'est pas dans la liste", perfLog().any { it == "menu_lock focused=true" })
+        key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue("◀ : cadenas sélectionné", perfLog().any { it == "menu_lock focused=true" } && screenHas("Administration  ·  OK pour ouvrir"))
+        shot("17-cadenas-selectionne", 600)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue("▶ : retour à la chaîne sélectionnée", perfLog().last { it.startsWith("menu_lock") } == "menu_lock focused=false")
+        assertTrue("le menu reste ouvert", screenHas("MES CHAÎNES"))
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("▼ depuis le cadenas : retour à la liste", perfLog().last { it.startsWith("menu_lock") } == "menu_lock focused=false")
+        assertEquals("aucune chaîne lancée par ces déplacements", p0, plays())
+        // ▶ depuis la liste ferme le menu.
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        Thread.sleep(600)
+        assertTrue("▶ : menu fermé", perfLog().any { it == "menu_closed reason=right" })
+        // Cadenas puis OK : même fenêtre, même PIN.
+        key(KeyEvent.KEYCODE_DPAD_CENTER); Thread.sleep(800)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("OK sur le cadenas : fenêtre « Mode Récepteur »", waitText(ASK))
+        assertTrue(perfLog().any { it == "admin_ui open=confirm from=menu" })
+        key(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitText("Accès administrateur"))
+        typePin("4826")
+        assertTrue("cadenas : menu administrateur", waitText("Configurer le mode Récepteur"))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone("Configurer le mode Récepteur"))
+        log("cadenas : ◀ depuis la liste, ▶ / ▼ pour revenir, OK puis même PIN")
+        log("RESULTAT OK adminLock")
+    }
+
+    /** Réglages du mode Récepteur dans une session administrateur. */
+    @Test
+    fun adminSettings() = runBlocking {
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        Thread.sleep(5000)
+        openPin()
+        typePin("4826")
+        adminChoose(3)   // « Configurer le mode Récepteur »
+        assertTrue("réglages ouverts", waitTop(SimpleSettingsActivity::class.java))
+        assertTrue("session administrateur active", SimpleMode.adminSession)
+        shot("18-reglages-mode-recepteur-1", 1500)
+        scrollDown(700); shot("18-reglages-mode-recepteur-2")
+        scrollDown(700); shot("18-reglages-mode-recepteur-3")
+        scrollDown(900); shot("18-reglages-mode-recepteur-4")
+        scrollDown(1200); shot("18-reglages-mode-recepteur-5")
+        if (clickNode("Kids Club")) { shot("19-actions-sur-une-chaine"); pressBack() }
         val settings = top()!!
         instr.runOnMainSync { findView(settings.window.decorView) { v -> v is android.widget.ScrollView && v.isShown }?.scrollTo(0, 0) }
         Thread.sleep(800)
         if (clickNode("Ajouter des chaînes")) {
             Thread.sleep(1500)
             clickNode("Salon TV")
-            shot("15-choix-des-chaines", 2000)
+            shot("20-choix-des-chaines", 2000)
             pressBack()
         }
+        // Un réglage modifié, puis une coupure réseau : aucun retour non souhaité vers la lecture.
+        val before = mode.menuTimeoutSec
+        clickNode("Fermeture automatique du menu")
+        assertTrue("réglage modifié", mode.menuTimeoutSec != before)
+        mode.menuTimeoutSec = before
+        networkBlip()
+        assertTrue("après modification et reconnexion : toujours dans les réglages", top() is SimpleSettingsActivity)
+        log("réglage modifié + coupure et retour d'Internet : on reste dans les réglages")
+        // Mise en veille pendant la session : on retrouve les réglages au réveil.
+        mode.resumeAfterSleep = true
+        sleepAndWake()
+        assertTrue("veille pendant la session : réglages au réveil", waitTop(SimpleSettingsActivity::class.java, 8_000))
+        assertTrue("session conservée après la veille", SimpleMode.adminSession)
+        shot("21-reglages-apres-veille", 1000)
+        mode.resumeAfterSleep = false
+        log("veille puis réveil pendant la session : réglages conservés, aucune relance de la télévision")
+        assertTrue("aucune reprise automatique pendant la session", perfLog().none { it.startsWith("autostart reason=wake") })
         pressBack()
-        assertTrue("retour à la télévision", waitTop(SimpleTvActivity::class.java))
-        assertFalse("session administrateur fermée au retour", SimpleMode.adminSession)
-        Thread.sleep(3000)
+        assertTrue("retour volontaire à la télévision", waitTop(SimpleTvActivity::class.java))
+        assertTrue("session terminée au retour", waitSession(false))
+        log("RESULTAT OK adminSettings")
+    }
 
-        // Méthode de secours : ◀ ◀ ◀ ▶ ▶ ▶, toujours suivie du PIN.
-        repeat(3) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
-        repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
-        assertTrue("fenêtre PIN après la séquence", waitText("Accès administrateur"))
-        shot("16-sequence-de-secours-pin")
-        log("séquence ◀◀◀▶▶▶ : fenêtre PIN")
-        clickNode("Annuler")
-        assertFalse("annuler ne donne pas accès", screenHas("Configurer le mode simplifié"))
-
-        // Accès temporaire au mode complet.
-        Thread.sleep(1500)
-        longOk()
-        assertTrue(waitText("Accès administrateur"))
+    /** Mode complet temporaire, puis « Revenir au mode Récepteur ». */
+    @Test
+    fun adminFullMode() = runBlocking {
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        Thread.sleep(5000)
+        openPin()
         typePin("4826")
-        assertTrue(waitText("Accéder temporairement au mode complet"))
-        clickNode("Accéder temporairement au mode complet")
+        adminChoose(2)   // « Accéder au mode complet »
         assertTrue("mode complet temporaire", waitTop(HomeActivity::class.java))
         assertTrue(SimpleMode.adminSession)
-        shot("17-mode-complet-temporaire", 3000)
+        assertTrue("mode Récepteur toujours enregistré", mode.enabled)
+        shot("22-mode-complet-temporaire", 3000)
+        // Changement d'écran : aucune redirection.
         app.startActivity(Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_ADVANCED)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         assertTrue(waitTop(SettingsActivity::class.java))
-        shot("18-reglages-avances", 2000)
+        shot("23-reglages-avances", 2000)
         pressBack()
         assertTrue(waitTop(HomeActivity::class.java))
+        // Internet coupé puis rétabli, puis veille avec reprise et lancement au démarrage activés : aucune boucle.
+        networkBlip()
+        assertTrue("reconnexion : toujours en mode complet", top() is HomeActivity)
+        mode.autoStart = true; mode.resumeAfterSleep = true
+        sleepAndWake()
+        assertTrue("veille puis réveil : toujours en mode complet", waitTop(HomeActivity::class.java, 8_000))
+        assertTrue("session conservée après la veille", SimpleMode.adminSession)
+        assertTrue(perfLog().none { it.startsWith("autostart") })
+        mode.autoStart = false; mode.resumeAfterSleep = false
+        log("mode complet : changement d'écran, coupure Internet, veille : aucun retour forcé vers la télévision")
         Thread.sleep(1500)
-        assertTrue("bouton de retour au mode simplifié", clickNode("Revenir au mode TV simplifié"))
-        assertTrue("retour au mode simplifié", waitTop(SimpleTvActivity::class.java))
-        assertFalse(SimpleMode.adminSession)
-        log("mode complet temporaire puis « Revenir au mode TV simplifié » : OK")
+        assertTrue("bouton de retour au mode Récepteur", clickNode("Revenir au mode Récepteur"))
+        assertTrue("retour au mode Récepteur", waitTop(SimpleTvActivity::class.java))
+        assertTrue(waitSession(false))
+        log("« Revenir au mode Récepteur » : session terminée, télévision")
 
-        // Dernier passage : on laisse le mode complet temporaire ouvert ; le script relance l'appli ensuite.
-        Thread.sleep(2000)
-        longOk()
-        assertTrue(waitText("Accès administrateur"))
+        // On laisse le mode complet temporaire ouvert : le script ferme puis relance BendiTV.
+        Thread.sleep(4000)
+        openPin()
         typePin("4826")
-        clickNode("Accéder temporairement au mode complet")
+        adminChoose(2)
         assertTrue(waitTop(HomeActivity::class.java))
-        log("RESULTAT OK admin")
+        log("RESULTAT OK adminFullMode")
+    }
+
+    /** Accès administrateur quand la vidéo ne peut pas être lue, ou sans Internet. */
+    @Test
+    fun adminWithoutVideo() = runBlocking {
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        Thread.sleep(5000)
+        // Chaîne hors service (n° 7) : message d'incident, accès administrateur toujours possible.
+        key(KeyEvent.KEYCODE_7)
+        Thread.sleep(9000)
+        openPin()
+        typePin("4826")
+        assertTrue("chaîne hors service : menu administrateur", waitText("Configurer le mode Récepteur"))
+        shot("24-administration-chaine-indisponible", 600)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone("Configurer le mode Récepteur"))
+        log("chaîne indisponible : accès administrateur OK")
+        key(KeyEvent.KEYCODE_1)
+        Thread.sleep(3000)
+        top()?.finish()
+        Thread.sleep(1500)
+
+        // Sans Internet au lancement.
+        shell("svc wifi disable"); shell("svc data disable")
+        Thread.sleep(6000)
+        launch()
+        assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
+        Thread.sleep(6000)
+        val offline = screenHas("Connexion Internet indisponible")
+        log("réseau coupé : message hors ligne affiché = $offline")
+        openPin()
+        typePin("4826")
+        assertTrue("sans Internet : menu administrateur", waitText("Configurer le mode Récepteur"))
+        shot("25-administration-sans-internet", 600)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone("Configurer le mode Récepteur"))
+        shell("svc wifi enable"); shell("svc data enable")
+        Thread.sleep(3000)
+        log("sans Internet : accès administrateur OK")
+        log("RESULTAT OK adminWithoutVideo")
     }
 
     // ------------------------------------------------------------------ 3. écrans de création du PIN et du code
@@ -372,14 +626,14 @@ class SimpleModeTest {
         assertTrue(waitTop(SimpleSettingsActivity::class.java))
         Thread.sleep(2000)
         val a = top() as AppCompatActivity
-        instr.runOnMainSync { PinDialog(a, PinDialog.Mode.AdminCreate, "Mode TV simplifié") { }.show() }
-        shot("19-creation-pin-administrateur", 1500)
+        instr.runOnMainSync { PinDialog(a, PinDialog.Mode.AdminCreate, "Mode Récepteur") { }.show() }
+        shot("26-creation-pin-administrateur", 1500)
         typePin("1234")
-        shot("19b-pin-trop-simple-refuse", 600)
+        shot("26b-pin-trop-simple-refuse", 600)
         pressBack()
         // Code d'exemple (le vrai code n'est jamais montré dans les captures).
         instr.runOnMainSync { SimpleTvActivity.showRecoveryCode(a, "XXXX-XXXX-XXXX") {} }
-        shot("20-code-de-recuperation", 1500)
+        shot("27-code-de-recuperation", 1500)
         pressBack()
         SimpleMode.adminSession = false
         log("RESULTAT OK creationScreens")
@@ -392,10 +646,9 @@ class SimpleModeTest {
         launch()
         assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
         Thread.sleep(5000)
-        longOk()
-        assertTrue(waitText("Accès administrateur"))
+        openPin()
         repeat(5) { typePin("1357"); Thread.sleep(600) }
-        shot("21-pin-faux-attente")
+        shot("28-pin-faux-attente")
         val left = AdminLock.remainingMs(app)
         log("après 5 PIN faux : attente ${left / 1000} s")
         assertTrue("attente après 5 PIN faux", left in 1..30_000)
@@ -426,7 +679,19 @@ class SimpleModeTest {
         launch()
         assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
         assertTrue(waitText("Aucune chaîne disponible. Contactez votre administrateur."))
-        shot("22-aucune-chaine", 1500)
+        shot("29-aucune-chaine", 1500)
+        // Sans aucune chaîne : ◀ ouvre la fenêtre ; OK ouvre la liste directement sur le cadenas.
+        openConfirm()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(waitGone(ASK))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        Thread.sleep(800)
+        assertTrue("liste vide : cadenas sélectionné", screenHas("Administration  ·  OK pour ouvrir"))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("liste vide : OK sur le cadenas", waitText(ASK))
+        key(KeyEvent.KEYCODE_BACK)
+        assertTrue(waitGone(ASK))
+        log("aucune chaîne : accès administrateur par ◀ et par le cadenas")
         mode.channels = saved
         top()?.finish()
         Thread.sleep(1000)
@@ -608,21 +873,43 @@ class SimpleModeTest {
 
     @Test
     fun disable() = runBlocking {
-        val before = mode.channels.map { it.id }
+        val before = mode.channels.map { it.id to it.num }
+        mode.autoStart = true
         launch()
         assertTrue(waitTop(SimpleTvActivity::class.java, 15_000))
         Thread.sleep(5000)
-        longOk()
-        assertTrue(waitText("Accès administrateur"))
+        openPin()
         typePin("4826")
-        assertTrue(waitText("Désactiver le mode simplifié"))
-        clickNode("Désactiver le mode simplifié")
-        assertTrue(waitText("Désactiver le mode TV simplifié ?"))
-        shot("23-confirmation-desactivation")
-        clickNode("Désactiver")
+        adminChoose(1)   // « Désactiver le mode Récepteur »
+        assertTrue(waitText("Désactiver le mode Récepteur ?"))
+        shot("30-confirmation-desactivation")
+        // « Annuler » est sélectionné par défaut : retour au menu administrateur, rien ne change.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue("Annuler : menu administrateur", waitText("Configurer le mode Récepteur"))
+        assertTrue(mode.enabled)
+        adminChoose(1)
+        assertTrue(waitText("Désactiver le mode Récepteur ?"))
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
         Thread.sleep(2500)
         assertFalse("mode désactivé", mode.enabled)
-        assertEquals("sélection conservée", before, mode.channels.map { it.id })
+        assertFalse("lancement au démarrage désactivé avec le mode", mode.autoStart)
+        assertEquals("chaînes, ordre et numéros conservés", before, mode.channels.map { it.id to it.num })
+        assertFalse(SimpleMode.adminSession)
+        log("désactivation : confirmation, lancement au démarrage coupé, chaînes et numéros conservés")
         log("RESULTAT OK disable")
+    }
+
+    /** Après mise à jour 3.2 -> 3.3 : le mode configuré sur la 3.2 est conservé. */
+    @Test
+    fun receiverKept() {
+        assertTrue("mode Récepteur toujours activé", mode.enabled)
+        assertEquals("7 chaînes conservées", 7, mode.channels.size)
+        assertEquals("numéros conservés", (1..7).toList(), mode.channels.map { it.num })
+        assertTrue("lancement au démarrage conservé", mode.autoStart)
+        assertTrue("reprise après veille conservée", mode.resumeAfterSleep)
+        assertTrue("PIN administrateur conservé", AdminLock.hasPin(app))
+        assertFalse("aucune session administrateur au premier lancement", SimpleMode.adminSession)
+        log("RESULTAT OK receiverKept")
     }
 }
