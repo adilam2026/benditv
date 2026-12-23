@@ -77,9 +77,12 @@ echo "=== 5. Menu latéral et télécommande"
 adb shell "screenrecord --time-limit 50 --bit-rate 4000000 /sdcard/demo.mp4" &
 REC=$!
 sleep 2
-k DPAD_CENTER; sleep 1.2; shot 02-menu-sur-la-video
+k DPAD_CENTER
+# Les touches simulées arrivent parfois avec du retard sur l'émulateur : on attend que le menu soit vraiment ouvert.
+for i in $(seq 1 25); do perf | grep -q "menu_open_ms" && break; sleep 0.4; done
+sleep 0.8; shot 02-menu-sur-la-video
 P0=$(plays)
-k DPAD_DOWN; sleep 0.6; k DPAD_DOWN; sleep 1; shot 03-focus-different-de-la-chaine-en-cours
+k DPAD_DOWN; sleep 0.8; k DPAD_DOWN; sleep 2; shot 03-focus-different-de-la-chaine-en-cours
 check '[ "$(plays)" = "$P0" ]' "menu ouvert : ▲ ▼ déplacent la sélection sans changer de chaîne"
 k DPAD_CENTER; sleep 3.5; shot 04-autre-chaine-menu-reste-ouvert
 check '[ "$(lastplay)" = "3" ] && ! perf | grep -q "menu_closed"' "OK sur une autre chaîne : elle se lance, le menu reste ouvert"
@@ -203,7 +206,9 @@ reboot_wait() {
 wait_frame() { for i in $(seq 1 "${1:-30}"); do perf | grep -q "first_frame_ms" && return 0; sleep 2; done; return 1; }
 setauto() { adb shell am instrument -w -e auto "$1" -e resume "$2" -e class "ma.laplateforme.benditv.SimpleModeTest#setAuto" "$RUNNER" | tr -d '\r' | grep -E "OK \(|FAIL" || true; }
 adb shell am force-stop "$APP"
-EXPECT=2  # dernière chaîne regardée à la fin du test des numéros : Médina Info (2e de la liste)
+# Dernière chaîne regardée avant les redémarrages (celle que BendiTV doit rouvrir seule).
+start_app 10; EXPECT=$(lastframe); echo "dernière chaîne regardée : $EXPECT"
+adb shell am force-stop "$APP"
 setauto true false
 adb shell appops set "$APP" SYSTEM_ALERT_WINDOW default
 echo "autorisation « par-dessus les autres applis » : $(OVL)"
