@@ -9,9 +9,12 @@ ok() { echo "RESULTAT OK : $*"; PASS=$((PASS+1)); }
 ko() { echo "RESULTAT ECHEC : $*"; FAIL=$((FAIL+1)); }
 t() {
   local out
+  adb logcat -c
   out="$(adb shell am instrument -w -e class "ma.laplateforme.benditv.PairingTest#$1" "$RUNNER" | tr -d '\r')"
-  echo "$out" | grep -E "BENDITV-QR|FAIL|Error|Exception|assert|OK \(" | grep -v "^INSTRUMENTATION_STATUS: stream" | head -40
-  echo "$out" | grep -q "OK (1 test)"
+  adb logcat -d | grep -o "BENDITV-QR.*" | head -30
+  if echo "$out" | grep -q "OK (1 test)"; then return 0; fi
+  echo "$out" | grep -v "^\s*at " | head -25
+  return 1
 }
 API="$(adb shell getprop ro.build.version.release | tr -d '\r')"
 echo "Android $API ($(adb shell getprop ro.build.characteristics | tr -d '\r'))"

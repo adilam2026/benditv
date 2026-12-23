@@ -169,7 +169,10 @@ class PairingTest {
             val sets = fields.filterKeys { it != "type" }.entries.joinToString("") { (k, v) ->
                 "document.querySelector('input[name=$k]').value=${JSONArray(listOf(v)).toString().removePrefix("[").removeSuffix("]")};"
             }
+            val prev = etat()[0]
             js("document.querySelector('input[name=type][value=$type]').click();$sets document.querySelector('button[type=submit]').click();'ok'")
+            // Attend que la TV ait pris l'envoi en compte, pour ne pas relire l'état du précédent envoi.
+            waitFor(10_000, 100) { etat()[0] != prev }
             return
         }
         val body = fields.entries.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
@@ -353,11 +356,16 @@ class PairingTest {
     /** Gros catalogue M3U (40 000 lignes) : l'avancement s'affiche sur le téléphone, puis succès. */
     @Test
     fun grosM3u() {
-        val body = buildString {
-            append("#EXTM3U\n")
-            for (i in 1..40_000) append("#EXTINF:-1 group-title=\"Groupe ${i % 40}\",Chaîne $i\nhttp://127.0.0.1:9/live/$i.ts\n")
-        }
-        Fake { _, _, out, _ -> reply(out, body, 200, "audio/x-mpegurl") }.use { srv ->
+        // Envoyée par morceaux, comme un serveur réel un peu lent (une dizaine de secondes au total).
+        Fake { _, _, out, _ ->
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\nConnection: close\r\n\r\n#EXTM3U\n".toByteArray())
+            for (part in 0 until 40) {
+                val sb = StringBuilder()
+                for (i in part * 1000 + 1..part * 1000 + 1000) sb.append("#EXTINF:-1 group-title=\"Groupe ${i % 40}\",Chaîne $i\nhttp://127.0.0.1:9/live/$i.ts\n")
+                out.write(sb.toString().toByteArray(Charsets.UTF_8)); out.flush()
+                Thread.sleep(250)
+            }
+        }.use { srv ->
             val t0 = SystemClock.uptimeMillis()
             send(mapOf("type" to "auto", "url" to "${srv.base}/grande.m3u", "name" to "Grande liste"))
             val steps = ArrayList<String>()
