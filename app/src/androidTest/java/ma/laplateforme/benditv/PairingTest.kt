@@ -375,9 +375,9 @@ class PairingTest {
                 waitFor(240_000, 250) {
                     last = etat()
                     if (last[0] == "travail" && last.size > 1 && steps.lastOrNull() != last[1]) steps += last[1]
-                    if (!shotTaken && last.getOrNull(1)?.startsWith("Éléments lus") == true) {
+                    if (!shotTaken && last.getOrNull(1)?.let { it.startsWith("Éléments lus") || it.startsWith("Chaînes reçues") } == true) {
                         shotTaken = true
-                        if (web == null || waitFor(4_000) { page().contains("Éléments lus") }) shot("qr-06-gros-m3u-avancement", 200)
+                        if (web == null || waitFor(4_000) { page().let { p -> p.contains("Éléments lus") || p.contains("Chaînes reçues") } }) shot("qr-06-gros-m3u-avancement", 200)
                     }
                     last[0] == "ok" || last[0] == "erreur"
                 }
@@ -386,7 +386,7 @@ class PairingTest {
             val secs = (SystemClock.uptimeMillis() - t0) / 1000.0
             log("fin : ${end.joinToString(" / ")} en $secs s ; étapes : ${steps.joinToString(" | ")}")
             assertEquals("succès", "ok", end[0])
-            assertTrue("avancement visible pendant le chargement", steps.any { it.startsWith("Éléments lus") })
+            assertTrue("avancement visible pendant le chargement", steps.count { it.startsWith("Éléments lus") || it.startsWith("Chaînes reçues") } >= 3)
             assertTrue("40 000 chaînes", end.joinToString(" ").contains("40000 chaînes importées"))
             assertTrue("page du téléphone : succès", phoneShows("Playlist ajoutée sur la TV"))
             shot("qr-07-gros-m3u-succes")
