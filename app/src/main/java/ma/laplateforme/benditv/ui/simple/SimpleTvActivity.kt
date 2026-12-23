@@ -631,7 +631,11 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         bannerNumber = Ui.text(c, "", 30f, R.color.accent_2, bold = true)
         bannerLogo = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         val texts = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        bannerName = Ui.text(c, "", 22f, R.color.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        // Largeur minimale : sinon le bandeau garde parfois la largeur du nom précédent et coupe le nouveau.
+        bannerName = Ui.text(c, "", 22f, R.color.text, bold = true).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            minWidth = Ui.dp(c, 240); maxWidth = (w * 0.55f).toInt()
+        }
         bannerProgramme = Ui.text(c, "", 15f, R.color.text_dim).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         texts.addView(bannerName)
         texts.addView(bannerProgramme)
@@ -760,6 +764,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private fun showBanner(item: Item) {
         bannerNumber.text = numLabel(item.entry.num)
         bannerName.text = item.ch.name
+        bannerName.requestLayout()
         bannerProgramme.text = ""
         bannerProgramme.visibility = View.GONE
         bannerLogo.load(item.ch.logo ?: item.entry.logo) {
