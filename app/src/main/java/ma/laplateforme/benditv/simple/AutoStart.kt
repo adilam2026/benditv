@@ -33,7 +33,8 @@ object AutoStart {
         val mode = SimpleMode.get(context)
         val target = if (mode.enabled) SimpleTvActivity::class.java else HomeActivity::class.java
         val allowed = allowedBySystem(context)
-        Log.i(TAG, "autostart reason=$reason allowed=$allowed simple=${mode.enabled}")
+        val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+        Log.i(TAG, "autostart reason=$reason allowed=$allowed simple=${mode.enabled} api=${Build.VERSION.SDK_INT} lowRam=$lowRam")
         try {
             context.startActivity(Intent(context, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         } catch (e: Exception) {

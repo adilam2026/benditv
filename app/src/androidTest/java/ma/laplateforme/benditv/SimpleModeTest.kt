@@ -562,6 +562,9 @@ class SimpleModeTest {
         instr.runOnMainSync { a?.finish() }
         Thread.sleep(1000)
         SimpleMode.adminSession = false
+        // Depuis le mode complet (mode simplifié désactivé, sinon BendiTV renvoie au mode simplifié) :
+        // un PIN administrateur existe, donc l'écran des réglages le demande avant d'afficher quoi que ce soit.
+        mode.enabled = false
         app.startActivity(Intent(app, SimpleSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertTrue("réglages : PIN demandé depuis le mode complet", waitText("Accès administrateur"))
         assertFalse("rien n'est affiché avant le PIN", screenHas("Gestion des chaînes"))
@@ -569,6 +572,7 @@ class SimpleModeTest {
         clickNode("Annuler")
         Thread.sleep(1500)
         assertFalse("Annuler referme les réglages", top() is SimpleSettingsActivity)
+        mode.enabled = true
         mode.start = SimpleMode.Start.LAST
         log("RESULTAT OK numbers")
     }

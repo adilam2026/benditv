@@ -156,7 +156,8 @@ class SimpleSettingsActivity : AppCompatActivity() {
         row("autostart", "Lancer BendiTV au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
         autoStartNote()
         row("resume", "Reprendre la lecture à la sortie de veille : " + yes(mode.resumeAfterSleep)) {
-            mode.resumeAfterSleep = !mode.resumeAfterSleep; render()
+            if (mode.resumeAfterSleep) { mode.resumeAfterSleep = false; render() }
+            else withAdminPin { mode.resumeAfterSleep = true; render() }
         }
         note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte BendiTV ou revient à l'accueil, " +
             "BendiTV ne se relance pas.")
@@ -370,7 +371,18 @@ class SimpleSettingsActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Lancement automatique
 
+    /** Lancement au démarrage et reprise après veille : PIN administrateur obligatoire avant d'activer. */
+    private fun withAdminPin(action: () -> Unit) {
+        if (AdminLock.hasPin(this)) { action(); return }
+        AlertDialog.Builder(this)
+            .setMessage("Crée d'abord le PIN administrateur : il protège ces réglages.")
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Créer le PIN") { _, _ -> createPin(action) }
+            .show()
+    }
+
     private fun toggleAutoStart() {
+        if (!mode.autoStart && !AdminLock.hasPin(this)) { withAdminPin { toggleAutoStart() }; return }
         mode.autoStart = !mode.autoStart
         render()
         if (mode.autoStart && !AutoStart.allowedBySystem(this)) askOverlayPermission()
@@ -382,6 +394,10 @@ class SimpleSettingsActivity : AppCompatActivity() {
         when {
             api < android.os.Build.VERSION_CODES.Q ->
                 note("Sur cet appareil ($version), aucune autorisation supplémentaire n'est nécessaire.")
+            (getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true &&
+                !AutoStart.allowedBySystem(this) ->
+                note("Sur cet appareil ($version, version allégée d'Android), Android ne permet pas à une application " +
+                    "de s'ouvrir seule au démarrage. La box démarre sur l'accueil ; la reprise après veille reste possible.")
             AutoStart.allowedBySystem(this) ->
                 note("Sur cet appareil ($version), l'autorisation « Afficher par-dessus les autres applications » est accordée.")
             else -> {

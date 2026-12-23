@@ -115,7 +115,7 @@ check '[ -n "$A" ] && [ -n "$B" ] && [ "$A" != "$B" ]' "CH+ et CH− changent de
 k KEYCODE_2; sleep 4
 check '[ "$(lastplay)" = "2" ]' "touche 2 : chaîne n° 2"
 k KEYCODE_7; sleep 10; shot 07-chaine-indisponible
-check '[ "$(lastplay)" = "8" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
+check '[ "$(lastplay)" = "7" ] && perf | grep -q "issue ch=7"' "chaîne hors service : message affiché, sans plantage"
 k DPAD_DOWN; sleep 3
 check '[ "$(lastplay)" = "1" ]' "depuis la chaîne en panne, ▼ zappe (retour à la n° 1, liste en boucle)"
 
@@ -215,8 +215,14 @@ echo "autorisation accordée : $(OVL)"
 reboot_wait
 T0=$(date +%s); wait_frame 40; T1=$(date +%s)
 R="$(resumed)"; echo "$R"; perf
-check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "Android 11 avec l'autorisation : au démarrage, mode simplifié et dernière chaîne ($EXPECT), sans aucune touche"
-echo "MESURE démarrage automatique : image affichée $((T1-T0)) s après la fin du démarrage d'Android (au plus)"
+echo "ro.config.low_ram=$(adb shell getprop ro.config.low_ram | tr -d '\r') ; $(OVL)"
+adb shell dumpsys package "$APP" | tr -d '\r' | grep -i "SYSTEM_ALERT_WINDOW" | head -3
+if perf | grep -q "autostart reason=boot allowed=false.*lowRam=true"; then
+  echo "INFO : cet émulateur Android TV 11 est une version allégée d'Android (faible mémoire) : Android y interdit l'autorisation « par-dessus les autres applications », donc l'ouverture au démarrage. Test non concluant ici, à vérifier sur la Mi Box."
+else
+  check 'perf | grep -q "autostart reason=boot allowed=true" && echo "$R" | grep -q SimpleTvActivity && [ "$(lastframe)" = "$EXPECT" ]' "Android 11 avec l'autorisation : au démarrage, mode simplifié et dernière chaîne ($EXPECT), sans aucune touche"
+  echo "MESURE démarrage automatique : image affichée $((T1-T0)) s après la fin du démarrage d'Android (au plus)"
+fi
 shot 31-demarrage-automatique
 
 adb logcat -c
