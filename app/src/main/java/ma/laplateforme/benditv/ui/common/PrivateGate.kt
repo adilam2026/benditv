@@ -135,7 +135,7 @@ class PinDialog(
             setBackgroundColor(Ui.color(c, R.color.panel))
         }
         title = Ui.title(c, "", if (tv) 22f else 19f).apply { gravity = Gravity.CENTER }
-        subtitle = Ui.text(c, "", 14f, R.color.text_dim).apply { gravity = Gravity.CENTER }
+        subtitle = Ui.text(c, "", 14f, R.color.text_dim).apply { gravity = Gravity.CENTER; maxWidth = Ui.dp(c, 320) }
         col.addView(title)
         col.addView(subtitle, lp(top = 4))
         val dotRow = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -149,7 +149,7 @@ class PinDialog(
             dotRow.addView(d, LinearLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 40)))
         }
         col.addView(dotRow, lp(top = 12))
-        message = Ui.text(c, "", 14f, R.color.text_dim).apply { gravity = Gravity.CENTER; minLines = 2 }
+        message = Ui.text(c, "", 14f, R.color.text_dim).apply { gravity = Gravity.CENTER; minLines = 2; maxWidth = Ui.dp(c, 320) }
         col.addView(message, lp(top = 4))
 
         val grid = GridLayout(c).apply { columnCount = 3; useDefaultMargins = false }
