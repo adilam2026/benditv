@@ -10,6 +10,8 @@ object Text {
 
     fun norm(s: String?): String {
         if (s.isNullOrBlank()) return ""
+        // Chemin rapide : un texte sans accent ni lettre combinable n'a pas besoin de décomposition.
+        if (Normalizer.isNormalized(s, Normalizer.Form.NFD)) return MARKS.replace(s, "").lowercase().let { SPACES.replace(it, " ") }.trim()
         val d = Normalizer.normalize(s, Normalizer.Form.NFD)
         return MARKS.replace(d, "").lowercase().let { SPACES.replace(it, " ") }.trim()
     }

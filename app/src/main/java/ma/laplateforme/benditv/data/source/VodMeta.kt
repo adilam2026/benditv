@@ -78,6 +78,18 @@ object VodMeta {
     private val YEAR = "(?:^|[\\s(\\[\\-.])((?:19|20)\\d{2})(?:[)\\]]|$|\\s)".toRegex()
     private val TRAILING_TOKEN = "(?i)\\s+(4K|UHD|FHD|HD|HEVC|MULTI|VOSTFR|VF|VO)\\s*$".toRegex()
     private val SPACES = "\\s{2,}".toRegex()
+    private val YEAR_AT_END = "\\s*[(\\[]?(19|20)\\d{2}[)\\]]?\\s*$".toRegex()
+
+    /** Mots-clés déjà normalisés une fois pour toutes (et non à chaque titre). */
+    private val KEYWORDS_NORM: List<Pair<String, List<String>>> = KEYWORDS.map { (id, words) -> id to words.map { Text.norm(it) } }
+
+    /**
+     * Les genres ne dépendent que du champ « genre » et du dossier, qui se répètent sur des milliers
+     * de titres : le résultat est mémorisé (au plus 4 000 combinaisons).
+     */
+    private val genreCache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?) = size > 4000
+    }
 
     private fun isTag(token: String): Boolean {
         val parts = token.uppercase().split('-', '/')
@@ -108,7 +120,7 @@ object VodMeta {
         val year = sourceYear?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 }
             ?: YEAR.findAll(name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
         // L'année en fin de titre (« Titre (2018) ») est retirée ; un titre qui n'est qu'une année reste intact.
-        val withoutYear = name.replace("\\s*[(\\[]?(19|20)\\d{2}[)\\]]?\\s*$".toRegex(), "")
+        val withoutYear = YEAR_AT_END.replace(name, "")
         if (withoutYear.isNotBlank()) name = withoutYear
         name = SPACES.replace(name, " ").trim().trim('-', '|', ':', ' ').ifBlank { rawName.trim() }
 
@@ -119,13 +131,19 @@ object VodMeta {
     }
 
     fun genresOf(texts: List<String>): List<String> {
+        if (texts.isEmpty()) return emptyList()
+        val key = texts.joinToString("\u0001")
+        synchronized(genreCache) { genreCache[key] }?.let { return it }
         val hay = texts.joinToString(" | ") { Text.norm(it) }
-        if (hay.isBlank()) return emptyList()
         val out = ArrayList<String>()
-        for ((id, words) in KEYWORDS) {
-            if (words.any { w -> containsWord(hay, Text.norm(w)) }) out += id
+        if (hay.isNotBlank()) {
+            for ((id, words) in KEYWORDS_NORM) {
+                if (words.any { w -> containsWord(hay, w) }) out += id
+            }
         }
-        return out
+        val res: List<String> = if (out.isEmpty()) emptyList() else out
+        synchronized(genreCache) { genreCache[key] = res }
+        return res
     }
 
     private fun containsWord(hay: String, w: String): Boolean {

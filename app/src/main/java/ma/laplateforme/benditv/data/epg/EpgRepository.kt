@@ -36,8 +36,15 @@ class EpgRepository(private val db: ZapDatabase) {
     fun hasEpg(src: SourceEntity) = src.epgUrlEnc != null || src.autoEpgUrlEnc != null
 
     suspend fun refresh(sourceId: Long): String? = withContext(Dispatchers.IO) {
+        val asked = System.currentTimeMillis()
         mutex.withLock {
             val src = db.sources().get(sourceId) ?: return@withLock null
+            // Un chargement lancé juste avant (après l'ajout de la playlist) vient de se terminer pendant
+            // l'attente : on ne retélécharge pas tout le guide une deuxième fois.
+            if (src.epgRefreshAt >= asked && src.epgStatus != null) {
+                ma.laplateforme.benditv.util.CrashLog.note("guide : déjà à jour, second chargement évité")
+                return@withLock src.epgStatus
+            }
             val url = Crypto.decrypt(src.epgUrlEnc) ?: Crypto.decrypt(src.autoEpgUrlEnc) ?: return@withLock null
             val newGen = src.epgGeneration + 1
             dao.deleteOtherProgrammes(sourceId, src.epgGeneration)
@@ -55,6 +62,14 @@ class EpgRepository(private val db: ZapDatabase) {
                     dao.commitGeneration(sourceId, newGen, System.currentTimeMillis(), status)
                 }
                 status
+            } catch (e: OutOfMemoryError) {
+                // Guide trop gros pour la mémoire de l'appareil : on abandonne le guide, pas l'appli.
+                dao.deleteOtherProgrammes(sourceId, src.epgGeneration)
+                dao.deleteOtherAliases(sourceId, src.epgGeneration)
+                val msg = "Guide : trop volumineux pour la mémoire de cet appareil."
+                db.sources().setEpgStatus(sourceId, msg)
+                ma.laplateforme.benditv.util.CrashLog.note("guide : abandonné faute de mémoire")
+                msg
             } catch (e: Exception) {
                 dao.deleteOtherProgrammes(sourceId, src.epgGeneration)
                 dao.deleteOtherAliases(sourceId, src.epgGeneration)
