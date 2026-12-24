@@ -14,24 +14,24 @@ run_test() {
 }
 
 adb shell getprop ro.build.version.release
-adb install out/v5.apk >/dev/null || ko "installation de la 3.3"
-ok "3.3 installée ($APP, versionCode $(vcode $APP))"
+adb install out/v5.apk >/dev/null || ko "installation de la 3.3.1"
+ok "3.3.1 installée ($APP, versionCode $(vcode $APP))"
 
-adb install out/test5.apk >/dev/null || ko "installation du test 3.3"
+adb install out/test5.apk >/dev/null || ko "installation du test 3.3.1"
 run_test seed
-ok "3.3 : playlist de test, favori et position de reprise enregistrés"
+ok "3.3.1 : playlist de test, favori et position de reprise enregistrés"
 
-adb install -r out/v6.apk >/dev/null || ko "mise à jour vers la 3.3.1"
-[ "$(vcode $APP)" = "10" ] || ko "versionCode après mise à jour"
-ok "3.3.1 installée par-dessus la 3.3 (versionCode 10, même identifiant, même clé)"
-adb install -r out/test6.apk >/dev/null || ko "installation du test 3.3.1"
+adb install -r out/v6.apk >/dev/null || ko "mise à jour vers la 3.4.0"
+[ "$(vcode $APP)" = "11" ] || ko "versionCode après mise à jour"
+ok "3.4.0 installée par-dessus la 3.3.1 (versionCode 11, même identifiant, même clé)"
+adb install -r out/test6.apk >/dev/null || ko "installation du test 3.4.0"
 run_test verify
 ok "après mise à jour : playlist, favori et position de reprise conservés"
 
 adb shell monkey -p "$APP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
 sleep 8
-adb shell pidof "$APP" >/dev/null || ko "la 3.3.1 ne démarre pas"
-ok "3.3.1 démarre après la mise à jour"
+adb shell pidof "$APP" >/dev/null || ko "la 3.4.0 ne démarre pas"
+ok "3.4.0 démarre après la mise à jour"
 adb shell am force-stop "$APP"
 
 run_test privateAfterUpdate

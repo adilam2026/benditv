@@ -36,12 +36,12 @@ jobs:
           mkdir -p out
           # Version 9 = le code exact de la 3.3 publiée (commit 9f4736f),
           # version 10 = le code de cette branche : on teste la vraie mise à jour 3.3 -> 3.3.1.
-          git fetch --no-tags --depth=1 origin 9f4736f1cc4b8d2594f01d15f028b6d62043d265
-          git worktree add "$RUNNER_TEMP/v5" 9f4736f1cc4b8d2594f01d15f028b6d62043d265
-          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=9 assembleRelease assembleReleaseAndroidTest)
+          git fetch --no-tags --depth=1 origin 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
+          git worktree add "$RUNNER_TEMP/v5" 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
+          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/release/app-release.apk out/v5.apk
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"

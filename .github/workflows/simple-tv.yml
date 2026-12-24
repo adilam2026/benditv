@@ -35,12 +35,12 @@ jobs:
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
           # Version 9 = le code exact de la 3.3 publiée (commit 9f4736f).
-          git fetch --no-tags --depth=1 origin 9f4736f1cc4b8d2594f01d15f028b6d62043d265
-          git worktree add "$RUNNER_TEMP/prev" 9f4736f1cc4b8d2594f01d15f028b6d62043d265
-          (cd "$RUNNER_TEMP/prev" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=9 assembleRelease assembleReleaseAndroidTest)
+          git fetch --no-tags --depth=1 origin 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
+          git worktree add "$RUNNER_TEMP/prev" 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
+          (cd "$RUNNER_TEMP/prev" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/release/app-release.apk out/prev.apk
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/androidTest/release/*.apk out/test-prev.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/cur.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
@@ -111,7 +111,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/cur.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
