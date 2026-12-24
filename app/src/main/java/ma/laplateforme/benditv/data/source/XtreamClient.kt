@@ -32,11 +32,12 @@ class XtreamClient(server: String, private val username: String, private val pas
         val duration: String?, val releaseDate: String?, val backdrop: String?, val rating: String?,
     )
 
-    private fun api(action: String?): String = base.newBuilder()
+    private fun api(action: String?, categoryId: String? = null): String = base.newBuilder()
         .addPathSegment("player_api.php")
         .addQueryParameter("username", username)
         .addQueryParameter("password", password)
         .apply { if (action != null) addQueryParameter("action", action) }
+        .apply { if (categoryId != null) addQueryParameter("category_id", categoryId) }
         .build().toString()
 
     fun epgUrl(): String = base.newBuilder()
@@ -154,8 +155,11 @@ class XtreamClient(server: String, private val username: String, private val pas
         }
     }
 
-    /** Films, un par un. */
-    fun movies(onError: () -> Unit, onItem: (Movie) -> Unit) = streamArray("get_vod_streams", onError) { m ->
+    /**
+     * Films, un par un. [categoryId] : une seule catégorie (certains serveurs ne renvoient rien sans elle).
+     * Renvoie faux si le serveur n'a pas répondu par une liste (réponse vide, objet d'erreur…).
+     */
+    fun movies(categoryId: String? = null, onError: () -> Unit, onItem: (Movie) -> Unit): Boolean = streamArray("get_vod_streams", categoryId, onError) { m ->
         val id = m["stream_id"]?.toLongOrNull() ?: return@streamArray false
         onItem(
             Movie(
@@ -174,7 +178,7 @@ class XtreamClient(server: String, private val username: String, private val pas
     }
 
     /** Séries, une par une (les épisodes sont lus à l'ouverture de la série). */
-    fun series(onError: () -> Unit, onItem: (Series) -> Unit) = streamArray("get_series", onError) { m ->
+    fun series(categoryId: String? = null, onError: () -> Unit, onItem: (Series) -> Unit): Boolean = streamArray("get_series", categoryId, onError) { m ->
         val id = m["series_id"]?.toLongOrNull() ?: return@streamArray false
         onItem(
             Series(
@@ -196,10 +200,12 @@ class XtreamClient(server: String, private val username: String, private val pas
      * Parcourt un tableau JSON d'objets « plats » : seules les valeurs scalaires sont conservées.
      * [onItem] renvoie false pour un élément invalide (compté comme erreur).
      */
-    private fun streamArray(action: String, onError: () -> Unit, onItem: (Map<String, String?>) -> Boolean) {
-        Http.open(api(action)).use { resp ->
+    private fun streamArray(action: String, categoryId: String?, onError: () -> Unit, onItem: (Map<String, String?>) -> Boolean): Boolean {
+        Http.open(api(action, categoryId), slow = true).use { resp ->
             JsonReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8)).use { r ->
-                if (r.peek() != JsonToken.BEGIN_ARRAY) { r.skipValue(); return }
+                // Réponse vide ou autre chose qu'une liste : rien à lire, l'appelant le note dans le diagnostic.
+                val first = try { r.peek() } catch (_: java.io.EOFException) { return false }
+                if (first != JsonToken.BEGIN_ARRAY) return false
                 r.beginArray()
                 val m = HashMap<String, String?>(24)
                 while (r.hasNext()) {
@@ -211,6 +217,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                     if (!onItem(m)) onError()
                 }
                 r.endArray()
+                return true
             }
         }
     }

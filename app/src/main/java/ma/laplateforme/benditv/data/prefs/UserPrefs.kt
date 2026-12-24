@@ -36,6 +36,14 @@ class UserPrefs(context: Context) {
         get() = sp.getBoolean("preload", true)
         set(v) = sp.edit().putBoolean("preload", v).apply()
 
+    /**
+     * Actualisation automatique du catalogue au démarrage : 0 = à chaque démarrage, sinon intervalle
+     * en heures (6 par défaut), -1 = manuelle uniquement. Les films et séries en échec sont toujours réessayés.
+     */
+    var autoRefreshHours: Int
+        get() = sp.getInt("auto_refresh_h", 6)
+        set(v) = sp.edit().putInt("auto_refresh_h", v).apply()
+
     val hasPin: Boolean get() = sp.getString("pin_hash", null) != null
 
     fun setPin(pin: String?) {

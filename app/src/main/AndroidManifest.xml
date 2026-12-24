@@ -117,5 +117,8 @@
         <activity
             android:name=".ui.settings.DiagnosticActivity"
             android:exported="false" />
+        <activity
+            android:name=".ui.settings.CatalogDiagActivity"
+            android:exported="false" />
     </application>
 </manifest>

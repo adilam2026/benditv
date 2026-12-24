@@ -23,6 +23,8 @@ import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.SourceEntity
 import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.db.VodRow
+import ma.laplateforme.benditv.data.source.SourceType
+import ma.laplateforme.benditv.data.source.VodStatus
 import ma.laplateforme.benditv.data.source.VodRepository.Query
 import ma.laplateforme.benditv.data.source.VodRepository.Sort
 import ma.laplateforme.benditv.ui.common.Card
@@ -46,6 +48,9 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private lateinit var gridAdapter: CardAdapter
     private lateinit var grid: RecyclerView
     private lateinit var emptyView: TextView
+    private lateinit var stateButton: Button
+    private lateinit var banner: TextView
+    private var watchJob: Job? = null
     private lateinit var countView: TextView
     private lateinit var searchField: EditText
     private lateinit var filterButton: Button
@@ -105,9 +110,11 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             visibility = View.GONE
             setPadding(0, Ui.dp(this@VodActivity, 32), 0, 0)
         }
+        stateButton = Ui.button(this, "Réessayer") { retryVod() }.apply { visibility = View.GONE }
+        banner = Ui.text(this, "", 14f, R.color.text_dim).apply { visibility = View.GONE }
         countView = Ui.text(this, "", if (isTv) 15f else 13f, R.color.text_dim, bold = true)
 
-        searchField = Ui.searchField(this, "Rechercher un $one") { text ->
+        searchField = Ui.searchField(this, if (kind == VodEntity.MOVIE) "Rechercher un film" else "Rechercher une série") { text ->
             textJob?.cancel()
             textJob = lifecycleScope.launch {
                 delay(300)
@@ -171,7 +178,11 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
             addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
             addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+            addView(banner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap / 2 })
             addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(stateButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = gap
+            })
             addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 topMargin = gap / 2; marginStart = -Ui.dp(this@VodActivity, 5); marginEnd = -Ui.dp(this@VodActivity, 5)
             })
@@ -193,6 +204,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 countView.text = ""
                 return@launch
             }
+            showState(s)
+            watch()
             if (!changed && rows.isNotEmpty()) return@launch
             // Autre playlist : les filtres d'une playlist ne s'appliquent pas à une autre.
             if (srcOf[kind] != null && srcOf[kind] != s.id) {
@@ -205,14 +218,103 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             folders = app.vod.categories(s, kind).map { it.title }
             refreshControls()
             if (total == 0) {
-                showEmpty(
-                    if (kind == VodEntity.MOVIE) "Aucun film dans cette playlist. Les films apparaissent avec un compte Xtream ou une liste M3U qui en contient."
-                    else "Aucune série dans cette playlist. Les séries apparaissent avec un compte Xtream ou une liste M3U qui en contient."
-                )
+                showEmpty(emptyText(s))
+                stateButton.visibility = if (canRetry(s)) View.VISIBLE else View.GONE
                 countView.text = ""
                 return@launch
             }
+            stateButton.visibility = View.GONE
             reload()
+        }
+    }
+
+    override fun onPause() {
+        watchJob?.cancel()
+        super.onPause()
+    }
+
+    private fun loadingNow(s: SourceEntity) = s.vodStatus == VodStatus.LOADING || app.catalog.isRefreshing(s.id)
+
+    private fun canRetry(s: SourceEntity) = SourceType.of(s.type) == SourceType.XTREAM && !loadingNow(s) &&
+        (s.vodStatus == VodStatus.FAILED || s.vodStatus == VodStatus.PARTIAL || s.vodStatus == null || s.vodStatus == VodStatus.EMPTY)
+
+    /**
+     * Message quand la liste est vide : il dit ce qui est réellement établi. « Aucun film » n'apparaît
+     * que si le serveur a répondu sans aucun titre (ou si la liste M3U n'en contient pas).
+     */
+    private fun emptyText(s: SourceEntity): String {
+        val type = SourceType.of(s.type)
+        val progress = app.catalog.vodProgress.value[s.id]
+        return when {
+            loadingNow(s) -> "Chargement des $many en cours…" + (progress?.let { "\n$it" } ?: "") +
+                "\nTu peux regarder le direct pendant ce temps."
+            s.vodStatus == VodStatus.FAILED -> "Les $many n'ont pas pu être ${if (kind == VodEntity.MOVIE) "chargés" else "chargées"} : ${s.vodError ?: "erreur du serveur"}.\n" +
+                "Le direct reste disponible. Réessaie, ou ouvre Réglages > Diagnostic du catalogue pour le détail."
+            s.vodStatus == VodStatus.UNSUPPORTED || type == SourceType.STALKER ->
+                "Les $many ne sont pas proposés pour un portail MAC dans cette version de BendiTV."
+            s.vodStatus == VodStatus.EMPTY && type == SourceType.XTREAM ->
+                "Le serveur de cette playlist a répondu sans aucun ${if (kind == VodEntity.MOVIE) "film" else "série"} pour ce compte."
+            s.vodStatus == VodStatus.EMPTY || (type != SourceType.XTREAM && s.channelCount > 0) ->
+                "Cette playlist M3U ne contient aucun${if (kind == VodEntity.MOVIE) " film" else "e série"}."
+            s.vodStatus == VodStatus.PARTIAL -> "Le serveur a renvoyé une liste incomplète, sans ${if (kind == VodEntity.MOVIE) "film" else "série"} pour l'instant. Réessaie."
+            else -> "Les $many de cette playlist n'ont pas encore été vérifiés. Appuie sur Réessayer pour les charger."
+        }
+    }
+
+    /** Bandeau au-dessus de la grille : chargement en cours ou liste incomplète, sans masquer ce qui est déjà là. */
+    private fun showState(s: SourceEntity) {
+        val text = when {
+            loadingNow(s) && (if (kind == VodEntity.MOVIE) s.movieCount else s.seriesCount) > 0 -> "Mise à jour des $many en cours…" + (app.catalog.vodProgress.value[s.id]?.let { " $it" } ?: "")
+            s.vodStatus == VodStatus.PARTIAL && s.movieCount + s.seriesCount > 0 -> "Liste incomplète : ${s.vodError ?: "le serveur a coupé la réponse"}."
+            else -> null
+        }
+        banner.text = text.orEmpty()
+        banner.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    /** Tant que les films et séries chargent, l'écran suit l'avancement puis affiche la liste dès qu'elle est prête. */
+    private fun watch() {
+        watchJob?.cancel()
+        val start = src ?: return
+        if (!loadingNow(start)) return
+        watchJob = lifecycleScope.launch {
+            while (true) {
+                delay(1500)
+                val s = app.catalog.source(start.id) ?: return@launch
+                val cur = src
+                if (s.vodGeneration != cur?.vodGeneration || !loadingNow(s)) {
+                    src = s
+                    total = app.vod.total(s, kind)
+                    folders = app.vod.categories(s, kind).map { it.title }
+                    refreshControls()
+                    showState(s)
+                    if (total == 0) {
+                        showEmpty(emptyText(s)); countView.text = ""
+                        stateButton.visibility = if (canRetry(s)) View.VISIBLE else View.GONE
+                    } else {
+                        stateButton.visibility = View.GONE
+                        if (s.vodGeneration != cur?.vodGeneration || rows.isEmpty()) reload()
+                    }
+                    if (!loadingNow(s)) return@launch
+                } else {
+                    showState(s)
+                    if (rows.isEmpty()) emptyView.text = emptyText(s)
+                }
+            }
+        }
+    }
+
+    private fun retryVod() {
+        val s = src ?: return
+        if (SourceType.of(s.type) != SourceType.XTREAM) return
+        app.retryVod(s.id)
+        stateButton.visibility = View.GONE
+        lifecycleScope.launch {
+            delay(300)
+            val fresh = app.catalog.source(s.id) ?: return@launch
+            src = fresh
+            showEmpty(emptyText(fresh))
+            watch()
         }
     }
 

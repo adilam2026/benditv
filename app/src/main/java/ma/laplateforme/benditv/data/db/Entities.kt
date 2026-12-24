@@ -46,6 +46,25 @@ data class SourceEntity(
     /** Empreinte PBKDF2 du PIN, elle-même chiffrée par le Keystore (jamais le PIN en clair). */
     val pinHash: String? = null,
     val pinSalt: String? = null,
+    /**
+     * État des films et séries (3.4) : « loading », « ok », « empty » (vide vérifié), « partial »,
+     * « failed », « unsupported » (type de connexion sans films), ou null (jamais vérifié).
+     */
+    val vodStatus: String? = null,
+    /** Cause lisible du dernier échec des films et séries, sans adresse ni identifiant. */
+    val vodError: String? = null,
+    val vodCheckedAt: Long = 0,
+    /** Bouquets du direct, catégories de films et de séries au dernier import. */
+    val liveGroupCount: Int = 0,
+    val movieCatCount: Int = 0,
+    val seriesCatCount: Int = 0,
+    /** Journal du dernier import, une étape par ligne (voir ImportDiag), sans adresse ni identifiant. */
+    val diag: String? = null,
+    /** Date du premier import réussi : ce qui est vu à ce moment-là ne compte pas comme nouveau. */
+    val firstImportAt: Long = 0,
+    /** Écart avec l'import précédent (ajouts, modifications, retraits), en texte court. */
+    val lastDiff: String? = null,
+    val lastDiffAt: Long = 0,
 )
 
 @Entity(
@@ -244,3 +263,19 @@ data class EpgAliasEntity(val sourceId: Long, val gen: Int, val nameNorm: String
 /** Bouquet (groupe de chaînes) épinglé par un profil, pour une playlist donnée. */
 @Entity(tableName = "pinned_groups", primaryKeys = ["profileId", "sourceId", "groupTitle"])
 data class PinnedGroupEntity(val profileId: Long, val sourceId: Long, val groupTitle: String, val pinnedAt: Long)
+
+/**
+ * Première apparition d'un élément (chaîne « c », bouquet « g », film « m », série « s ») dans une
+ * playlist. firstSeenAt = 0 : présent dès le premier import, donc jamais présenté comme nouveau.
+ */
+@Entity(
+    tableName = "seen",
+    primaryKeys = ["sourceId", "kind", "itemKey"],
+    indices = [Index(value = ["sourceId", "kind", "firstSeenAt"])],
+)
+data class SeenEntity(
+    val sourceId: Long,
+    val kind: String,
+    val itemKey: String,
+    val firstSeenAt: Long,
+)

@@ -124,19 +124,32 @@ class ZapApp : Application(), ImageLoaderFactory {
         .crossfade(false)
         .build()
 
-    /** Actualise catalogue et guide en arrière-plan s'ils sont anciens. Ne bloque jamais l'interface. */
+    /**
+     * Démarrage : l'interface s'affiche tout de suite avec le catalogue déjà enregistré, puis BendiTV
+     * vérifie le serveur en arrière-plan selon le réglage « Actualisation automatique ». Les films et
+     * séries en échec, partiels ou interrompus sont repris. En cas d'échec, les dernières données restent.
+     */
     fun refreshIfStale(src: SourceEntity) {
         appScope.launch {
             val now = System.currentTimeMillis()
-            var current = src
-            if (now - src.lastRefreshAt > CatalogRepository.STALE_CATALOG_MS) {
-                val r = catalog.refresh(src.id)
-                current = catalog.source(src.id) ?: return@launch
-                if (r.ok && epg.hasEpg(current)) epg.refresh(src.id)
+            val current = catalog.source(src.id) ?: return@launch
+            val hours = user.autoRefreshHours
+            val due = hours >= 0 && (hours == 0 || now - current.lastRefreshAt > hours * 3600_000L)
+            if (due && !catalog.isRefreshing(current.id)) {
+                val r = catalog.refresh(current.id)
+                val after = catalog.source(current.id) ?: return@launch
+                if (r.ok && epg.hasEpg(after)) epg.refresh(current.id)
                 return@launch
             }
-            if (epg.hasEpg(current) && now - current.epgRefreshAt > EpgRepository.STALE_EPG_MS) epg.refresh(src.id)
+            if (catalog.vodNeedsRetry(current, now)) catalog.refreshVod(current.id)
+            val after = catalog.source(current.id) ?: return@launch
+            if (epg.hasEpg(after) && now - after.epgRefreshAt > EpgRepository.STALE_EPG_MS) epg.refresh(src.id)
         }
+    }
+
+    /** « Réessayer » sur Films ou Séries : seulement les films et séries, en arrière-plan. */
+    fun retryVod(sourceId: Long) {
+        appScope.launch { catalog.refreshVod(sourceId) }
     }
 
     /** Actualisation complète demandée par l'utilisateur. */

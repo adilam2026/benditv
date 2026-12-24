@@ -52,6 +52,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var profileDesc: TextView
     private lateinit var btnPreview: Button
     private lateinit var btnPreload: Button
+    private lateinit var btnAutoRefresh: Button
     private lateinit var btnAutostart: Button
     private lateinit var btnUserProfile: Button
     private lateinit var btnPin: Button
@@ -80,6 +81,9 @@ class SettingsActivity : AppCompatActivity() {
         button("Mes playlists : ajouter, modifier, actualiser") { startActivity(Intent(this, SourcesActivity::class.java)) }
         button("Ajouter une playlist depuis mon téléphone (QR code)") { startActivity(Intent(this, PairingActivity::class.java)) }
         button("Actualiser la playlist active (chaînes, films, séries, guide)") { refreshActive() }
+        btnAutoRefresh = button("") { chooseAutoRefresh() }
+        note("BendiTV s'ouvre tout de suite avec le catalogue déjà enregistré, puis vérifie le serveur en arrière-plan. En cas d'échec, les dernières données restent affichées.")
+        button("Diagnostic du catalogue (chaînes, films, séries)") { startActivity(Intent(this, CatalogDiagActivity::class.java)) }
         button("Supprimer toutes les playlists") { deleteAll() }
         note("Une playlist à accès privé (🔒 Premium) demande son PIN avant d'être supprimée.")
 
@@ -269,6 +273,7 @@ class SettingsActivity : AppCompatActivity() {
         val u = app.user
         btnEngine.text = "Lecteur : ${u.engine.label}"
         btnPreview.text = "Aperçu vidéo dans la liste des chaînes : " + if (u.previewEnabled) "Oui" else "Non"
+        btnAutoRefresh.text = "Actualisation automatique : " + autoRefreshLabel(u.autoRefreshHours)
         btnPreload.text = "Préchargement de la chaîne suivante : " + if (u.preloadEnabled) "Oui" else "Non"
         btnPin.text = if (u.hasPin) "Code parental : défini (modifier ou supprimer)" else "Définir un code parental"
         btnUnlock.isEnabled = Session.hideAdult && u.hasPin && !u.profileKids
@@ -294,6 +299,26 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ Actions
+
+    private val autoRefreshChoices = listOf(0, 6, 24, -1)
+    private fun autoRefreshLabel(h: Int) = when (h) {
+        0 -> "à chaque démarrage"
+        -1 -> "manuelle uniquement"
+        else -> "toutes les $h heures"
+    }
+
+    private fun chooseAutoRefresh() {
+        val current = autoRefreshChoices.indexOf(app.user.autoRefreshHours).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Actualisation automatique du catalogue")
+            .setSingleChoiceItems(autoRefreshChoices.map { autoRefreshLabel(it).replaceFirstChar { c -> c.uppercase() } }.toTypedArray(), current) { d, which ->
+                app.user.autoRefreshHours = autoRefreshChoices[which]
+                refreshUser()
+                d.dismiss()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
 
     private fun refreshActive() {
         lifecycleScope.launch {

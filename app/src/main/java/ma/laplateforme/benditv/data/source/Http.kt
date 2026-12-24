@@ -40,15 +40,23 @@ object Http {
             .build()
     }
 
+    /**
+     * Listes de films et séries : certains serveurs préparent la réponse longtemps avant le premier octet.
+     * Le délai de lecture est donc plus long (3 minutes sans aucune donnée), le reste est identique.
+     */
+    val slowClient: OkHttpClient by lazy { client.newBuilder().readTimeout(180, TimeUnit.SECONDS).build() }
+
     /** Exécute la requête et convertit les échecs en [SourceException]. L'appelant ferme la réponse. */
-    fun open(url: String): Response {
+    fun open(url: String, slow: Boolean = false): Response {
         val request = try {
             Request.Builder().url(url).get().build()
         } catch (_: IllegalArgumentException) {
             throw SourceException.Format("Adresse invalide. Elle doit commencer par http:// ou https://")
         }
         val resp = try {
-            client.newCall(request).execute()
+            (if (slow) slowClient else client).newCall(request).execute()
+        } catch (e: java.net.SocketTimeoutException) {
+            throw SourceException.Network("Le serveur n'a pas répondu à temps.")
         } catch (e: javax.net.ssl.SSLException) {
             throw SourceException.Network("Connexion sécurisée refusée : certificat HTTPS invalide ou non reconnu.")
         } catch (e: IOException) {

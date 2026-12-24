@@ -55,6 +55,18 @@ interface SourceDao {
     @Query("UPDATE sources SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    @Query("UPDATE sources SET vodStatus = :status, vodError = :error, vodCheckedAt = :at WHERE id = :id")
+    suspend fun setVodStatus(id: Long, status: String?, error: String?, at: Long)
+
+    @Query("UPDATE sources SET diag = :diag WHERE id = :id")
+    suspend fun setDiag(id: Long, diag: String?)
+
+    @Query("UPDATE sources SET movieCatCount = :movies, seriesCatCount = :series WHERE id = :id")
+    suspend fun setVodCategories(id: Long, movies: Int, series: Int)
+
+    @Query("UPDATE sources SET lastDiff = :diff, lastDiffAt = :at WHERE id = :id")
+    suspend fun setDiff(id: Long, diff: String?, at: Long)
+
     @Query("UPDATE sources SET privateAccess = :on, pinHash = :hash, pinSalt = :salt WHERE id = :id")
     suspend fun setPrivate(id: Long, on: Boolean, hash: String?, salt: String?)
 }
@@ -360,4 +372,68 @@ interface PinnedDao {
 
     @Query("DELETE FROM pinned_groups WHERE profileId = :p")
     suspend fun deleteProfile(p: Long)
+}
+
+/** Premières apparitions (nouveautés fiables) et écarts entre deux imports. */
+@Dao
+interface SeenDao {
+    @Query("INSERT OR IGNORE INTO seen (sourceId, kind, itemKey, firstSeenAt) SELECT sourceId, 'c', channelKey, :ts FROM channels WHERE sourceId = :s AND generation = :g")
+    suspend fun markChannels(s: Long, g: Int, ts: Long)
+
+    @Query("INSERT OR IGNORE INTO seen (sourceId, kind, itemKey, firstSeenAt) SELECT DISTINCT sourceId, 'g', groupTitle, :ts FROM channels WHERE sourceId = :s AND generation = :g")
+    suspend fun markGroups(s: Long, g: Int, ts: Long)
+
+    @Query("INSERT OR IGNORE INTO seen (sourceId, kind, itemKey, firstSeenAt) SELECT sourceId, :code, itemKey, :ts FROM vod WHERE sourceId = :s AND generation = :g AND kind = :kind")
+    suspend fun markVod(s: Long, g: Int, kind: Int, code: String, ts: Long)
+
+    @Query("SELECT COUNT(*) FROM seen WHERE sourceId = :s AND kind = :kind")
+    suspend fun count(s: Long, kind: String): Int
+
+    @Query("SELECT COUNT(*) FROM seen WHERE sourceId = :s AND kind = :kind AND firstSeenAt = :ts")
+    suspend fun countAt(s: Long, kind: String, ts: Long): Int
+
+    @Query(
+        "SELECT $ROW_COLUMNS FROM channels c INNER JOIN seen n ON n.sourceId = c.sourceId AND n.kind = 'c' AND n.itemKey = c.channelKey " +
+            "WHERE c.sourceId = :s AND c.generation = :g AND n.firstSeenAt >= :since GROUP BY c.channelKey ORDER BY n.firstSeenAt DESC, c.sortIndex LIMIT :limit"
+    )
+    suspend fun newChannels(s: Long, g: Int, since: Long, limit: Int): List<ChannelRow>
+
+    @Query(
+        "SELECT c.groupTitle AS title, COUNT(*) AS count FROM channels c INNER JOIN seen n ON n.sourceId = c.sourceId AND n.kind = 'g' AND n.itemKey = c.groupTitle " +
+            "WHERE c.sourceId = :s AND c.generation = :g AND n.firstSeenAt >= :since GROUP BY c.groupTitle ORDER BY MAX(n.firstSeenAt) DESC, MIN(c.sortIndex)"
+    )
+    suspend fun newGroups(s: Long, g: Int, since: Long): List<GroupRow>
+
+    @Query(
+        "SELECT $VOD_COLUMNS FROM vod v INNER JOIN seen n ON n.sourceId = v.sourceId AND n.kind = :code AND n.itemKey = v.itemKey " +
+            "WHERE v.sourceId = :s AND v.generation = :g AND v.kind = :kind AND n.firstSeenAt >= :since ORDER BY n.firstSeenAt DESC, v.sortIndex LIMIT :limit"
+    )
+    suspend fun newVod(s: Long, g: Int, kind: Int, code: String, since: Long, limit: Int): List<VodRow>
+
+    @Query(
+        "SELECT COUNT(*) FROM channels a WHERE a.sourceId = :s AND a.generation = :old AND NOT EXISTS " +
+            "(SELECT 1 FROM channels b WHERE b.sourceId = :s AND b.generation = :new AND b.channelKey = a.channelKey)"
+    )
+    suspend fun removedChannels(s: Long, old: Int, new: Int): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM channels a INNER JOIN channels b ON b.sourceId = a.sourceId AND b.channelKey = a.channelKey AND b.generation = :new " +
+            "WHERE a.sourceId = :s AND a.generation = :old AND (a.name != b.name OR a.groupTitle != b.groupTitle OR IFNULL(a.logo, '') != IFNULL(b.logo, ''))"
+    )
+    suspend fun changedChannels(s: Long, old: Int, new: Int): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM vod a WHERE a.sourceId = :s AND a.generation = :old AND a.kind = :kind AND NOT EXISTS " +
+            "(SELECT 1 FROM vod b WHERE b.sourceId = :s AND b.generation = :new AND b.itemKey = a.itemKey)"
+    )
+    suspend fun removedVod(s: Long, old: Int, new: Int, kind: Int): Int
+
+    @Query("SELECT COUNT(DISTINCT groupTitle) FROM channels WHERE sourceId = :s AND generation = :g")
+    suspend fun groupCount(s: Long, g: Int): Int
+
+    @Query("SELECT COUNT(DISTINCT category) FROM vod WHERE sourceId = :s AND generation = :g AND kind = :kind")
+    suspend fun vodCategoryCount(s: Long, g: Int, kind: Int): Int
+
+    @Query("DELETE FROM seen WHERE sourceId = :s")
+    suspend fun deleteSource(s: Long)
 }
