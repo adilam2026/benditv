@@ -252,7 +252,8 @@ class SimpleModeTest {
         for (name in listOf("mire.mp4", "barres.mp4", "couleurs.mp4")) {
             val bytes = shellBytes("cat /data/local/tmp/real/$name")
             assertTrue("vidéo de test $name présente", bytes.size > 20_000)
-            val f = File(liveDir, name)
+            // Sans extension : un lien .mp4 est classé film dans une liste M3U (3.4).
+            val f = File(liveDir, name.substringBefore('.'))
             f.writeBytes(bytes)
             videos[name] = Uri.fromFile(f).toString()
         }
