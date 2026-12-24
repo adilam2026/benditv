@@ -115,7 +115,7 @@ class SearchActivity : AppCompatActivity() {
             grid.layoutManager = GridLayoutManager(this, (grid.width / w).coerceAtLeast(2))
         }
         render()
-        field.requestFocus()
+        if (!tv) field.requestFocus() else field.post { Nav.focusContent(this) { field.requestFocus() } }
     }
 
     override fun onResume() {

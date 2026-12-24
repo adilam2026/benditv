@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_BOUQUET_CARDS = "bouquet_cards"
         /** Posé par l'accueil au démarrage : ouvrir directement la dernière chaîne si l'option est active. */
         const val EXTRA_AUTOSTART = "autostart"
+        /** Posé par l'accueil (carte de bouquet) : ouvrir directement ce bouquet. */
+        const val EXTRA_GROUP = "group"
         private const val PREVIEW_DELAY_MS = 800L
     }
 
@@ -92,6 +94,34 @@ class MainActivity : AppCompatActivity() {
     private var renderedVersion = -1
     private var renderedFilter: ChannelFilter? = null
     private var initialFocusDone = false
+    /** Bouquet demandé depuis l'accueil, ouvert dès que la liste des bouquets est prête. */
+    private var pendingGroup: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_GROUP)?.let { g ->
+            pendingGroup = g
+            intent.removeExtra(EXTRA_GROUP)
+            if (::categoryAdapter.isInitialized) render(vm.state.value)
+        }
+    }
+
+    /** Ouvre le bouquet demandé par l'accueil : focus sur sa première chaîne (TV) ou sa liste ouverte (téléphone). */
+    private fun openPendingGroup(s: MainViewModel.UiState): Boolean {
+        val g = pendingGroup ?: return false
+        if (!s.loaded) return false
+        pendingGroup = null
+        initialFocusDone = true
+        tvDefaultPicked = true
+        val filter = ChannelFilter.group(g)
+        val idx = s.categories.indexOfFirst { it.filter == filter }
+        if (idx >= 0) { categoryAdapter.setSelected(idx); if (isTv) categoryList.scrollToPosition(idx) }
+        if (searchField.text.isNotEmpty()) searchField.setText("")
+        if (isTv) pendingFocusFirst = true else setChannelsOpen(true)
+        vm.select(filter)
+        return true
+    }
     private var autoStartChecked = false
     private var pendingFocusChannelId: Long? = null
     private var pendingFocusFirst = false
@@ -118,6 +148,7 @@ class MainActivity : AppCompatActivity() {
         val content = layoutInflater.inflate(if (isTv) R.layout.activity_main_tv else R.layout.activity_main_phone, null)
         Nav.setContent(this, content, Nav.Tab.LIVE)
         autoStartChecked = !intent.getBooleanExtra(EXTRA_AUTOSTART, false)
+        pendingGroup = if (savedInstanceState == null) intent.getStringExtra(EXTRA_GROUP) else null
         if (savedInstanceState != null) {
             autoStartChecked = true
             initialFocusDone = true
@@ -488,6 +519,8 @@ class MainActivity : AppCompatActivity() {
         if (s.categories != categoryAdapter.items) categoryAdapter.submit(s.categories, selectedIndex)
         renderChannelHeader(s)
 
+        if (openPendingGroup(s)) return
+
         // TV : sans favori, on ouvre d'emblée le premier bouquet plutôt qu'une liste vide.
         if (isTv && !tvDefaultPicked && s.loaded && s.categories.size > 1) {
             tvDefaultPicked = true
@@ -579,6 +612,7 @@ class MainActivity : AppCompatActivity() {
         val lm = channelList.layoutManager as LinearLayoutManager
         lm.scrollToPositionWithOffset(idx, channelList.height / 3)
         channelList.post {
+            if (Nav.headerHasFocus(this)) return@post
             val vh = channelList.findViewHolderForAdapterPosition(idx)
             if (vh != null) vh.itemView.requestFocus()
             else channelList.post { channelList.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus() }
@@ -588,7 +622,7 @@ class MainActivity : AppCompatActivity() {
     private fun focusCategory(idx: Int) {
         if (idx !in 0 until categoryAdapter.itemCount) return
         categoryList.scrollToPosition(idx)
-        categoryList.post { categoryList.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus() }
+        categoryList.post { Nav.focusContent(this) { categoryList.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus() } }
     }
 
     // ------------------------------------------------------------------ Aperçu (TV)

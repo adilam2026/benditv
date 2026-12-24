@@ -175,8 +175,8 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         refreshUser()
-        if (shown == null) root.post { (root.getChildAt(1) as? LinearLayout)?.getChildAt(0)?.requestFocus() }
-        else shown.post { shown.getChildAt(1)?.requestFocus() }
+        if (shown == null) root.post { Nav.focusContent(this) { (root.getChildAt(1) as? LinearLayout)?.getChildAt(0)?.requestFocus() } }
+        else shown.post { Nav.focusContent(this) { shown.getChildAt(1)?.requestFocus() } }
     }
 
     private var menuNote: TextView? = null

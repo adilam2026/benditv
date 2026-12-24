@@ -59,7 +59,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         visibility = View.GONE
     }
     private val settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
-        if (current != Nav.Tab.SETTINGS) Nav.open(activity, Nav.Tab.SETTINGS)
+        if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(activity, Nav.Tab.SETTINGS)
     }
 
     /** Onglets TV (vide sur téléphone, où la barre du bas les porte). */
@@ -90,10 +90,11 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         isFocusable = true
         isClickable = true
         setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), 0)
-        setOnClickListener { if (!on) Nav.open(activity, t) }
+        setOnClickListener { if (!on) Nav.openFromHeader(activity, t) }
     }
 
     val view: LinearLayout = LinearLayout(activity).apply {
+        tag = Nav.HEADER_TAG
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val h = if (tv) 48 else 16
@@ -107,7 +108,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
                 nav.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size).apply { marginEnd = Ui.dp(activity, 6) })
             }
             val search = roundButton(R.drawable.ic_nav_search, "Recherche", current == Nav.Tab.SEARCH) {
-                if (current != Nav.Tab.SEARCH) Nav.open(activity, Nav.Tab.SEARCH)
+                if (current != Nav.Tab.SEARCH) Nav.openFromHeader(activity, Nav.Tab.SEARCH)
             }
             tabs += search
             nav.addView(search, LinearLayout.LayoutParams(size, size))
@@ -121,8 +122,50 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
     init {
         // Rafraîchi à chaque retour sur l'écran (changement de playlist depuis le sélecteur).
         (activity as? LifecycleOwner)?.lifecycle?.addObserver(LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) load()
+            if (e == Lifecycle.Event.ON_RESUME) { load(); keepFocus() }
         })
+    }
+
+    /** Vue de l'onglet de cet écran (onglet, loupe ou Réglages). */
+    private fun currentTabView(): View? = when (current) {
+        Nav.Tab.SETTINGS -> settings
+        Nav.Tab.SEARCH -> tabs.lastOrNull()
+        else -> tabs.getOrNull(listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES).indexOf(current))
+    }
+
+    /**
+     * Après un changement d'onglet depuis l'en-tête, le focus reste sur l'onglet choisi (jamais renvoyé
+     * sur Accueil). Un écran ramené au premier plan qui avait gardé le focus sur un autre onglet est corrigé.
+     */
+    private fun keepFocus() {
+        if (!tv) return
+        val target = currentTabView() ?: return
+        val fromHeader = Nav.consumeHeaderFocus(current)
+        val focused = activity.currentFocus
+        val staleTab = focused != null && focused !== target && Nav.headerHasFocus(activity) && (focused in tabs || focused === settings)
+        if (fromHeader || staleTab) {
+            holdUntil = android.os.SystemClock.uptimeMillis() + 800
+            target.requestFocus()
+            // Le premier affichage d'un écran peut donner le focus par défaut au premier élément (Accueil) :
+            // on le replace sur l'onglet choisi après ce premier passage, puis quand la fenêtre prend le focus.
+            target.post { reclaim(target) }
+            target.postDelayed({ reclaim(target) }, 200)
+            if (!windowListener) {
+                windowListener = true
+                view.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) currentTabView()?.let(::reclaim) }
+            }
+        }
+    }
+
+    private var holdUntil = 0L
+    private var windowListener = false
+
+    /** Remet le focus sur l'onglet actif s'il est parti ailleurs dans l'en-tête (ou nulle part) juste après l'ouverture. */
+    private fun reclaim(target: View) {
+        if (android.os.SystemClock.uptimeMillis() > holdUntil) return
+        val f = activity.currentFocus
+        if (f === target) return
+        if (f == null || Nav.headerHasFocus(activity)) target.requestFocus()
     }
 
     /** Affiche le nom de la playlist active (masqué s'il n'y en a aucune). */

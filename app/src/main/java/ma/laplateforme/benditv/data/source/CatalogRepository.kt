@@ -971,6 +971,18 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     private val directPrefs by lazy { context.getSharedPreferences("benditv_direct", Context.MODE_PRIVATE) }
 
+    /** Chaînes apparues après la première importation (la première importation n'est jamais « nouvelle »). */
+    suspend fun detectedChannels(src: SourceEntity, limit: Int = 30): List<ChannelRow> = withContext(Dispatchers.IO) {
+        val l = seen.newChannels(src.id, src.generation, 1, limit)
+        if (Session.hideAdult) l.filterNot { Parental.isAdult(it.groupTitle) } else l
+    }
+
+    /** Bouquets apparus après la première importation. */
+    suspend fun detectedGroups(src: SourceEntity): List<GroupRow> = withContext(Dispatchers.IO) {
+        val l = seen.newGroups(src.id, src.generation, 1)
+        if (Session.hideAdult) l.filterNot { Parental.isAdult(it.title) } else l
+    }
+
     suspend fun pinnedGroups(sourceId: Long): List<String> = withContext(Dispatchers.IO) { db.pinned().titles(Session.profileId, sourceId) }
 
     /** Épingle ou désépingle un bouquet ; renvoie le nouvel état. */

@@ -41,6 +41,39 @@ object Nav {
         Tab.SETTINGS -> SettingsActivity::class.java
     }
 
+    /** Onglet choisi depuis l'en-tête : l'écran ouvert garde le focus de la télécommande sur cet onglet. */
+    @Volatile private var pendingHeader: Tab? = null
+    private var pendingAt = 0L
+    const val HEADER_TAG = "benditv-header"
+
+    fun openFromHeader(activity: Activity, tab: Tab) {
+        pendingHeader = tab
+        pendingAt = android.os.SystemClock.uptimeMillis()
+        open(activity, tab)
+    }
+
+    /** Vrai (une seule fois) si l'utilisateur vient de choisir cet onglet dans l'en-tête. */
+    fun consumeHeaderFocus(tab: Tab): Boolean {
+        val hit = pendingHeader == tab && android.os.SystemClock.uptimeMillis() - pendingAt < 5000
+        if (pendingHeader == tab) pendingHeader = null
+        return hit
+    }
+
+    /** Vrai si le focus est dans l'en-tête : le contenu ne doit alors pas le reprendre en se chargeant. */
+    fun headerHasFocus(activity: Activity): Boolean {
+        var v: android.view.View? = activity.currentFocus ?: return false
+        while (v != null) {
+            if (v.tag == HEADER_TAG) return true
+            v = v.parent as? android.view.View
+        }
+        return false
+    }
+
+    /** Donne le focus au contenu seulement si l'utilisateur n'est pas dans l'en-tête. */
+    inline fun focusContent(activity: Activity, block: () -> Unit) {
+        if (!headerHasFocus(activity)) block()
+    }
+
     fun open(activity: Activity, tab: Tab) {
         val i = Intent(activity, target(tab)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         activity.startActivity(i)

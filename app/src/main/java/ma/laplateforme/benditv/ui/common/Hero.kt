@@ -98,6 +98,8 @@ object Hero {
         poster: String?,
         backdrop: String?,
         tv: Boolean,
+        kicker: String = "REPRENDRE",
+        action: String = "Reprendre",
         onClick: () -> Unit,
     ): FrameLayout {
         val hasWide = !backdrop.isNullOrBlank()
@@ -113,7 +115,7 @@ object Hero {
             setPadding(pad, pad, pad, Ui.dp(c, if (tv) 30 else 24))
         }
         text.addView(TextView(c).apply {
-            this.text = "REPRENDRE"
+            this.text = kicker
             textSize = 11f
             letterSpacing = 0.16f
             setTextColor(Ui.color(c, R.color.accent_2))
@@ -140,13 +142,13 @@ object Hero {
         if (progressPct in 1..99) text.addView(Ui.progress(c, progressPct).apply {
             layoutParams = LinearLayout.LayoutParams(Ui.dp(c, if (tv) 280 else 170), Ui.dp(c, 3)).apply { topMargin = Ui.dp(c, 10) }
         })
-        val play = Ui.watchButton(c, "Reprendre") { onClick() }
+        val play = Ui.watchButton(c, action) { onClick() }
         Focus.install(play, 1.05f)
         text.addView(play, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, if (tv) 48 else 42)).apply { topMargin = Ui.dp(c, 14) })
         frame.addView(text, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
             if (!hasWide) marginEnd = Ui.dp(c, if (tv) 260 else 120)
         })
-        frame.contentDescription = "Reprendre $title" + (meta?.let { ", $it" } ?: "")
+        frame.contentDescription = "$action $title" + (meta?.let { ", $it" } ?: "")
         frame.setOnClickListener { onClick() }
         frame.tag = play
         return frame

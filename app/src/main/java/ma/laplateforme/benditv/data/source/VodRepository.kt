@@ -185,6 +185,12 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
     suspend fun latest(src: SourceEntity, kind: Int, limit: Int = 30) =
         withContext(Dispatchers.IO) { visible(vod.latest(src.id, src.vodGeneration, kind, limit)) }
 
+    /** Films ou séries apparus après la première importation (date de détection locale, jamais inventée). */
+    suspend fun detectedLater(src: SourceEntity, kind: Int, limit: Int = 30): List<VodRow> = withContext(Dispatchers.IO) {
+        val code = if (kind == VodEntity.MOVIE) "m" else "s"
+        visible(db.seen().newVod(src.id, src.vodGeneration, kind, code, 1, limit))
+    }
+
     suspend fun favorites(src: SourceEntity, kind: Int) =
         withContext(Dispatchers.IO) { visible(vod.favorites(Session.profileId, src.id, src.vodGeneration, kind)) }
 

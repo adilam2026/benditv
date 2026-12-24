@@ -34,6 +34,8 @@ import ma.laplateforme.benditv.ui.common.Fmt
 import ma.laplateforme.benditv.ui.common.Header
 import ma.laplateforme.benditv.ui.common.Hero
 import ma.laplateforme.benditv.data.db.ChannelRow
+import ma.laplateforme.benditv.data.db.GroupRow
+import ma.laplateforme.benditv.data.source.VodStatus
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.main.MainActivity
@@ -155,14 +157,19 @@ class HomeActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Choix de la playlist
 
+    /** Signature des données affichées : l'accueil n'est reconstruit que si elle change. */
+    private var shownKey: String? = null
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     private fun load() {
-        lifecycleScope.launch {
+        loadJob?.cancel()
+        loadJob = lifecycleScope.launch {
             val settings = app.prefs.current()
             val sources = app.catalog.allSources()
-            rows.removeAllViews()
-            rows.gravity = Gravity.NO_GRAVITY
-            rows.setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 20))
-            if (sources.isEmpty()) { showWelcome(); return@launch }
+            if (sources.isEmpty()) {
+                if (shownKey != WELCOME_KEY) { resetRows(); shownKey = WELCOME_KEY; showWelcome() }
+                return@launch
+            }
             if (sources.size == 1) {
                 val only = sources[0]
                 if (settings.activeSourceId != only.id) app.prefs.setActiveSource(only.id)
@@ -185,63 +192,203 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(Intent(this@HomeActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_AUTOSTART, true))
                 }
             }
-            buildRows(src)
+            val model = collect(src)
+            if (model.key == shownKey) return@launch // Rien n'a changé : aucun écran reconstruit, le focus reste où il est.
+            val focus = focusedCardId()
+            resetRows()
+            shownKey = model.key
+            buildRows(src, model)
+            restoreFocus(focus, model.firstVisit)
         }
+    }
+
+    private var heroPlay: View? = null
+
+    private fun resetRows() {
+        heroPlay = null
+        rows.removeAllViews()
+        rows.gravity = Gravity.NO_GRAVITY
+        rows.setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 20))
     }
 
     // ------------------------------------------------------------------ Rangées
 
     private val sidePad get() = Ui.dp(this, if (isTv) 48 else 16)
 
-    private suspend fun buildRows(src: SourceEntity) {
+    /** Tout ce que montre l'accueil, lu en une fois (base locale, sans réseau). */
+    private class Model(
+        val resume: List<ProgressEntity>,
+        val backdrops: Map<String, String?>,
+        val discover: VodRow?,
+        val recentLive: List<ChannelRow>,
+        val fav: List<ChannelRow>,
+        val favVod: List<VodRow>,
+        val movies: Pair<String, List<VodRow>>,
+        val series: Pair<String, List<VodRow>>,
+        val newChannels: List<ChannelRow>,
+        val newGroups: List<GroupRow>,
+        val groups: List<GroupRow>,
+        val vodLoading: Boolean,
+    ) {
+        val firstVisit get() = resume.isEmpty() && fav.isEmpty() && recentLive.isEmpty()
+        val key: String = buildString {
+            resume.forEach { append(it.itemKey).append(it.positionMs / 30_000).append(',') }
+            append('|'); append(discover?.itemKey)
+            listOf(recentLive, fav, newChannels).forEach { l -> append('|'); l.forEach { append(it.id).append(',') } }
+            append('|'); favVod.forEach { append(it.id).append(',') }
+            listOf(movies, series).forEach { (t, l) -> append('|').append(t).append(':'); l.forEach { append(it.id).append(',') } }
+            listOf(newGroups, groups).forEach { l -> append('|'); l.forEach { append(it.title).append(it.count).append(',') } }
+            append('|').append(vodLoading)
+        }
+    }
+
+    /**
+     * Films ou séries de la rangée « dernières » : date d'ajout du fournisseur quand elle existe,
+     * sinon date de première détection par BendiTV (après la première importation), sinon « À découvrir ».
+     */
+    private suspend fun latestRow(src: SourceEntity, kind: Int, plural: String, discoverTitle: String): Pair<String, List<VodRow>> {
+        val dated = app.vod.latest(src, kind).filter { it.addedAt > 0 }
+        if (dated.isNotEmpty()) return "Derniers $plural" to dated
+        val detected = app.vod.detectedLater(src, kind)
+        if (detected.isNotEmpty()) return "Nouveaux $plural" to detected
+        return discoverTitle to app.vod.all(src, kind, 30)
+    }
+
+    private suspend fun collect(src: SourceEntity): Model {
         // Reprendre : films et épisodes en cours, une seule entrée par série.
         val seenSeries = HashSet<String>()
         val resume = app.vod.continueWatching(src).filter { p -> p.seriesKey == null || seenSeries.add(p.seriesKey) }
-        val fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40)
-        val recentLive = app.catalog.rows(src, ChannelFilter.RESUME).take(20)
         val backdrops = resume.associate { p -> p.itemKey to (p.backdrop ?: app.vod.cachedBackdrop(src, p.seriesKey ?: p.itemKey)) }
+        val movies = latestRow(src, VodEntity.MOVIE, "films", "Films à découvrir")
+        val series = latestRow(src, VodEntity.SERIES, "séries", "Séries à découvrir")
+        val favVod = (app.vod.favorites(src, VodEntity.MOVIE) + app.vod.favorites(src, VodEntity.SERIES)).take(40)
+        // Grand visuel du premier passage : un film du catalogue qui a une affiche (jamais une image inventée).
+        val discover = if (resume.isEmpty()) (movies.second + series.second).firstOrNull { !it.poster.isNullOrBlank() } else null
+        val pinned = app.catalog.pinnedGroups(src.id)
+        val groups = app.catalog.groups(src).sortedBy { g -> pinned.indexOf(g.title).let { if (it < 0) Int.MAX_VALUE else it } }.take(30)
+        return Model(
+            resume = resume,
+            backdrops = backdrops,
+            discover = discover,
+            recentLive = app.catalog.rows(src, ChannelFilter.RESUME).take(20),
+            fav = app.catalog.rows(src, ChannelFilter.FAVORITES).take(40),
+            favVod = favVod,
+            movies = movies,
+            series = series,
+            newChannels = app.catalog.detectedChannels(src, 30),
+            newGroups = app.catalog.detectedGroups(src).take(20),
+            groups = groups,
+            vodLoading = src.vodStatus == VodStatus.LOADING,
+        )
+    }
 
-        // Grand visuel cinéma : carrousel s'il y a plusieurs reprises.
-        if (resume.isNotEmpty()) addHero(src, resume.take(5), backdrops)
+    private fun buildRows(src: SourceEntity, m: Model) {
+        // Grand visuel cinéma : carrousel s'il y a plusieurs reprises, sinon un titre à découvrir.
+        if (m.resume.isNotEmpty()) addHero(src, m.resume.take(5), m.backdrops)
+        else m.discover?.let { addDiscoverHero(src, it) }
 
-        val firstVisit = resume.isEmpty() && fav.isEmpty()
-        if (firstVisit) addWelcomePanel()
+        if (m.firstVisit && m.discover == null) addWelcomePanel()
+
+        // Reprendre la dernière chaîne puis les autres chaînes réellement regardées.
+        addRow("Récemment regardées", m.recentLive.mapIndexed { i, c ->
+            Card("r:${c.id}", c.name, if (i == 0) "Reprendre" else null, c.logo, wide = true, payload = LiveCard(c.id, ChannelFilter.RESUME))
+        }, widthDp = if (isTv) 128 else 96)
 
         // Chaînes favorites : petites cartes arrondies avec logo.
-        addRow("Chaînes favorites", fav.map { Card("live:${it.id}", it.name, null, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) },
+        addRow("Chaînes favorites", m.fav.map { Card("live:${it.id}", it.name, null, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.FAVORITES)) },
             widthDp = if (isTv) 128 else 96)
 
         // Continuer à regarder : vignettes horizontales avec progression (dès qu'il y a plus d'une reprise).
-        if (resume.size > 1) addRow("Continuer à regarder", resume.map { p ->
+        if (m.resume.size > 1) addRow("Continuer à regarder", m.resume.map { p ->
             val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs).toInt() else 0
             Card("p:${p.itemKey}", p.title, resumeLabel(p), p.poster, progress = pct, payload = p,
-                style = CardStyle.THUMB, backdrop = backdrops[p.itemKey])
+                style = CardStyle.THUMB, backdrop = m.backdrops[p.itemKey])
         }, widthDp = if (isTv) 140 else 104)
 
-        // Derniers ajouts : uniquement quand la date d'ajout est connue (jamais inventée).
-        addRow("Derniers films", app.vod.latest(src, VodEntity.MOVIE).filter { it.addedAt > 0 }.map(::vodCard)) {
-            Nav.open(this, Nav.Tab.MOVIES)
-        }
-        addRow("Dernières séries", app.vod.latest(src, VodEntity.SERIES).filter { it.addedAt > 0 }.map(::vodCard)) {
-            Nav.open(this, Nav.Tab.SERIES)
-        }
+        addRow("Films et séries favoris", m.favVod.map(::vodCard))
+        addRow(m.movies.first, m.movies.second.map(::vodCard)) { Nav.open(this, Nav.Tab.MOVIES) }
+        addRow(m.series.first, m.series.second.map(::vodCard)) { Nav.open(this, Nav.Tab.SERIES) }
 
-        // Chaînes réellement regardées. Une fiche consultée ne compte pas, et les films ou épisodes
-        // en cours restent dans les reprises : aucun doublon entre les rangées.
-        addRow("Chaînes vues récemment", recentLive.map { Card("r:${it.id}", it.name, null, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.RESUME)) },
+        // Nouveautés détectées par BendiTV depuis la première importation.
+        addRow("Dernières chaînes", m.newChannels.map { Card("n:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.group(it.groupTitle))) },
             widthDp = if (isTv) 128 else 96)
+        addRow("Nouveaux bouquets", m.newGroups.map(::bouquetCard), widthDp = if (isTv) 150 else 112)
+        addRow("Bouquets TV", m.groups.map(::bouquetCard), widthDp = if (isTv) 150 else 112) { Nav.open(this, Nav.Tab.LIVE) }
 
+        if (m.vodLoading && m.movies.second.isEmpty() && m.series.second.isEmpty()) {
+            rows.addView(Ui.text(this, "Films et séries en cours de chargement…", 14f, R.color.text_dim).apply {
+                setPadding(sidePad, Ui.dp(this@HomeActivity, 18), sidePad, 0)
+            })
+        }
         if (rows.childCount == 0) {
             rows.addView(Ui.text(this, "Ta playlist est prête. Ouvre Direct, Films ou Séries pour commencer.", 15f, R.color.text_dim).apply {
                 setPadding(sidePad, Ui.dp(this@HomeActivity, 24), sidePad, 0)
             })
         }
-        if (isTv && !firstVisit) rows.post {
-            val hero = rows.findViewWithTag<View>(HERO_TAG)
-            val play = (hero as? RecyclerView)?.getChildAt(0)?.tag as? View
-            if (play != null) play.requestFocus()
-            else rows.findViewWithTag<RecyclerView>(ROW_TAG)?.let { rv -> rv.post { rv.getChildAt(0)?.requestFocus() } }
+    }
+
+    private fun bouquetCard(g: GroupRow) = Card(
+        "g:${g.title}", g.title, if (g.count == 1) "1 chaîne" else "${g.count} chaînes",
+        null, wide = true, payload = BouquetCard(g.title),
+    )
+
+    /** Identifiant de la carte qui a le focus (pour le retrouver après une mise à jour des rangées). */
+    private fun focusedCardId(): String? {
+        val f = currentFocus ?: return null
+        var v: View? = f
+        while (v != null && v.parent is View) {
+            val parent = v.parent as View
+            if (parent is RecyclerView && parent.tag == ROW_TAG) {
+                val pos = parent.getChildAdapterPosition(v)
+                return (parent.adapter as? CardAdapter)?.items?.getOrNull(pos)?.id
+            }
+            if (parent.tag == HERO_TAG) return HERO_TAG
+            v = parent
         }
+        return null
+    }
+
+    /**
+     * Après une reconstruction : le focus revient sur la même carte, ou à défaut sur le grand visuel.
+     * Jamais si l'utilisateur est dans l'en-tête (le focus ne quitte pas l'onglet actif).
+     */
+    private fun restoreFocus(cardId: String?, firstVisit: Boolean) {
+        if (!isTv) return
+        rows.post {
+            if (Nav.headerHasFocus(this)) return@post
+            if (cardId != null && cardId != HERO_TAG) {
+                for (i in 0 until rows.childCount) {
+                    val rv = rows.getChildAt(i) as? RecyclerView ?: continue
+                    val ad = rv.adapter as? CardAdapter ?: continue
+                    val pos = ad.items.indexOfFirst { it.id == cardId }
+                    if (pos >= 0) {
+                        rv.scrollToPosition(pos)
+                        rv.post { rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
+                        return@post
+                    }
+                }
+            }
+            if (currentFocus != null && cardId == null && !firstVisit) return@post
+            val hero = rows.findViewWithTag<View>(HERO_TAG)
+            val play = heroPlay?.takeIf { it.isAttachedToWindow } ?: (hero as? RecyclerView)?.getChildAt(0)?.tag as? View
+            if (play != null) play.requestFocus()
+            else rows.findViewWithTag<RecyclerView>(ROW_TAG)?.let { rv -> rv.post { if (!Nav.headerHasFocus(this)) rv.getChildAt(0)?.requestFocus() } }
+        }
+    }
+
+    /** Premier passage : un film ou une série du catalogue en grand, pour ne jamais ouvrir sur un écran vide. */
+    private fun addDiscoverHero(src: SourceEntity, v: VodRow) {
+        val h = Ui.dp(this, if (isTv) 340 else 300)
+        val meta = listOfNotNull(v.releaseYear?.toString() ?: v.year, Fmt.rating(v.rating)?.let { "★ $it" }, v.category.takeIf { it.isNotBlank() })
+            .joinToString(" · ").ifEmpty { null }
+        val page = Hero.resumePage(this, v.displayTitle, meta, -1, v.poster, null, isTv,
+            kicker = "À DÉCOUVRIR", action = "Voir la fiche") {
+            startActivity(DetailActivity.intent(this, src.id, v.id))
+        }
+        val wrap = FrameLayout(this).apply { tag = HERO_TAG }
+        wrap.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        heroPlay = page.tag as? View
+        rows.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
     }
 
     /**
@@ -338,7 +485,7 @@ class HomeActivity : AppCompatActivity() {
         rows.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(this@HomeActivity, 12); marginStart = sidePad; marginEnd = sidePad
         })
-        if (isTv) live.post { live.requestFocus() }
+        if (isTv) live.post { Nav.focusContent(this) { live.requestFocus() } }
     }
 
     /** « Reprendre S1 · Ép. 4 » pour un épisode, sinon le temps restant. */
@@ -354,6 +501,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private data class LiveCard(val id: Long, val filter: ChannelFilter)
+    private data class BouquetCard(val title: String)
 
     private fun vodCard(v: VodRow) = Card(
         "v:${v.id}", v.displayTitle,
@@ -397,6 +545,9 @@ class HomeActivity : AppCompatActivity() {
                 is LiveCard -> startActivity(PlayerActivity.intent(this@HomeActivity, src.id, p.filter, p.id, settings.profile))
                 is VodRow -> startActivity(DetailActivity.intent(this@HomeActivity, src.id, p.id))
                 is ProgressEntity -> VodPlayer.resume(this@HomeActivity, src, p)
+                is BouquetCard -> startActivity(Intent(this@HomeActivity, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_GROUP, p.title)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         }
     }
@@ -422,12 +573,13 @@ class HomeActivity : AppCompatActivity() {
         if (isTv) rows.addView(Ui.button(this, "Ajouter depuis mon téléphone") {
             startActivity(Intent(this, PairingActivity::class.java))
         })
-        add.requestFocus()
+        add.post { Nav.focusContent(this) { add.requestFocus() } }
     }
 
     companion object {
         private const val HERO_TAG = "hero_reprendre"
         private const val ROW_TAG = "rangee"
+        private const val WELCOME_KEY = "#bienvenue"
         const val EXTRA_PLAYLIST_CHOSEN = "playlist_chosen"
         private val EP = "(?:S(\\d+)\\s*)?E(\\d+)".toRegex()
     }
