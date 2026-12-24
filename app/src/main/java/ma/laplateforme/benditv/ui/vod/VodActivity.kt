@@ -251,13 +251,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             s.vodStatus == VodStatus.FAILED -> "Les $many n'ont pas pu être ${if (kind == VodEntity.MOVIE) "chargés" else "chargées"} : ${s.vodError ?: "erreur du serveur"}.\n" +
                 "Le direct reste disponible. Réessaie, ou ouvre Réglages > Diagnostic du catalogue pour le détail."
             s.vodStatus == VodStatus.UNSUPPORTED || type == SourceType.STALKER ->
-                "Les $many ne sont pas proposés pour un portail MAC dans cette version de BendiTV."
+                "Les $many ne sont pas ${if (kind == VodEntity.MOVIE) "proposés" else "proposées"} pour un portail MAC dans cette version de BendiTV."
             s.vodStatus == VodStatus.EMPTY && type == SourceType.XTREAM ->
                 "Le serveur de cette playlist a répondu sans aucun ${if (kind == VodEntity.MOVIE) "film" else "série"} pour ce compte."
             s.vodStatus == VodStatus.EMPTY || (type != SourceType.XTREAM && s.channelCount > 0) ->
                 "Cette playlist M3U ne contient aucun${if (kind == VodEntity.MOVIE) " film" else "e série"}."
             s.vodStatus == VodStatus.PARTIAL -> "Le serveur a renvoyé une liste incomplète, sans ${if (kind == VodEntity.MOVIE) "film" else "série"} pour l'instant. Réessaie."
-            else -> "Les $many de cette playlist n'ont pas encore été vérifiés. Appuie sur Réessayer pour les charger."
+            else -> "Les $many de cette playlist n'ont pas encore été ${if (kind == VodEntity.MOVIE) "vérifiés" else "vérifiées"}. Appuie sur Réessayer pour les charger."
         }
     }
 
