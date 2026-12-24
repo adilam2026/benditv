@@ -44,9 +44,9 @@ object Ui {
             background = ContextCompat.getDrawable(c, R.drawable.bg_button)
             setTextColor(color(c, R.color.text))
         }
-        minHeight = dp(c, 44); minimumHeight = dp(c, 44)
+        minHeight = dp(c, 40); minimumHeight = dp(c, 40)
         minWidth = 0; minimumWidth = 0
-        setPadding(dp(c, 18), 0, dp(c, 18), 0)
+        setPadding(dp(c, 16), 0, dp(c, 16), 0)
         setOnClickListener(onClick)
     }
 
@@ -64,7 +64,7 @@ object Ui {
         icon?.setBounds(0, 0, dp(c, 18), dp(c, 18))
         setCompoundDrawablesRelative(icon, null, null, null)
         compoundDrawablePadding = dp(c, 8)
-        minHeight = dp(c, 46); minimumHeight = dp(c, 46)
+        minHeight = dp(c, 42); minimumHeight = dp(c, 42)
         minWidth = 0; minimumWidth = 0
         setPadding(dp(c, 22), 0, dp(c, 24), 0)
         setOnClickListener(onClick)
@@ -81,7 +81,7 @@ object Ui {
         setTextColor(color(c, R.color.text))
         setIcon(c, this, iconRes, R.color.text)
         compoundDrawablePadding = dp(c, 8)
-        minHeight = dp(c, 46); minimumHeight = dp(c, 46)
+        minHeight = dp(c, 42); minimumHeight = dp(c, 42)
         minWidth = 0; minimumWidth = 0
         setPadding(dp(c, 16), 0, dp(c, 18), 0)
         setOnClickListener(onClick)
@@ -143,7 +143,7 @@ object Ui {
         setTextColor(color(c, R.color.text))
         setHintTextColor(color(c, R.color.text_faint))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        minHeight = dp(c, 46); minimumHeight = dp(c, 46)
+        minHeight = dp(c, 42); minimumHeight = dp(c, 42)
         val icon = ContextCompat.getDrawable(c, R.drawable.ic_nav_search)?.mutate()
         icon?.setTint(color(c, R.color.text_dim))
         icon?.setBounds(0, 0, dp(c, 20), dp(c, 20))
@@ -172,9 +172,9 @@ object Ui {
         icon?.setBounds(0, 0, dp(c, 16), dp(c, 16))
         setCompoundDrawablesRelative(icon, null, null, null)
         compoundDrawablePadding = dp(c, 6)
-        minHeight = dp(c, 38); minimumHeight = dp(c, 38)
+        minHeight = dp(c, 34); minimumHeight = dp(c, 34)
         minWidth = 0; minimumWidth = 0
-        setPadding(dp(c, 14), 0, dp(c, 14), 0)
+        setPadding(dp(c, 12), 0, dp(c, 12), 0)
         setOnClickListener(onClick)
     }
 

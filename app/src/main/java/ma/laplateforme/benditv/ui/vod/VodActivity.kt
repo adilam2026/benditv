@@ -137,8 +137,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             visibility = View.GONE
         }
 
-        val h = Ui.dp(this, if (isTv) 46 else 44)
-        val ph = Ui.dp(this, if (isTv) 42 else 36)
+        val h = Ui.dp(this, if (isTv) 40 else 44)
+        val ph = Ui.dp(this, if (isTv) 36 else 34)
         val gap = Ui.dp(this, 8)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -156,7 +156,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.BOTTOM
                     setPadding(0, gap * 2, 0, 0)
-                    addView(Ui.title(this@VodActivity, label, 28f))
+                    addView(Ui.title(this@VodActivity, label, 22f))
                     addView(countView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap * 2 })
                 })
             } else {

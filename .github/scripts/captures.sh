@@ -37,3 +37,7 @@ cat out/journal.txt
 mkdir -p out/shots
 adb pull /data/local/tmp/shots out/shots >/dev/null
 ls -la out/shots/shots 2>/dev/null || ls -la out/shots
+run recette34
+adb logcat -d -s System.out:I | grep "BENDITV" | sed 's/^.*BENDITV/BENDITV/' > out/journal.txt || true
+grep -E "3\.4|FOCUS" out/journal.txt || true
+adb pull /data/local/tmp/shots out/shots >/dev/null

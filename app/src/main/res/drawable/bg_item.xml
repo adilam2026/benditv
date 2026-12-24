@@ -2,18 +2,18 @@
 <!-- Élément de liste : focus = surface claire et contour blanc fin ; élément actif = barre rouge. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/panel_focus" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_focus" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
     </item>
     <item android:state_selected="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/panel_2" /></shape></item>
+            <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_2" /></shape></item>
             <item android:gravity="start|fill_vertical" android:width="3dp" android:top="12dp" android:bottom="12dp">
                 <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/accent" /></shape>
             </item>
         </layer-list>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/panel_2" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_2" /></shape>
     </item>
     <item android:drawable="@color/transparent" />
 </selector>

@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import kotlinx.coroutines.runBlocking
+import ma.laplateforme.benditv.data.db.ProgrammeEntity
 import ma.laplateforme.benditv.data.db.VodEntity
 import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.data.source.SourceForm
@@ -39,7 +40,11 @@ import ma.laplateforme.benditv.ui.main.MainActivity
 import ma.laplateforme.benditv.ui.pairing.PairingActivity
 import ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity
 import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
+import ma.laplateforme.benditv.ui.settings.CatalogDiagActivity
 import ma.laplateforme.benditv.ui.settings.SettingsActivity
+import ma.laplateforme.benditv.ui.player.PlayerActivity
+import ma.laplateforme.benditv.player.PlaybackProfile
+import ma.laplateforme.benditv.util.Text
 import ma.laplateforme.benditv.ui.vod.DetailActivity
 import ma.laplateforme.benditv.ui.vod.MoviesActivity
 import ma.laplateforme.benditv.ui.vod.SearchActivity
@@ -237,7 +242,7 @@ class CaptureTest {
         }
         val sb = StringBuilder("#EXTM3U\n")
         fun live(group: String, name: String, initials: String) {
-            sb.append("#EXTINF:-1 tvg-logo=\"${img(initials, true)}\" group-title=\"$group\",$name\nhttp://127.0.0.1:9/live/${n}.ts\n")
+            sb.append("#EXTINF:-1 tvg-id=\"${initials.lowercase()}\" tvg-logo=\"${img(initials, true)}\" group-title=\"$group\",$name\nhttp://127.0.0.1:9/live/${n}.ts\n")
         }
         listOf("2M HD" to "2M", "Al Aoula HD" to "AA", "Medi 1 TV" to "M1", "Arryadia HD" to "AR", "Tamazight" to "TZ", "Assadissa" to "AS", "Chada TV" to "CH")
             .forEach { live("Maroc", it.first, it.second) }
@@ -320,7 +325,11 @@ class CaptureTest {
             src0.renameTo(dst)
             Uri.fromFile(dst).toString()
         }
-        if (video != null) realBlock.append("#EXTINF:-1 tvg-logo=\"${img("Mire de test")}\" group-title=\"Films | Test\",Mire de test (2025)\n$video\n")
+        if (video != null) {
+            realBlock.append("#EXTINF:-1 tvg-logo=\"${img("Mire de test")}\" group-title=\"Films | Test\",Mire de test (2025)\n$video\n")
+            // Chaîne en direct de démonstration lue depuis la même vidéo locale : le vrai lecteur du direct, avec image.
+            realBlock.append("#EXTINF:-1 tvg-id=\"mire\" tvg-logo=\"${img("MB", true)}\" group-title=\"Maroc\",Mire BendiTV\n$video\n")
+        }
         f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra$realBlock"))
         val r3 = app.catalog.refresh(id)
         assertTrue(r3.message, r3.ok)
@@ -594,5 +603,104 @@ class CaptureTest {
         }
         val added = app.catalog.allSources().firstOrNull { it.name == "Salon" }
         println("BENDITV QR RESULTAT : playlist « Salon » ${if (added != null) "ajoutée, accès privé ${added.privateAccess}, ${added.channelCount} chaînes" else "absente"}")
+    }
+
+    // ------------------------------------------------------------------ 4. recette 3.4 (lecteur, guide, focus, diagnostic)
+
+    private fun labelOf(v: View?): String? = (v as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() } ?: v?.contentDescription?.toString()
+
+    @Test
+    fun recette34() = runBlocking {
+        Thread.sleep(1500)
+        val src = app.catalog.allSources().first { it.name == "Démo BendiTV" }
+        val tv = Device.isTv(app)
+
+        // Guide TV fictif autour de l'heure actuelle, pour le bandeau et le guide du lecteur.
+        val dao = app.db.epg()
+        val now = System.currentTimeMillis()
+        val base = now - (now % 1_800_000) - 1_800_000
+        val titles = listOf("Journal de la mi-journée", "Magazine Maroc", "Film du soir", "Documentaire nature", "Sport en direct", "Série du soir", "Météo", "Concert live")
+        val chans = listOf("mire", "2m", "aa", "m1", "ar", "tz", "as", "ch", "s1", "s2", "i24", "kc", "pd")
+        val progs = ArrayList<ProgrammeEntity>()
+        for ((ci, ch) in chans.withIndex()) {
+            var t = base
+            for (k in 0 until 12) {
+                val d = if ((k + ci) % 3 == 0) 3_600_000L else 1_800_000L
+                progs += ProgrammeEntity(sourceId = src.id, gen = 7, epgChannel = ch, start = t, stop = t + d, title = titles[(k + ci) % titles.size])
+                t += d
+            }
+        }
+        app.db.runInTransaction(Runnable { dao.insertProgrammesBlocking(progs) })
+        dao.commitGeneration(src.id, 7, now, "ok")
+        val fresh = app.catalog.source(src.id)!!
+        println("BENDITV 3.4 guide TV de démonstration : ${progs.size} programmes, génération ${fresh.epgGeneration}")
+
+        // ---- Lecteur du direct : bandeau compact, actions à icônes, guide TV, options
+        val rows = app.catalog.rows(fresh, ChannelFilter.ALL)
+        val live = rows.firstOrNull { it.name == "Mire BendiTV" } ?: rows.first { it.name == "2M HD" }
+        println("BENDITV 3.4 lecteur direct sur « ${live.name} »")
+        open(PlayerActivity.intent(app, fresh.id, ChannelFilter.ALL, live.id, PlaybackProfile.FAST), 8000)
+        shot("40-direct-lecteur-image-seule")
+        shell("input keyevent KEYCODE_DPAD_LEFT"); Thread.sleep(1500)
+        shot("41-direct-lecteur-bandeau")
+        Thread.sleep(6000)
+        shell("input keyevent KEYCODE_DPAD_CENTER"); Thread.sleep(1500)
+        shot("42-direct-lecteur-actions-favori")
+        shell("input keyevent KEYCODE_DPAD_RIGHT"); Thread.sleep(300)
+        shell("input keyevent KEYCODE_DPAD_RIGHT"); Thread.sleep(800)
+        var f: String? = null
+        top()?.let { a -> onMain { f = labelOf(a.window.decorView.findFocus()) } }
+        println("BENDITV 3.4 lecteur : focus après deux appuis à droite = « $f »")
+        shot("43-direct-lecteur-actions-guide")
+        shell("input keyevent KEYCODE_DPAD_CENTER"); Thread.sleep(2000)
+        shot("44-direct-guide-tv")
+        shell("input keyevent KEYCODE_BACK"); Thread.sleep(800)
+        shell("input keyevent KEYCODE_DPAD_CENTER"); Thread.sleep(800)
+        repeat(4) { shell("input keyevent KEYCODE_DPAD_RIGHT"); Thread.sleep(250) }
+        shell("input keyevent KEYCODE_DPAD_CENTER"); Thread.sleep(1500)
+        shot("45-direct-options")
+        shell("input keyevent KEYCODE_BACK"); Thread.sleep(600)
+        shell("input keyevent KEYCODE_DPAD_DOWN"); Thread.sleep(2500)
+        shot("46-direct-zapping-chaine-suivante")
+        pressBack(); pressBack()
+
+        val broken = rows.first { it.name == "Info 24" }
+        open(PlayerActivity.intent(app, fresh.id, ChannelFilter.ALL, broken.id, PlaybackProfile.FAST), 9000)
+        shot("47-direct-chaine-injoignable")
+        pressBack(); pressBack()
+
+        // ---- Direct après le guide : programme et progression dans la liste
+        open(Intent(app, MainActivity::class.java), 5000)
+        if (clickText("Maroc")) { Thread.sleep(1500); shot("48-direct-maroc-avec-guide") }
+
+        // ---- Diagnostic numéroté des films et séries
+        open(Intent(app, CatalogDiagActivity::class.java), 4000)
+        shot("49-diagnostic-films-series")
+
+        // ---- Focus à la télécommande : l'onglet choisi garde le focus, jamais de retour sur Accueil
+        if (tv) {
+            open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 6000)
+            var okCount = 0
+            val tabs = listOf("Direct", "Films", "Séries", "Recherche", "Réglages", "Films", "Accueil")
+            for ((k, t) in tabs.withIndex()) {
+                val a = top() ?: continue
+                var put = false
+                onMain {
+                    val v = findView(a.window.decorView) { it.isFocusable && labelOf(it) == t && it.isShown }
+                    put = v?.requestFocus() == true
+                }
+                Thread.sleep(400)
+                shell("input keyevent KEYCODE_DPAD_CENTER")
+                Thread.sleep(2500); instr.waitForIdleSync()
+                val b = top()
+                var focused: String? = null
+                b?.let { onMain { focused = labelOf(it.window.decorView.findFocus()) } }
+                val ok = focused == t
+                if (ok) okCount++
+                println("BENDITV FOCUS ${k + 1}. onglet « $t » (focus posé : $put) -> écran ${b?.javaClass?.simpleName}, focus sur « $focused » : ${if (ok) "OK" else "ECHEC"}")
+                shot("5${k}-focus-onglet-${Text.norm(t).replace(" ", "-")}")
+            }
+            println("BENDITV FOCUS RESULTAT : $okCount/${tabs.size}")
+        }
     }
 }

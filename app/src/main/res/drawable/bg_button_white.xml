@@ -2,20 +2,20 @@
 <!-- Bouton Regarder / Reprendre : blanc, texte noir ; au focus, halo blanc et léger contour rouge. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#80FFFFFF" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#80FFFFFF" /></shape>
     </item>
     <item android:state_focused="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="13dp" /><solid android:color="#59FFFFFF" /></shape></item>
+            <item><shape android:shape="rectangle"><corners android:radius="11dp" /><solid android:color="#59FFFFFF" /></shape></item>
             <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
-                <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/primary_btn" /><stroke android:width="2dp" android:color="@color/accent" /></shape>
+                <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/primary_btn" /><stroke android:width="2dp" android:color="@color/accent" /></shape>
             </item>
         </layer-list>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="#D6D8DE" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#D6D8DE" /></shape>
     </item>
     <item>
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/primary_btn" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/primary_btn" /></shape>
     </item>
 </selector>

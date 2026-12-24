@@ -2,15 +2,15 @@
 <!-- Contour des cartes de bouquet : blanc au focus, rouge discret si sélectionnée, très fin au repos. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle"><corners android:radius="14dp" /><solid android:color="@color/transparent" /><stroke android:width="2dp" android:color="@color/focus_ring" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/transparent" /><stroke android:width="2dp" android:color="@color/focus_ring" /></shape>
     </item>
     <item android:state_selected="true">
-        <shape android:shape="rectangle"><corners android:radius="14dp" /><solid android:color="@color/transparent" /><stroke android:width="1.5dp" android:color="@color/accent_2" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/transparent" /><stroke android:width="1.5dp" android:color="@color/accent_2" /></shape>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle"><corners android:radius="14dp" /><solid android:color="#14FFFFFF" /><stroke android:width="1dp" android:color="#33FFFFFF" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="#14FFFFFF" /><stroke android:width="1dp" android:color="#33FFFFFF" /></shape>
     </item>
     <item>
-        <shape android:shape="rectangle"><corners android:radius="14dp" /><solid android:color="@color/transparent" /><stroke android:width="1dp" android:color="#1AFFFFFF" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="12dp" /><solid android:color="@color/transparent" /><stroke android:width="1dp" android:color="#1AFFFFFF" /></shape>
     </item>
 </selector>
