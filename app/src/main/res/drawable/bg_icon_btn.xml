@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bouton rond du lecteur : voile discret au repos, disque blanc quand il est sélectionné. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true"><shape android:shape="oval"><solid android:color="#FFFFFFFF" /></shape></item>
+    <item android:state_pressed="true"><shape android:shape="oval"><solid android:color="#E6FFFFFF" /></shape></item>
+    <item><shape android:shape="oval"><solid android:color="#33FFFFFF" /></shape></item>
+</selector>

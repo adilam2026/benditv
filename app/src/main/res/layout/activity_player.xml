@@ -28,7 +28,8 @@
         android:indeterminateTint="@color/video_accent"
         android:visibility="gone" />
 
-    <!-- Bandeau d'information (bas d'écran). -->
+    <!-- Bandeau 3.4 : compact, semi-transparent, posé sur l'image (la vidéo n'est jamais réduite).
+         Numéro, logo, nom, programme, horaires, progression, heure. Les actions n'apparaissent qu'avec OK. -->
     <LinearLayout
         android:id="@+id/overlay"
         android:layout_width="match_parent"
@@ -36,10 +37,10 @@
         android:layout_gravity="bottom"
         android:background="@drawable/bg_overlay"
         android:orientation="vertical"
-        android:paddingStart="@dimen/pad_large"
-        android:paddingTop="48dp"
-        android:paddingEnd="@dimen/pad_large"
-        android:paddingBottom="@dimen/pad_large"
+        android:paddingStart="@dimen/player_pad"
+        android:paddingTop="36dp"
+        android:paddingEnd="@dimen/player_pad"
+        android:paddingBottom="22dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -48,89 +49,157 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/channelNumber"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="16dp"
-                android:textColor="@color/video_accent"
-                android:textSize="@dimen/text_title"
-                android:textStyle="bold" />
+            <FrameLayout
+                android:layout_width="@dimen/player_logo_w"
+                android:layout_height="@dimen/player_logo_h"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/bg_logo_card"
+                android:padding="5dp">
 
-            <TextView
-                android:id="@+id/channelName"
+                <ImageView
+                    android:id="@+id/channelLogo"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_channel_placeholder" />
+            </FrameLayout>
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/video_text"
-                android:textSize="@dimen/banner_name"
-                android:textStyle="bold" />
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/clock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="@color/video_text_dim"
-                android:textSize="@dimen/text_body" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/channelNumber"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:textColor="@color/accent"
+                        android:textSize="@dimen/player_name"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/channelName"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/video_text"
+                        android:textSize="@dimen/player_name"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/clock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:textColor="@color/video_text"
+                        android:textSize="@dimen/player_meta"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Programme en cours : horaires puis titre ; à défaut, le bouquet. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/nowTimes"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:textColor="@color/video_text_dim"
+                        android:textSize="@dimen/player_meta"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/nowText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/video_text"
+                        android:textSize="@dimen/player_meta"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/groupName"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/video_text_dim"
+                        android:textSize="@dimen/player_meta" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/nowProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_marginTop="6dp"
+                    android:max="1000"
+                    android:progressDrawable="@drawable/bg_progress"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/nextText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/video_text_dim"
+                    android:textSize="@dimen/text_small"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/groupName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/video_text_dim"
-            android:textSize="@dimen/text_small" />
-
-        <TextView
-            android:id="@+id/nowText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/video_text"
-            android:textSize="@dimen/text_body"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/nextText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/video_text_dim"
-            android:textSize="@dimen/text_small"
-            android:visibility="gone" />
-
-        <HorizontalScrollView
+        <!-- Actions à icônes : Favori, Liste, Guide TV, Format, Options (pistes, sous-titres, VLC).
+             Pas de Précédente/Suivante permanents : Haut et Bas zappent. -->
+        <LinearLayout
             android:id="@+id/controls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:scrollbars="none"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:visibility="gone">
 
-            <LinearLayout
-                android:id="@+id/controlsRow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+            <ImageButton android:id="@+id/btnPause" style="@style/PlayerIcon" android:contentDescription="Pause" android:src="@drawable/ic_pause" android:visibility="gone" />
+            <ImageButton android:id="@+id/btnLive" style="@style/PlayerIcon" android:contentDescription="Revenir au direct" android:src="@drawable/ic_live" android:visibility="gone" />
+            <ImageButton android:id="@+id/btnFav" style="@style/PlayerIcon" android:contentDescription="@string/fav_add" android:src="@drawable/ic_star_outline" />
+            <ImageButton android:id="@+id/btnList" style="@style/PlayerIcon" android:contentDescription="Liste des chaînes" android:src="@drawable/ic_list" />
+            <ImageButton android:id="@+id/btnGuide" style="@style/PlayerIcon" android:contentDescription="Guide TV" android:src="@drawable/ic_guide" />
+            <ImageButton android:id="@+id/btnAspect" style="@style/PlayerIcon" android:contentDescription="Format de l'image" android:src="@drawable/ic_aspect" />
+            <ImageButton android:id="@+id/btnOptions" style="@style/PlayerIcon" android:contentDescription="Options" android:src="@drawable/ic_more" />
 
-                <Button android:id="@+id/btnPause" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Pause" android:visibility="gone" />
-                <Button android:id="@+id/btnLive" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Revenir au direct" android:visibility="gone" />
-                <Button android:id="@+id/btnPrev" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/prev" />
-                <Button android:id="@+id/btnNext" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/next" />
-                <Button android:id="@+id/btnFav" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/fav_add" />
-                <Button android:id="@+id/btnAspect" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/aspect" />
-                <Button android:id="@+id/btnAudio" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/audio" />
-                <Button android:id="@+id/btnSubs" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/subtitles" />
-                <Button android:id="@+id/btnList" style="@style/ZapButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/back_to_list" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            <!-- Nom de l'action sélectionnée, pour que chaque icône reste compréhensible à la télécommande. -->
+            <TextView
+                android:id="@+id/controlLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/video_text"
+                android:textSize="@dimen/player_meta" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Erreur : jamais d'impasse, Réessayer est sélectionné et Haut/Bas zappe toujours. -->

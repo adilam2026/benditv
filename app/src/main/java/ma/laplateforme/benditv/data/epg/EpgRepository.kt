@@ -171,6 +171,15 @@ class EpgRepository(private val db: ZapDatabase) {
         if (first.start <= now) NowNext(first, rows.getOrNull(1)) else NowNext(null, first)
     }
 
+    /** Programme en cours et suivants d'une chaîne, pour le guide TV du lecteur. */
+    suspend fun upcoming(src: SourceEntity, tvgId: String?, nameNorm: String, limit: Int): List<ProgrammeRow> = withContext(Dispatchers.IO) {
+        if (src.epgGeneration == 0) return@withContext emptyList()
+        val key = tvgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: dao.alias(src.id, src.epgGeneration, nameNorm)
+            ?: return@withContext emptyList()
+        dao.upcoming(src.id, src.epgGeneration, key, System.currentTimeMillis(), limit)
+    }
+
     private fun epgKey(tvgId: String?, nameNorm: String, alias: Map<String, String>): String? =
         tvgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: alias[nameNorm]
 

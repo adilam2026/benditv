@@ -18,4 +18,12 @@
     <dimen name="cat_tile">40dp</dimen>
     <dimen name="cat_title">15sp</dimen>
     <dimen name="cat_count">12sp</dimen>
+    <!-- Lecteur 3.4 : bandeau compact -->
+    <dimen name="player_btn">44dp</dimen>
+    <dimen name="player_btn_pad">11dp</dimen>
+    <dimen name="player_logo_w">60dp</dimen>
+    <dimen name="player_logo_h">42dp</dimen>
+    <dimen name="player_name">18sp</dimen>
+    <dimen name="player_meta">13sp</dimen>
+    <dimen name="player_pad">18dp</dimen>
 </resources>

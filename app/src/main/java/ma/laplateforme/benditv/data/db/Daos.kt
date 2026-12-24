@@ -331,6 +331,9 @@ interface EpgDao {
     @Query("SELECT epgChannel, title, start, stop FROM programmes WHERE sourceId = :s AND gen = :g AND epgChannel = :ch AND stop > :now ORDER BY start LIMIT 2")
     suspend fun nowNext(s: Long, g: Int, ch: String, now: Long): List<ProgrammeRow>
 
+    @Query("SELECT epgChannel, title, start, stop FROM programmes WHERE sourceId = :s AND gen = :g AND epgChannel = :ch AND stop > :now ORDER BY start LIMIT :limit")
+    suspend fun upcoming(s: Long, g: Int, ch: String, now: Long, limit: Int): List<ProgrammeRow>
+
     @Query("SELECT * FROM epg_aliases WHERE sourceId = :s AND gen = :g")
     suspend fun aliases(s: Long, g: Int): List<EpgAliasEntity>
 

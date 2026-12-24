@@ -15,6 +15,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -33,6 +35,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.load
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
@@ -47,6 +50,7 @@ import ma.laplateforme.benditv.player.PlaybackProfile
 import ma.laplateforme.benditv.player.ZapEngine
 import ma.laplateforme.benditv.player.ZapMetrics
 import ma.laplateforme.benditv.ui.vod.VodPlayer
+import ma.laplateforme.benditv.ui.common.Sheet
 import ma.laplateforme.benditv.util.Device
 import java.text.DateFormat
 import java.util.Date
@@ -107,11 +111,17 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private lateinit var errorPanel: View
     private lateinit var errorTitle: TextView
     private lateinit var errorMessage: TextView
-    private lateinit var btnFav: Button
-    private lateinit var btnAudio: Button
-    private lateinit var btnPause: Button
-    private lateinit var btnLive: Button
-    private lateinit var btnSubs: Button
+    private lateinit var btnFav: ImageButton
+    private lateinit var btnPause: ImageButton
+    private lateinit var btnLive: ImageButton
+    private lateinit var btnGuide: ImageButton
+    private lateinit var channelLogo: ImageView
+    private lateinit var nowTimes: TextView
+    private lateinit var nowProgress: ProgressBar
+    private lateinit var controlLabel: TextView
+    private var audioTracks = 0
+    private var textTracks = 0
+    private var isFavorite = false
     private lateinit var btnRetry: Button
 
     private val handler = Handler(Looper.getMainLooper())
@@ -200,18 +210,19 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         errorTitle = findViewById(R.id.errorTitle)
         errorMessage = findViewById(R.id.errorMessage)
         btnFav = findViewById(R.id.btnFav)
-        btnAudio = findViewById(R.id.btnAudio)
-        btnSubs = findViewById(R.id.btnSubs)
+        btnGuide = findViewById(R.id.btnGuide)
         btnRetry = findViewById(R.id.btnRetry)
+        channelLogo = findViewById(R.id.channelLogo)
+        nowTimes = findViewById(R.id.nowTimes)
+        nowProgress = findViewById(R.id.nowProgress)
+        controlLabel = findViewById(R.id.controlLabel)
 
-        findViewById<Button>(R.id.btnPrev).setOnClickListener { zap(-1) }
-        findViewById<Button>(R.id.btnNext).setOnClickListener { zap(+1) }
-        findViewById<Button>(R.id.btnAspect).setOnClickListener { cycleAspect() }
-        findViewById<Button>(R.id.btnList).setOnClickListener { finishToList() }
+        findViewById<View>(R.id.btnAspect).setOnClickListener { cycleAspect() }
+        findViewById<View>(R.id.btnList).setOnClickListener { finishToList() }
+        findViewById<View>(R.id.btnOptions).setOnClickListener { showOptions() }
         findViewById<Button>(R.id.btnErrorList).setOnClickListener { finishToList() }
         btnFav.setOnClickListener { toggleFavorite() }
-        btnAudio.setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) }
-        btnSubs.setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) }
+        btnGuide.setOnClickListener { showGuide() }
         btnRetry.setOnClickListener { retry() }
         btnPause = findViewById(R.id.btnPause)
         btnLive = findViewById(R.id.btnLive)
@@ -228,6 +239,18 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
             scheduleHide()
         }
         findViewById<Button>(R.id.btnVlc).setOnClickListener { playWithVlc() }
+
+        // Chaque icône annonce son action quand elle est sélectionnée (pas de texte permanent).
+        val row = findViewById<LinearLayout>(R.id.controls)
+        for (i in 0 until row.childCount) {
+            val b = row.getChildAt(i) as? ImageButton ?: continue
+            b.setOnFocusChangeListener { v, has ->
+                if (has) controlLabel.text = v.contentDescription
+                else if (row.findFocus() == null) controlLabel.text = ""
+            }
+        }
+        // Les sous-titres remontent au-dessus du bandeau tant qu'il est affiché.
+        overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> liftSubtitles() }
 
         // Téléphone : un appui sur l'image affiche ou masque bandeau et commandes.
         playerView.setOnClickListener {
@@ -448,12 +471,27 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     // ------------------------------------------------------------------ Bandeau et commandes
 
     private fun showBanner(row: ChannelRow) {
-        channelNumber.text = "${index + 1}/${rows.size}"
+        channelNumber.text = "${index + 1}"
         channelName.text = row.name
         groupName.text = row.groupTitle
+        groupName.visibility = View.VISIBLE
         clock.text = timeFormat.format(Date())
+        nowTimes.visibility = View.GONE
         nowText.visibility = View.GONE
+        nowProgress.visibility = View.GONE
         nextText.visibility = View.GONE
+        if (channelLogo.tag != row.logo) {
+            channelLogo.tag = row.logo
+            if (row.logo.isNullOrBlank()) {
+                channelLogo.setImageResource(R.drawable.ic_channel_placeholder)
+            } else {
+                channelLogo.load(row.logo) {
+                    placeholder(R.drawable.ic_channel_placeholder)
+                    error(R.drawable.ic_channel_placeholder)
+                }
+            }
+        }
+        btnGuide.visibility = if ((source?.epgGeneration ?: 0) > 0) View.VISIBLE else View.GONE
         overlay.visibility = View.VISIBLE
         if (!isTv && controls.visibility != View.VISIBLE) controls.visibility = View.VISIBLE
         updateFavoriteButton(row)
@@ -469,8 +507,14 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private fun renderEpg(nn: NowNext) {
         nn.now?.let {
-            nowText.text = "En cours  ${timeFormat.format(Date(it.start))}–${timeFormat.format(Date(it.stop))}  ${it.title}"
+            nowTimes.text = "${timeFormat.format(Date(it.start))} – ${timeFormat.format(Date(it.stop))}"
+            nowTimes.visibility = View.VISIBLE
+            nowText.text = it.title
             nowText.visibility = View.VISIBLE
+            groupName.visibility = View.GONE
+            val span = (it.stop - it.start).coerceAtLeast(1)
+            nowProgress.progress = (((System.currentTimeMillis() - it.start) * 1000) / span).toInt().coerceIn(0, 1000)
+            nowProgress.visibility = View.VISIBLE
         }
         nn.next?.let {
             nextText.text = "À suivre  ${timeFormat.format(Date(it.start))}  ${it.title}"
@@ -492,6 +536,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         handler.removeCallbacks(hideOverlayRunnable)
         overlay.visibility = View.GONE
         controls.visibility = View.GONE
+        controlLabel.text = ""
+        liftSubtitles()
         if (errorPanel.visibility == View.VISIBLE) btnRetry.requestFocus()
     }
 
@@ -552,9 +598,15 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         val src = source ?: return
         favJob?.cancel()
         favJob = lifecycleScope.launch {
-            val fav = app.catalog.isFavorite(src.id, row.channelKey)
-            btnFav.setText(if (fav) R.string.fav_remove else R.string.fav_add)
+            renderFavorite(app.catalog.isFavorite(src.id, row.channelKey))
         }
+    }
+
+    private fun renderFavorite(fav: Boolean) {
+        isFavorite = fav
+        btnFav.setImageResource(if (fav) R.drawable.ic_star else R.drawable.ic_star_outline)
+        btnFav.contentDescription = getString(if (fav) R.string.fav_remove else R.string.fav_add)
+        if (btnFav.hasFocus()) controlLabel.text = btnFav.contentDescription
     }
 
     private fun toggleFavorite() {
@@ -562,7 +614,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         val row = rows.getOrNull(index) ?: return
         lifecycleScope.launch {
             val fav = app.catalog.toggleFavorite(src.id, row.channelKey)
-            btnFav.setText(if (fav) R.string.fav_remove else R.string.fav_add)
+            renderFavorite(fav)
             Toast.makeText(this@PlayerActivity, if (fav) "Ajoutée aux favoris" else "Retirée des favoris", Toast.LENGTH_SHORT).show()
         }
     }
@@ -588,7 +640,9 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         val window = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         val shift = p.isCurrentMediaItemDynamic && p.isCurrentMediaItemSeekable && window >= 60_000
         btnPause.visibility = if (shift) View.VISIBLE else View.GONE
-        btnPause.text = if (p.playWhenReady) "Pause" else "Lecture"
+        btnPause.setImageResource(if (p.playWhenReady) R.drawable.ic_pause else R.drawable.ic_play)
+        btnPause.contentDescription = if (p.playWhenReady) "Pause" else "Lecture"
+        if (btnPause.hasFocus()) controlLabel.text = btnPause.contentDescription
         val behind = shift && (window - p.currentPosition > 15_000 || !p.playWhenReady)
         btnLive.visibility = if (behind) View.VISIBLE else View.GONE
     }
@@ -598,8 +652,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         val groups = engine.player.currentTracks.groups
         val audio = groups.filter { it.type == C.TRACK_TYPE_AUDIO }.sumOf { it.length }
         val text = groups.filter { it.type == C.TRACK_TYPE_TEXT }.sumOf { it.length }
-        btnAudio.visibility = if (audio > 1) View.VISIBLE else View.GONE
-        btnSubs.visibility = if (text > 0) View.VISIBLE else View.GONE
+        audioTracks = audio
+        textTracks = text
     }
 
     private fun chooseTrack(type: Int) {
@@ -638,6 +692,68 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
             }
             .setNegativeButton("Fermer", null)
             .show()
+    }
+
+    // ------------------------------------------------------------------ Format, options, guide
+
+    private fun aspectLabel() = when (resizeMode) {
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom (remplir, recadré)"
+        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Étirer"
+        else -> "Adapter (image entière)"
+    }
+
+    /** Options rares regroupées : pistes audio, sous-titres, format, VLC. */
+    private fun showOptions() {
+        handler.removeCallbacks(hideOverlayRunnable)
+        val sheet = Sheet.build(this, "Options")
+        fun add(title: String, desc: String?, action: () -> Unit) {
+            sheet.body.addView(Sheet.option(this, title, desc, false) { sheet.dialog.dismiss(); action() })
+        }
+        if (audioTracks > 1) add("Piste audio", "$audioTracks pistes disponibles") { chooseTrack(C.TRACK_TYPE_AUDIO) }
+        if (textTracks > 0) add("Sous-titres", "$textTracks piste(s) disponible(s)") { chooseTrack(C.TRACK_TYPE_TEXT) }
+        add("Format de l'image", aspectLabel()) { cycleAspect() }
+        add("Lire avec VLC", "Si la chaîne ne passe pas dans BendiTV") { playWithVlc() }
+        if (audioTracks <= 1 && textTracks == 0) sheet.body.addView(Sheet.note(this, "Cette chaîne n'a ni piste audio supplémentaire ni sous-titres."))
+        sheet.dialog.setOnDismissListener { if (overlay.visibility == View.VISIBLE) scheduleHide() }
+        sheet.dialog.show()
+        sheet.body.getChildAt(0)?.requestFocus()
+    }
+
+    /** Guide TV de la chaîne en cours : programme en cours et suivants (guide XMLTV de la playlist). */
+    private fun showGuide() {
+        val src = source ?: return
+        val row = rows.getOrNull(index) ?: return
+        handler.removeCallbacks(hideOverlayRunnable)
+        lifecycleScope.launch {
+            val list = app.epg.upcoming(src, row.tvgId, row.nameNorm, 12)
+            val sheet = Sheet.build(this@PlayerActivity, "Guide TV · ${row.name}")
+            if (list.isEmpty()) {
+                sheet.body.addView(Sheet.note(this@PlayerActivity, "Aucun programme connu pour cette chaîne dans le guide TV de la playlist."))
+            } else {
+                val now = System.currentTimeMillis()
+                val day = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.FRANCE)
+                var lastDay = ""
+                for (p in list) {
+                    val d = day.format(Date(p.start))
+                    if (d != lastDay) { sheet.body.addView(Sheet.label(this@PlayerActivity, d)); lastDay = d }
+                    val on = p.start <= now && p.stop > now
+                    val times = "${timeFormat.format(Date(p.start))} – ${timeFormat.format(Date(p.stop))}" + if (on) "  ·  en cours" else ""
+                    sheet.body.addView(Sheet.option(this@PlayerActivity, p.title, times, on) { })
+                }
+            }
+            sheet.dialog.setOnDismissListener { if (overlay.visibility == View.VISIBLE) scheduleHide() }
+            sheet.dialog.show()
+            sheet.body.getChildAt(0)?.requestFocus()
+        }
+    }
+
+    /** Remonte les sous-titres au-dessus du bandeau pendant qu'il est visible, puis les remet en place. */
+    private fun liftSubtitles() {
+        val sub = playerView.subtitleView ?: return
+        val h = playerView.height
+        val frac = if (overlay.visibility == View.VISIBLE && h > 0) (overlay.height.toFloat() / h + 0.02f).coerceAtMost(0.5f)
+            else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+        sub.setBottomPaddingFraction(frac)
     }
 
     // ------------------------------------------------------------------ Réseau

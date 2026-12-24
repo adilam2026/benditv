@@ -53,6 +53,19 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- Bouton rond à icône du lecteur (3.4) : petit, sans texte, focus élégant. -->
+    <style name="PlayerIcon">
+        <item name="android:layout_width">@dimen/player_btn</item>
+        <item name="android:layout_height">@dimen/player_btn</item>
+        <item name="android:layout_marginEnd">10dp</item>
+        <item name="android:padding">@dimen/player_btn_pad</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/bg_icon_btn</item>
+        <item name="android:tint">@color/icon_on_dark</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
     <style name="ZapButton" parent="Widget.AppCompat.Button">
         <item name="android:background">@drawable/bg_button</item>
         <item name="android:textColor">@color/text</item>
