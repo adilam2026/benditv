@@ -29,6 +29,7 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.source.CatalogRepository
 import ma.laplateforme.benditv.data.source.FirstImport
+import ma.laplateforme.benditv.data.source.ImportStage
 import ma.laplateforme.benditv.data.source.LinkDetector
 import ma.laplateforme.benditv.data.source.SourceForm
 import ma.laplateforme.benditv.data.source.SourceType
@@ -73,8 +74,13 @@ class PairingActivity : AppCompatActivity() {
     @Volatile private var done = false
     /** État lu par la page du téléphone : "attente", "travail", "ok", "erreur". */
     @Volatile private var state = "attente"
-    /** Détail de l'état : étape en cours, nom de la playlist ou message d'erreur (une ou deux lignes). */
-    @Volatile private var stateText = ""
+    /** Message final : nom de la playlist et résumé, ou message d'erreur. */
+    @Volatile private var message = ""
+    /** Étape fixée par cet écran (envoi, enregistrement) ; l'import fournit les suivantes. */
+    @Volatile private var localStage = ImportStage.SENT
+    private val details = java.util.concurrent.ConcurrentHashMap<ImportStage, String>()
+    @Volatile private var current: FirstImport? = null
+    @Volatile private var startedAt = 0L
     private val stateLock = Any()
     private var tv = false
 
@@ -224,16 +230,21 @@ class PairingActivity : AppCompatActivity() {
         val method = parts[0]
         val path = parts[1].substringBefore('?')
         if (path == "/favicon.ico") return respond(client, 404, "")
-        if (path == "/$token/etat") return respond(client, 200, "$state\n$stateText", "text/plain")
-        if (path != "/$token") return respond(client, 404, page("Adresse inconnue. Scanne à nouveau le QR code affiché sur la TV."))
-        if (done) return respond(client, 200, page("Cette playlist a déjà été ajoutée sur la TV. Pour en ajouter une autre, rouvre l'écran QR sur la TV."))
-        // Page rechargée pendant le chargement : on retrouve l'attente, jamais un formulaire vide.
-        if (state == "travail") return respond(client, 200, waitPage())
-        if (method == "GET") return respond(client, 200, formPage())
+        if (path == "/$token/etat") return respond(client, 200, etat(), "text/plain")
+        val ack = path == "/$token/envoi"
+        if (path != "/$token" && !ack) return respond(client, 404, page("Adresse inconnue. Scanne à nouveau le QR code affiché sur la TV."))
+        if (method == "GET") {
+            if (ack) return respond(client, 405, page("Méthode non prise en charge."))
+            // Page rechargée pendant ou après l'import : on retrouve l'avancement, jamais un formulaire vide.
+            return respond(client, 200, appPage(progress = state == "travail" || done))
+        }
         if (method != "POST") return respond(client, 405, page("Méthode non prise en charge."))
+        // Réponse courte au téléphone : « reçu », ou le motif du refus. L'import se suit ensuite par /etat.
+        fun refuse(msg: String) = if (ack) respond(client, 200, "refus\n$msg", "text/plain") else respond(client, 200, page(msg, back = true))
+        if (done) return refuse("Cette playlist a déjà été ajoutée sur la TV. Pour en ajouter une autre, rouvre l'écran QR sur la TV.")
 
         val length = Regex("(?im)^content-length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        if (length <= 0 || length > MAX_BODY) return respond(client, 413, page("Formulaire trop volumineux."))
+        if (length <= 0 || length > MAX_BODY) return refuse("Formulaire vide ou trop volumineux.")
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
@@ -246,25 +257,54 @@ class PairingActivity : AppCompatActivity() {
             if (k.isEmpty()) null else URLDecoder.decode(k, "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
         }.toMap()
 
-        val form = buildForm(fields) ?: return respond(client, 200, page("Lien ou identifiants incomplets. Reviens en arrière et vérifie ta saisie.", back = true))
+        val form = buildForm(fields) ?: return refuse("Lien ou identifiants incomplets. Vérifie ta saisie.")
         val pin = if (fields["private"] == "1") {
             val p1 = fields["pin"].orEmpty()
             val p2 = fields["pin2"].orEmpty()
-            if (!PIN_RE.matches(p1)) return respond(client, 200, page("Le PIN doit comporter exactement 4 chiffres.", back = true))
-            if (p1 != p2) return respond(client, 200, page("Les deux PIN ne correspondent pas.", back = true))
+            if (!PIN_RE.matches(p1)) return refuse("Le PIN doit comporter exactement 4 chiffres.")
+            if (p1 != p2) return refuse("Les deux PIN ne correspondent pas.")
             p1
         } else null
         // Un seul envoi à la fois : un double appui sur « Envoyer » n'ajoute pas deux playlists.
         val first = synchronized(stateLock) {
-            if (state == "travail" || done) false else { state = "travail"; stateText = "Playlist reçue par la TV…"; true }
+            if (state == "travail" || done) false else {
+                details.clear()
+                current = null
+                localStage = ImportStage.SENT
+                details[ImportStage.SENT] = "Paramètres reçus par la TV"
+                message = ""
+                startedAt = System.currentTimeMillis()
+                state = "travail"
+                true
+            }
         }
-        respond(client, 200, waitPage())
+        if (ack) respond(client, 200, if (first) "recu" else "occupe\nLa TV traite déjà une playlist.", "text/plain")
+        else respond(client, 200, appPage(progress = true))
         if (first) lifecycleScope.launch(Dispatchers.Main) { save(form, pin) }
     }
 
+    /** Étape atteinte : la plus avancée entre celle de l'écran (envoi, enregistrement) et celle de l'import. */
+    private fun stageNow(): ImportStage {
+        val imp = current ?: return localStage
+        return if (imp.stage.no > localStage.no) imp.stage else localStage
+    }
+
+    private fun detailOf(st: ImportStage): String = (current?.details?.get(st) ?: details[st]).orEmpty().replace('\n', ' ')
+
+    /**
+     * État lu par le téléphone, une ligne par information : état (attente, travail, ok, erreur), numéro de
+     * l'étape (1 à 7), secondes écoulées, message final, puis le détail de chacune des 7 étapes.
+     */
+    private fun etat(): String = buildString {
+        append(state).append('\n')
+        append(stageNow().no).append('\n')
+        append(if (startedAt == 0L) 0 else (System.currentTimeMillis() - startedAt) / 1000).append('\n')
+        append(message.replace('\n', ' ')).append('\n')
+        ImportStage.entries.forEach { append(detailOf(it)).append('\n') }
+    }
+
     private suspend fun save(form: SourceForm, pin: String?) {
-        status.setTextColor(ContextCompat.getColor(this, R.color.text_dim))
-        status.text = "Playlist reçue. BendiTV la teste et charge le catalogue…"
+        renderTvSteps()
         // Enregistrement (chiffrement des identifiants, PIN haché) hors de l'écran, avec un délai maximal.
         val saving = app.appScope.async(Dispatchers.IO) {
             app.catalog.addSource(form).also { newId ->
@@ -285,33 +325,101 @@ class PairingActivity : AppCompatActivity() {
             saving.invokeOnCompletion { e -> if (e == null) app.appScope.launch { runCatching { app.catalog.deleteSource(saving.await()) } } }
             return fail("La TV n'a pas pu enregistrer la playlist à temps. Réessaie.")
         }
+        localStage = ImportStage.CONNECT
+        details[ImportStage.CONNECT] = "Connexion au serveur IPTV…"
         // L'import tourne dans l'application : il continue même si cet écran est quitté.
         val imp = app.catalog.firstImport(app.appScope, id)
-        val r = app.catalog.awaitLive(imp) { step, seconds ->
-            stateText = "$step\n$seconds"
-            status.text = "Playlist reçue. $step (${seconds} s)"
-        }
+        current = imp
+        val r = app.catalog.awaitLive(imp) { _, _ -> renderTvSteps() }
         if (!r.ok) return fail(r.message.removePrefix("Échec de l'actualisation : "))
+        // Films et séries : on attend la fin (étape 7) tant que le serveur avance, dans une limite raisonnable.
+        // Au-delà, la configuration est terminée sur le direct et les films continuent sur la TV.
+        val liveAt = System.currentTimeMillis()
+        while (!imp.finished.isCompleted) {
+            val now = System.currentTimeMillis()
+            if (now - imp.progressAt > VOD_STALL_MS || now - liveAt > VOD_WAIT_MS) break
+            renderTvSteps()
+            delay(700)
+        }
         val src = app.catalog.source(id)
         val name = src?.name ?: form.name
-        val vodPending = !imp.finished.isCompleted && src?.type == ma.laplateforme.benditv.data.source.SourceType.XTREAM.name
-        stateText = name + "\n" + r.message + if (vodPending) ". Les films et séries continuent de se charger sur la TV." else "."
+        val end = if (imp.finished.isCompleted) imp.finished.await() else null
+        val summary = when {
+            end == null -> r.message + ". Les films et séries continuent de se charger sur la TV"
+            end.ok -> end.message
+            else -> r.message
+        }
+        if (end == null) {
+            if (imp.stage.no < ImportStage.MOVIES.no) imp.details[ImportStage.MOVIES] = "Chargement en cours sur la TV"
+            imp.details[ImportStage.SERIES] = imp.details[ImportStage.SERIES] ?: "Chargement en cours sur la TV"
+        }
+        localStage = ImportStage.DONE
+        details[ImportStage.DONE] = "« $name » : $summary"
+        message = "$name\n$summary"
         state = "ok"
         done = true
         src?.let { s -> if (app.epg.hasEpg(s)) app.appScope.launch { app.epg.refresh(id) } }
-        showReady(id, name, src?.expiresAt ?: 0, src?.maxConnections ?: 0, src?.privateAccess == true, r.message, if (vodPending) imp else null)
+        showReady(id, name, src?.expiresAt ?: 0, src?.maxConnections ?: 0, src?.privateAccess == true, summary, if (end == null) id else null)
     }
 
     /** Fin sur une erreur claire, sur la TV comme sur le téléphone, qui peut corriger et renvoyer. */
     private fun fail(msg: String) {
-        stateText = msg
+        message = msg
         state = "erreur"
+        renderTvSteps()
         status.setTextColor(ContextCompat.getColor(this, R.color.danger))
-        status.text = "La playlist n'a pas pu être chargée : $msg\nCorrige sur le téléphone et renvoie-la."
+        status.text = "La playlist n'a pas pu être chargée : $msg\nCorrige sur le téléphone et renvoie-la, ou saisis-la avec la télécommande."
+        side.addView(status, lp(14))
+        val again = Ui.button(this, "Recommencer") {
+            synchronized(stateLock) { if (state == "erreur") { state = "attente"; message = ""; startedAt = 0 } }
+            status.setTextColor(ContextCompat.getColor(this, R.color.text_dim))
+            status.text = "En attente du téléphone…"
+            showSteps()
+        }
+        side.addView(again, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@PairingActivity, 14)
+        })
+        again.requestFocus()
     }
 
-    /** Carte « Salon est prête » : validité, lectures simultanées et ouverture. */
-    private fun showReady(id: Long, name: String, expiresAt: Long, max: Int, isPrivate: Boolean, summary: String, vod: FirstImport?) {
+    /** Colonne de droite pendant l'import : les 7 étapes, cochées au fur et à mesure, avec leur détail. */
+    private fun renderTvSteps() {
+        side.removeAllViews()
+        side.addView(text(18f, R.color.text).apply { text = "Configuration de la playlist"; setTypeface(typeface, Typeface.BOLD) })
+        val now = stageNow()
+        val failed = state == "erreur"
+        for (st in ImportStage.entries) {
+            val doneStep = st.no < now.no || state == "ok"
+            val active = st == now && !doneStep
+            val mark = when {
+                doneStep -> "✓"
+                active && failed -> "✕"
+                active -> "●"
+                else -> "○"
+            }
+            val color = when {
+                active && failed -> R.color.danger
+                doneStep || active -> R.color.text
+                else -> R.color.text_faint
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            row.addView(text(16f, color).apply {
+                text = "$mark  ${st.no}. ${st.label}"
+                if (active) setTypeface(typeface, Typeface.BOLD)
+            })
+            val d = detailOf(st)
+            if (d.isNotEmpty() && (doneStep || active)) row.addView(text(13f, R.color.text_dim).apply {
+                text = d; setPadding(Ui.dp(this@PairingActivity, 26), 0, 0, 0)
+            })
+            side.addView(row, lp(if (st.no == 1) 10 else 6))
+        }
+        if (state == "travail" && startedAt > 0) side.addView(text(13f, R.color.text_faint).apply {
+            text = "Depuis ${(System.currentTimeMillis() - startedAt) / 1000} s"
+        }, lp(10))
+    }
+
+    /** Carte de fin : message de réussite, validité, lectures simultanées et ouverture. */
+    private fun showReady(id: Long, name: String, expiresAt: Long, max: Int, isPrivate: Boolean, summary: String, vodSourceId: Long?) {
         side.removeAllViews()
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(text(22f, R.color.text).apply { text = "« $name » est prête"; setTypeface(typeface, Typeface.BOLD) })
@@ -319,28 +427,35 @@ class PairingActivity : AppCompatActivity() {
             marginStart = Ui.dp(this@PairingActivity, 10)
         })
         side.addView(head)
-        side.addView(text(17f, R.color.text).apply { text = summary.replaceFirstChar { it.uppercase() } + "." }, lp(10))
-        if (vod != null) {
-            // Films et séries : suivi en direct, sans empêcher d'ouvrir la playlist.
-            val vodLine = text(15f, R.color.text_dim).apply { text = "Films et séries : chargement en cours…" }
+        side.addView(text(17f, R.color.text).apply { text = SUCCESS }, lp(10))
+        side.addView(text(15f, R.color.text_dim).apply { text = summary.replaceFirstChar { it.uppercase() } + "." }, lp(6))
+        if (vodSourceId != null) {
+            // Films et séries encore en route : suivi en direct, sans empêcher d'ouvrir la playlist.
+            val vodLine = text(15f, R.color.text_dim).apply { text = "Films et séries en cours de chargement…" }
             side.addView(vodLine, lp(4))
             lifecycleScope.launch {
-                while (!vod.finished.isCompleted) {
-                    val p = vod.progress
-                    vodLine.text = if (p.startsWith("Films reçus") || p.startsWith("Séries reçues"))
-                        "Films et séries en cours de chargement (${p.lowercase()})" else "Films et séries en cours de chargement…"
+                while (true) {
+                    val p = app.catalog.vodProgress.value[vodSourceId]
+                    val s = app.catalog.source(vodSourceId) ?: break
+                    if (p == null && !app.catalog.isRefreshing(vodSourceId)) {
+                        vodLine.text = when (s.vodStatus) {
+                            ma.laplateforme.benditv.data.source.VodStatus.OK, ma.laplateforme.benditv.data.source.VodStatus.PARTIAL ->
+                                "Films et séries chargés : ${s.movieCount} films, ${s.seriesCount} séries."
+                            ma.laplateforme.benditv.data.source.VodStatus.EMPTY -> "Le serveur n'a renvoyé aucun film ni série pour ce compte."
+                            else -> "Films et séries non chargés : ${s.vodError ?: "erreur"}. Réessaie depuis l'onglet Films."
+                        }
+                        break
+                    }
+                    vodLine.text = "Films et séries en cours de chargement" + (p?.let { " (${it.lowercase()})" } ?: "…")
                     delay(1000)
                 }
-                val end = vod.finished.await()
-                vodLine.text = if (end.ok && vod.progress.startsWith("Films et séries")) vod.progress + "." else "Films et séries non chargés."
             }
         }
         val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG)
-        if (expiresAt > 0) side.addView(text(17f, R.color.text).apply { text = "Valable jusqu'au ${df.format(java.util.Date(expiresAt))}" }, lp(10))
-        if (max > 0) side.addView(text(17f, R.color.text).apply {
+        if (expiresAt > 0) side.addView(text(16f, R.color.text).apply { text = "Valable jusqu'au ${df.format(java.util.Date(expiresAt))}" }, lp(10))
+        if (max > 0) side.addView(text(16f, R.color.text).apply {
             text = if (max == 1) "1 lecture simultanée autorisée" else "$max lectures simultanées autorisées"
         }, lp(4))
-        side.addView(text(14f, R.color.text_dim).apply { text = "Le téléphone affiche « Playlist ajoutée sur la TV »." }, lp(10))
         val open = Ui.button(this, "Ouvrir la playlist", primary = true) {
             lifecycleScope.launch {
                 app.prefs.setActiveSource(id)
@@ -357,42 +472,6 @@ class PairingActivity : AppCompatActivity() {
         })
         open.requestFocus()
     }
-
-    /**
-     * Page d'attente du téléphone : interroge la TV toutes les 1,5 s et affiche l'étape en cours et le temps
-     * écoulé. Elle finit toujours sur un résultat : succès, erreur de la TV, ou « La TV ne répond plus » si
-     * le téléphone perd le contact (écran quitté, Wi-Fi coupé). Chaque requête a son propre délai.
-     */
-    private fun waitPage() = """
-        <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>BendiTV</title><style>$CSS</style></head><body><main><h1>BendiTV</h1>
-        <div id="box"><p class="big">La TV teste ta playlist…</p><p class="dim" id="step">Garde cette page ouverte.</p><p class="dim small" id="time"></p></div>
-        </main><script>
-        var T0=Date.now(),last=Date.now(),fin=false,lost=false;
-        function esc(s){return s.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-        function box(h){document.getElementById('box').innerHTML=h;}
-        function wait(){box('<p class="big">La TV teste ta playlist…</p><p class="dim" id="step">Nouvelle tentative…</p><p class="dim small" id="time"></p>');}
-        function retry(){wait();lost=false;last=Date.now();poll();}
-        function done(st,lines){fin=true;
-          if(st==='ok'){box('<p class="big ok" id="res">Playlist ajoutée sur la TV</p><p>« '+esc(lines[0]||'')+' » est prête.</p><p class="dim">'+esc(lines[1]||'')+'</p><p class="dim">Tu peux fermer cette page.</p>');return;}
-          box('<p class="big err" id="res">La TV n\'a pas pu charger la playlist</p><p>'+esc(lines.join(' '))+'</p><button onclick="if(history.length>1)history.back();else location.replace(\'/$token\')">Corriger et renvoyer</button>');}
-        function poll(){if(fin)return;
-          var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort();},6000);
-          fetch('/$token/etat?t='+Date.now(),{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){
-            if(!r.ok)throw new Error('http');return r.text();}).then(function(t){clearTimeout(tm);last=Date.now();
-            var lines=t.split('\n'),st=lines.shift();
-            if(st==='ok'||st==='erreur'){done(st,lines);return;}
-            if(lost){lost=false;wait();}
-            var e=document.getElementById('step'),w=document.getElementById('time');
-            if(st==='travail'&&e&&lines[0]){e.textContent=lines[0];if(w&&lines[1])w.textContent='Sur la TV depuis '+lines[1]+' s. Garde cette page ouverte.';}
-            if(st==='attente'){done('erreur',['La TV n\'a pas reçu la playlist. Renvoie-la.']);return;}
-            setTimeout(poll,1500);
-          }).catch(function(){clearTimeout(tm);
-            if(Date.now()-last>20000&&!lost){lost=true;box('<p class="big err" id="res">La TV ne répond plus</p><p>Vérifie que la TV est allumée sur l\'écran « Ajouter une playlist » et que le téléphone est sur le même Wi-Fi.</p><p class="dim">Le téléphone réessaie tout seul.</p><button onclick="retry()">Réessayer maintenant</button>');}
-            setTimeout(poll,3000);});}
-        poll();
-        </script></body></html>
-    """.trimIndent()
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -437,15 +516,24 @@ class PairingActivity : AppCompatActivity() {
 
     private fun page(message: String, back: Boolean = false) = """
         <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>BendiTV</title><style>$CSS</style></head><body><main><h1>BendiTV</h1><p>$message</p>
+        <title>BendiTV</title><style>$CSS</style></head><body><main><h1>BendiTV</h1><p>${esc(message)}</p>
         ${if (back) "<p><a href=\"/$token\">Revenir au formulaire</a></p>" else ""}</main></body></html>
     """.trimIndent()
 
-    private fun formPage() = """
+    /**
+     * Page unique du téléphone. L'envoi part en arrière-plan : la TV répond aussitôt « reçu », puis la page
+     * interroge la TV toutes les 1,2 s et coche les 7 étapes. Elle finit toujours sur un résultat : réussite,
+     * erreur avec « Réessayer » (le formulaire revient avec la saisie conservée), ou « La TV ne répond plus ».
+     */
+    private fun appPage(progress: Boolean): String {
+        val labels = ImportStage.entries.joinToString(",") { "'" + it.label.replace("'", "\\'") + "'" }
+        return """
         <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>BendiTV · Ajouter une playlist</title><style>$CSS</style></head><body><main>
-        <h1>BendiTV</h1><p class="dim">Ajoute ta playlist sur la TV. BendiTV est un lecteur : il ne fournit aucune chaîne.</p>
-        <form method="post" action="/$token" onsubmit="return chk()">
+        <h1>BendiTV</h1>
+        <section id="formbox"${if (progress) " hidden" else ""}>
+        <p class="dim">Ajoute ta playlist sur la TV. BendiTV est un lecteur : il ne fournit aucune chaîne.</p>
+        <form id="f" method="post" action="/$token" onsubmit="return go(event)">
           <p class="lab">Format</p>
           <div class="tabs">
             <label><input type="radio" name="type" value="auto" checked onchange="sw()"> Lien M3U</label>
@@ -471,21 +559,67 @@ class PairingActivity : AppCompatActivity() {
             <label>Guide des programmes XMLTV (facultatif)<input name="epg" autocomplete="off" placeholder="http://…/xmltv.php"></label>
           </details>
           <p id="err" class="err"></p>
-          <button type="submit">Envoyer à la TV</button>
-        </form></main>
+          <button type="submit" id="send">Envoyer à la TV</button>
+        </form></section>
+        <section id="prog"${if (progress) "" else " hidden"}>
+          <p class="big" id="head">Envoi à la TV…</p>
+          <ol id="steps" class="steps"></ol>
+          <p class="dim small" id="time"></p>
+          <div id="end"></div>
+        </section>
+        </main>
         <script>
-        function sw(){var t=document.querySelector('input[name=type]:checked').value;
-        document.getElementById('xt').hidden=t!=='xtream';document.getElementById('st').hidden=t!=='stalker';
-        document.querySelector('#lurl').firstChild.textContent=t==='xtream'?'Adresse du serveur':t==='stalker'?'Adresse du portail':'Lien M3U ou lien Xtream';}
-        function pv(){document.getElementById('pins').hidden=!document.querySelector('input[name=private]').checked;}
-        function chk(){var e=document.getElementById('err');e.textContent='';
-          if(!document.querySelector('input[name=private]').checked)return true;
-          var a=document.querySelector('input[name=pin]').value,b=document.querySelector('input[name=pin2]').value;
+        var L=[$labels],fin=false,lost=false,last=Date.now(),timer=null;
+        function q(s){return document.querySelector(s);}
+        function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+        function sw(){var t=q('input[name=type]:checked').value;
+          q('#xt').hidden=t!=='xtream';q('#st').hidden=t!=='stalker';
+          q('#lurl').firstChild.textContent=t==='xtream'?'Adresse du serveur':t==='stalker'?'Adresse du portail':'Lien M3U ou lien Xtream';}
+        function pv(){q('#pins').hidden=!q('input[name=private]').checked;}
+        function chk(){var e=q('#err');e.textContent='';
+          if(!q('input[name=private]').checked)return true;
+          var a=q('input[name=pin]').value,b=q('input[name=pin2]').value;
           if(!/^[0-9]{4}$/.test(a)){e.textContent='Le PIN doit comporter exactement 4 chiffres.';return false;}
           if(a!==b){e.textContent='Les deux PIN ne correspondent pas.';return false;}return true;}
-        sw();pv();
+        function steps(no,st,d){var h='';for(var i=0;i<7;i++){var n=i+1,c='todo',m='○';
+            if(st==='ok'||n<no){c='done';m='✓';}else if(n===no){if(st==='erreur'){c='fail';m='✕';}else{c='now';m='●';}}
+            h+='<li class="'+c+'"><span class="m">'+m+'</span><span><b>'+n+'. '+esc(L[i])+'</b>'+((c!=='todo'&&d[i])?'<br><span class="dim small">'+esc(d[i])+'</span>':'')+'</span></li>';}
+          q('#steps').innerHTML=h;}
+        function show(p){q('#formbox').hidden=p;q('#prog').hidden=!p;window.scrollTo(0,0);}
+        function again(){fin=false;lost=false;q('#end').innerHTML='';show(false);q('#send').disabled=false;}
+        function go(ev){if(ev)ev.preventDefault();if(!chk())return false;
+          var b=q('#send');b.disabled=true;q('#err').textContent='';
+          var body=new URLSearchParams(new FormData(q('#f'))).toString();
+          var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort();},10000);
+          fetch('/$token/envoi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body,cache:'no-store',signal:ctl?ctl.signal:undefined})
+          .then(function(r){return r.text();}).then(function(t){clearTimeout(tm);b.disabled=false;
+            var l=t.split('\n');
+            if(l[0]==='recu'){fin=false;lost=false;last=Date.now();q('#end').innerHTML='';q('#head').textContent='Paramètres envoyés à la TV';steps(1,'travail',['Paramètres reçus par la TV']);show(true);poll();return;}
+            q('#err').textContent=l.slice(1).join(' ')||'La TV a refusé l\'envoi.';})
+          .catch(function(){clearTimeout(tm);b.disabled=false;q('#err').textContent='La TV ne répond pas. Vérifie que la TV affiche l\'écran « Ajouter une playlist » et que le téléphone est sur le même Wi-Fi, puis renvoie.';});
+          return false;}
+        function poll(){if(fin)return;clearTimeout(timer);
+          var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort();},6000);
+          fetch('/$token/etat?t='+Date.now(),{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){
+            if(!r.ok)throw new Error('http');return r.text();}).then(function(t){clearTimeout(tm);last=Date.now();
+            var l=t.split('\n'),st=l[0],no=parseInt(l[1]||'1',10),sec=l[2]||'0',msg=l[3]||'',d=l.slice(4,11);
+            if(lost){lost=false;q('#end').innerHTML='';}
+            if(st==='attente'){fin=true;q('#head').textContent='La TV attend un nouvel envoi';q('#steps').innerHTML='';q('#end').innerHTML='<button onclick="again()">Revenir au formulaire</button>';return;}
+            steps(no,st,d);
+            if(st==='ok'){fin=true;q('#head').innerHTML='<span class="ok" id="res">$SUCCESS</span>';q('#time').textContent='';
+              var p=msg.indexOf('  ');q('#end').innerHTML='<p class="dim">'+esc(d[6]||msg)+'</p><p class="dim small">Tu peux fermer cette page.</p>';return;}
+            if(st==='erreur'){fin=true;q('#head').innerHTML='<span class="err" id="res">La TV n\'a pas pu charger la playlist</span>';q('#time').textContent='';
+              q('#end').innerHTML='<p>'+esc(msg)+'</p><button onclick="again()">Réessayer</button>';return;}
+            q('#head').textContent=L[Math.max(0,Math.min(6,no-1))]+'…';
+            q('#time').textContent='Sur la TV depuis '+sec+' s. Garde cette page ouverte.';
+            timer=setTimeout(poll,1200);
+          }).catch(function(){clearTimeout(tm);
+            if(Date.now()-last>20000&&!lost){lost=true;q('#end').innerHTML='<p class="err" id="res">La TV ne répond plus</p><p class="dim">Vérifie que la TV est allumée sur l\'écran « Ajouter une playlist » et que le téléphone est sur le même Wi-Fi. Le téléphone réessaie tout seul.</p><button onclick="last=Date.now();lost=false;q(\'#end\').innerHTML=\'\';poll()">Réessayer maintenant</button>';}
+            timer=setTimeout(poll,3000);});}
+        sw();pv();${if (progress) "poll();" else ""}
         </script></body></html>
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     private fun qrBitmap(text: String, size: Int): Bitmap {
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
@@ -511,15 +645,22 @@ class PairingActivity : AppCompatActivity() {
 
     companion object {
         private const val SAVE_TIMEOUT_MS = 20_000L
+        /** Films et séries sans aucun progrès pendant ce délai : la configuration se termine sur le direct. */
+        private const val VOD_STALL_MS = 90_000L
+        /** Attente maximale des films et séries avant d'annoncer la réussite (ils continuent ensuite sur la TV). */
+        private const val VOD_WAIT_MS = 4 * 60_000L
+        const val SUCCESS = "Playlist ajoutée avec succès. Vous pouvez maintenant utiliser BendiTV sur votre télévision."
         private val PIN_RE = Regex("^[0-9]{4}$")
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
-        private const val CSS = "body{margin:0;background:#0A0B0F;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:24px}" +
-            "h1{color:#FFFFFF;letter-spacing:-.3px}.dim{color:#B3B8C3}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
-            "border-radius:12px;border:1px solid #262A33;background:#14161C;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#FF2D38}.tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs label{margin:0;" +
-            "background:#14161C;border:1px solid #262A33;padding:8px 12px;border-radius:20px}button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:12px;background:#E3131E;" +
-            "color:#FFFFFF;font-size:17px;font-weight:700}a{color:#FF2D38}.lab{margin:14px 0 6px}.card{background:#14161C;border:1px solid #262A33;border-radius:14px;padding:12px 14px;margin-top:16px}" +
-            ".chk{margin:0}.chk input{width:auto}.badge{background:#E3131E;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:6px 0}" +
-            "details{margin-top:16px}summary{color:#B3B8C3;cursor:pointer}.err{color:#FF2D38;font-weight:600}.ok{color:#3DD68C}.big{font-size:20px;font-weight:700}"
+        private const val CSS = "body{margin:0;background:#0B0B0C;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
+            "h1{color:#FFFFFF;letter-spacing:-.3px;font-size:24px}.dim{color:#A9A9AE}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
+            "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#E3131E}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
+            "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#E3131E;" +
+            "color:#FFFFFF;font-size:16px;font-weight:700}button:disabled{opacity:.6}a{color:#FF3B45}.lab{margin:14px 0 6px}.card{background:#161618;border:1px solid #2B2B2E;border-radius:12px;padding:12px 14px;margin-top:16px}" +
+            ".chk{margin:0}.chk input{width:auto}.badge{background:#E3131E;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:4px 0}" +
+            "details{margin-top:16px}summary{color:#A9A9AE;cursor:pointer}.err{color:#FF3B45;font-weight:600}.ok{color:#3DD68C}.big{font-size:19px;font-weight:700;line-height:1.35}" +
+            ".steps{list-style:none;padding:0;margin:16px 0}.steps li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1E1E21}.steps .m{width:18px;text-align:center}" +
+            ".steps .todo{color:#6E6E74}.steps .done .m{color:#3DD68C}.steps .now .m{color:#E3131E}.steps .fail .m{color:#FF3B45}"
     }
 }

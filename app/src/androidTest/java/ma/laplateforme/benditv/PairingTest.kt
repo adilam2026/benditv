@@ -169,18 +169,24 @@ class PairingTest {
             val sets = fields.filterKeys { it != "type" }.entries.joinToString("") { (k, v) ->
                 "document.querySelector('input[name=$k]').value=${JSONArray(listOf(v)).toString().removePrefix("[").removeSuffix("]")};"
             }
-            val prev = etat()[0]
+            val prev = etat().let { it[0] + it.getOrNull(2) }
             js("document.querySelector('input[name=type][value=$type]').click();$sets document.querySelector('button[type=submit]').click();'ok'")
             // Attend que la TV ait pris l'envoi en compte, pour ne pas relire l'état du précédent envoi.
-            waitFor(10_000, 100) { etat()[0] != prev }
+            waitFor(10_000, 100) { etat().let { it[0] + it.getOrNull(2) } != prev && etat()[0] != "attente" }
             return
         }
         val body = fields.entries.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
-        val c = URL(tvUrl).openConnection() as HttpURLConnection
+        val c = URL("$tvUrl/envoi").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true
         c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         c.outputStream.use { it.write(body.toByteArray()) }
         c.inputStream.use { it.readBytes() }
+    }
+
+    /** Étape en cours vue par le téléphone : « 4. Chaînes reçues : 3 000 ». */
+    private fun stepOf(e: List<String>): String {
+        val no = e.getOrNull(1)?.toIntOrNull() ?: return ""
+        return "$no. " + e.getOrNull(3 + no).orEmpty()
     }
 
     /** Attend la fin (ok ou erreur) côté TV, en notant les étapes vues par le téléphone. */
@@ -188,11 +194,14 @@ class PairingTest {
         var last = etat()
         waitFor(ms, 250) {
             last = etat()
-            if (last[0] == "travail" && last.size > 1 && steps.lastOrNull() != last[1]) steps += last[1]
+            if (last[0] == "travail" && steps.lastOrNull() != stepOf(last)) steps += stepOf(last)
             last[0] == "ok" || last[0] == "erreur"
         }
         return last
     }
+
+    /** Numéros d'étapes (1 à 7) vus pendant l'import. */
+    private fun stageNos(steps: List<String>) = steps.mapNotNull { it.substringBefore('.').toIntOrNull() }.toSortedSet()
 
     private fun phoneShows(text: String, ms: Long = 8_000): Boolean = web == null || waitFor(ms) { page().contains(text) }
 
@@ -238,7 +247,8 @@ class PairingTest {
         out.write(b); out.flush()
     }
 
-    private fun xtream(liveCount: Int, vodDelayMs: Long = 0, movies: Int = 0) = Fake { path, q, out, _ ->
+    /** vod : « liste » (liste complète), « categorie » (seulement catégorie par catégorie), « erreur » (HTTP 500). */
+    private fun xtream(liveCount: Int, vodDelayMs: Long = 0, movies: Int = 0, vod: String = "liste") = Fake { path, q, out, _ ->
         if (path != "/player_api.php") return@Fake reply(out, "", 404, "text/plain")
         if (q["password"] != "bon") return@Fake reply(out, """{"user_info":{"auth":0}}""")
         when (q["action"]) {
@@ -247,6 +257,16 @@ class PairingTest {
             "get_live_streams" -> reply(out, (1..liveCount).joinToString(",", "[", "]") {
                 """{"stream_id":"$it","name":"Chaîne test $it","category_id":"${1 + it % 2}","stream_icon":"","epg_channel_id":""}"""
             })
+            "get_vod_streams", "get_series", "get_vod_categories", "get_series_categories" ->
+                if (vod == "erreur") reply(out, "erreur interne", 500, "text/plain")
+                else if (vod == "categorie" && q["category_id"] == null && q["action"] == "get_vod_streams") reply(out, "[]")
+                else xtreamVod(q, out, vodDelayMs, movies)
+            else -> reply(out, "[]")
+        }
+    }
+
+    private fun xtreamVod(q: Map<String, String>, out: OutputStream, vodDelayMs: Long, movies: Int) {
+        when (q["action"]) {
             "get_vod_categories", "get_series_categories" -> reply(out, """[{"category_id":"9","category_name":"Test"}]""")
             "get_vod_streams" -> {
                 Thread.sleep(vodDelayMs)
@@ -261,27 +281,83 @@ class PairingTest {
 
     // ------------------------------------------------------------------ Scénarios
 
-    /** Xtream dont les films répondent en 35 s : le téléphone reçoit « Playlist ajoutée » dès que le direct est prêt. */
+    /**
+     * Xtream dont les films répondent en 35 s : le téléphone reçoit tout de suite « reçu », suit les 7 étapes
+     * (chaînes, puis films, puis séries) et finit sur le message de réussite une fois la configuration terminée.
+     */
     @Test
     fun xtreamFilmsLents() {
         xtream(liveCount = 3000, vodDelayMs = 35_000, movies = 2000).use { srv ->
             val before = sources()
             val t0 = SystemClock.uptimeMillis()
             send(mapOf("type" to "xtream", "url" to srv.base, "username" to "test", "password" to "bon", "name" to "Salon"))
+            val ack = (SystemClock.uptimeMillis() - t0) / 1000.0
+            log("envoi pris en compte par la TV en $ack s")
+            assertTrue("accusé de réception rapide (mesuré : $ack s)", ack < 5)
             val steps = ArrayList<String>()
-            val end = waitEnd(60_000, steps)
+            var shot5 = false
+            val end = run {
+                var last = etat()
+                waitFor(120_000, 250) {
+                    last = etat()
+                    if (last[0] == "travail" && steps.lastOrNull() != stepOf(last)) steps += stepOf(last)
+                    if (!shot5 && last.getOrNull(1) == "5") { shot5 = true; shot("qr-01-xtream-etape-films", 300) }
+                    last[0] == "ok" || last[0] == "erreur"
+                }
+                last
+            }
             val secs = (SystemClock.uptimeMillis() - t0) / 1000.0
             log("fin côté téléphone : ${end[0]} en $secs s ; étapes vues : ${steps.joinToString(" | ")}")
             assertEquals("succès côté téléphone", "ok", end[0])
-            assertTrue("succès avant la fin des films (mesuré : $secs s)", secs < 30)
-            assertTrue("le téléphone indique que les films continuent", end.joinToString(" ").contains("continuent de se charger"))
-            assertTrue("page du téléphone : « Playlist ajoutée sur la TV »", phoneShows("Playlist ajoutée sur la TV"))
+            assertEquals("étape finale", "7", end[1])
+            assertTrue("étapes chaînes et films vues (${stageNos(steps)})", stageNos(steps).containsAll(listOf(4, 5)))
+            assertTrue("films comptés dans le résultat", end.joinToString(" ").contains("2000 films"))
+            assertTrue("page du téléphone : message de réussite", phoneShows(PairingActivity.SUCCESS))
             assertTrue("TV : « Salon » est prête", waitFor(5_000) { tvHas("« Salon » est prête") })
-            assertTrue("TV : films et séries en cours", tvHas("Films et séries en cours de chargement"))
-            shot("qr-01-xtream-direct-pret-films-en-cours")
-            assertTrue("TV : films et séries chargés ensuite", waitFor(90_000, 1000) { tvHas("Films et séries chargés") })
-            shot("qr-02-xtream-films-charges")
+            assertTrue("TV : message de réussite", tvHas(PairingActivity.SUCCESS))
+            shot("qr-02-xtream-configuration-terminee")
+            val src = runBlocking { app.catalog.allSources().first { it.name == "Salon" } }
+            assertEquals("films enregistrés", 2000, src.movieCount)
+            assertEquals("état des films", "ok", src.vodStatus)
             assertEquals("une playlist ajoutée", before + 1, sources())
+        }
+    }
+
+    /** Serveur Xtream qui ne donne les films que catégorie par catégorie : BendiTV les trouve quand même. */
+    @Test
+    fun xtreamFilmsParCategorie() {
+        xtream(liveCount = 200, movies = 500, vod = "categorie").use { srv ->
+            send(mapOf("type" to "xtream", "url" to srv.base, "username" to "test", "password" to "bon", "name" to "Catégories"))
+            val end = waitEnd(90_000)
+            log("fin : ${end.joinToString(" / ")}")
+            assertEquals("succès", "ok", end[0])
+            val src = runBlocking { app.catalog.allSources().first { it.name == "Catégories" } }
+            log("films ${src.movieCount}, séries ${src.seriesCount}, état ${src.vodStatus}, journal :\n${src.diag}")
+            assertEquals("500 films trouvés par catégorie", 500, src.movieCount)
+            assertEquals("état", "ok", src.vodStatus)
+            assertTrue("journal : essai catégorie par catégorie", src.diag.orEmpty().contains("catégorie par catégorie"))
+        }
+    }
+
+    /** Films et séries en erreur (HTTP 500) : le direct est ajouté, l'onglet Films explique l'échec au lieu de « aucun film ». */
+    @Test
+    fun xtreamFilmsEnErreur() {
+        xtream(liveCount = 200, vod = "erreur").use { srv ->
+            send(mapOf("type" to "xtream", "url" to srv.base, "username" to "test", "password" to "bon", "name" to "Erreur films"))
+            val end = waitEnd(90_000)
+            log("fin : ${end.joinToString(" / ")}")
+            assertEquals("succès sur le direct", "ok", end[0])
+            assertTrue("le résultat signale les films non chargés", end.joinToString(" ").contains("Films et séries non chargés"))
+            val src = runBlocking { app.catalog.allSources().first { it.name == "Erreur films" } }
+            assertEquals("état des films : échec", "failed", src.vodStatus)
+            assertEquals("aucun film enregistré", 0, src.movieCount)
+            runBlocking { app.prefs.setActiveSource(src.id) }
+            app.startActivity(Intent(app, ma.laplateforme.benditv.ui.vod.MoviesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Films : échec expliqué", waitFor(10_000) { tvHas("n'ont pas pu être chargés") })
+            assertTrue("Films : jamais « Aucun film dans cette playlist »", !tvHas("Aucun film dans cette playlist"))
+            assertTrue("Films : bouton Réessayer", tvHas("Réessayer"))
+            shot("qr-09-films-echec-explique")
+            top()?.finish()
         }
     }
 
@@ -295,18 +371,19 @@ class PairingTest {
             log("fin : ${end.joinToString(" / ")}")
             assertEquals("erreur côté téléphone", "erreur", end[0])
             assertTrue("message clair", end.joinToString(" ").contains("Accès refusé"))
-            assertTrue("page du téléphone : erreur et bouton de correction", phoneShows("Corriger et renvoyer"))
+            assertTrue("page du téléphone : erreur et bouton Réessayer", phoneShows("Réessayer"))
             assertTrue("TV : message d'erreur", waitFor(5_000) { tvHas("n'a pas pu être chargée") })
             shot("qr-03-acces-refuse")
             assertEquals("rien n'est gardé après l'échec", before, sources())
             if (web != null) {
-                js("document.querySelector('button').click();'ok'")
+                js("document.querySelector('#end button').click();'ok'")
                 assertTrue("retour au formulaire", waitFor(8_000) { page().contains("Envoyer à la TV") })
+                assertEquals("saisie conservée", "Chambre", js("document.querySelector('input[name=name]').value"))
             }
             send(mapOf("type" to "xtream", "url" to srv.base, "username" to "test", "password" to "bon", "name" to "Chambre"))
             val end2 = waitEnd(30_000)
             assertEquals("succès après correction", "ok", end2[0])
-            assertTrue("page du téléphone : succès", phoneShows("Playlist ajoutée sur la TV"))
+            assertTrue("page du téléphone : succès", phoneShows(PairingActivity.SUCCESS))
             assertEquals("une seule playlist ajoutée", before + 1, sources())
         }
     }
@@ -374,8 +451,8 @@ class PairingTest {
                 var last = etat()
                 waitFor(240_000, 250) {
                     last = etat()
-                    if (last[0] == "travail" && last.size > 1 && steps.lastOrNull() != last[1]) steps += last[1]
-                    if (!shotTaken && last.getOrNull(1)?.let { it.startsWith("Éléments lus") || it.startsWith("Chaînes reçues") } == true) {
+                    if (last[0] == "travail" && steps.lastOrNull() != stepOf(last)) steps += stepOf(last)
+                    if (!shotTaken && stepOf(last).let { it.contains("Éléments lus") || it.contains("Chaînes reçues") }) {
                         shotTaken = true
                         if (web == null || waitFor(4_000) { page().let { p -> p.contains("Éléments lus") || p.contains("Chaînes reçues") } }) shot("qr-06-gros-m3u-avancement", 200)
                     }
@@ -386,9 +463,9 @@ class PairingTest {
             val secs = (SystemClock.uptimeMillis() - t0) / 1000.0
             log("fin : ${end.joinToString(" / ")} en $secs s ; étapes : ${steps.joinToString(" | ")}")
             assertEquals("succès", "ok", end[0])
-            assertTrue("avancement visible pendant le chargement", steps.count { it.startsWith("Éléments lus") || it.startsWith("Chaînes reçues") } >= 3)
+            assertTrue("avancement visible pendant le chargement", steps.count { it.contains("Éléments lus") || it.contains("Chaînes reçues") } >= 3)
             assertTrue("40 000 chaînes", end.joinToString(" ").contains("40000 chaînes importées"))
-            assertTrue("page du téléphone : succès", phoneShows("Playlist ajoutée sur la TV"))
+            assertTrue("page du téléphone : succès", phoneShows(PairingActivity.SUCCESS))
             shot("qr-07-gros-m3u-succes")
         }
     }
@@ -402,7 +479,7 @@ class PairingTest {
             while (!sock.isClosed) { Thread.sleep(5000); out.write("#\n".toByteArray()); out.flush() }
         }.use { srv ->
             send(mapOf("type" to "auto", "url" to "${srv.base}/liste.m3u", "name" to "Coupure"))
-            assertTrue("attente affichée", waitFor(8_000) { page().contains("La TV teste ta playlist") })
+            assertTrue("avancement affiché", waitFor(8_000) { page().contains("Garde cette page ouverte") })
             // Coupe le petit serveur de la TV, comme une TV éteinte ou un Wi-Fi perdu.
             val a = top() as PairingActivity
             val f = PairingActivity::class.java.getDeclaredField("server").apply { isAccessible = true }
