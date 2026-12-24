@@ -93,6 +93,12 @@ class GrosCatalogueTest {
         return cond()
     }
 
+    private fun shot(name: String) {
+        val pfd = instr.uiAutomation.executeShellCommand("screencap -p /data/local/tmp/shots/$name.png")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        log("capture $name")
+    }
+
     private fun key(code: Int, n: Int = 1, pause: Long = 250) = repeat(n) { instr.sendKeyDownUpSync(code); Thread.sleep(pause) }
 
     // ------------------------------------------------------------------ Serveur Xtream fictif, en flux
@@ -311,6 +317,7 @@ class GrosCatalogueTest {
             log("ACCUEIL ouvert=$home en ${(SystemClock.uptimeMillis() - start) / 1000} s depuis l'envoi")
             for (i in 1..15) { Thread.sleep(2000); mem("accueil ${i * 2} s, écran ${top()?.javaClass?.simpleName}") }
             log("ACCUEIL textes : ${texts().take(25)}")
+            shot("01-accueil")
 
             // Parcours télécommande : descendre dans les rangées, puis Films, Séries, Direct par l'en-tête.
             key(KeyEvent.KEYCODE_DPAD_DOWN, 4); key(KeyEvent.KEYCODE_DPAD_RIGHT, 6)
@@ -321,6 +328,7 @@ class GrosCatalogueTest {
                 instr.runOnMainSync { ma.laplateforme.benditv.ui.common.Nav.openFromHeader(a, tab) }
                 waitFor(15_000, 100) { top() != null && top() !== a }
                 Thread.sleep(3000)
+                shot("02-${tab.name.lowercase()}")
                 log("ONGLET ${tab.label} : ${top()?.javaClass?.simpleName} en ${SystemClock.uptimeMillis() - t} ms ; ${texts().take(12)}")
                 key(KeyEvent.KEYCODE_DPAD_DOWN, 3); key(KeyEvent.KEYCODE_DPAD_RIGHT, 8, 150)
                 mem("onglet ${tab.label}")

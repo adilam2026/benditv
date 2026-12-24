@@ -84,6 +84,9 @@ class SettingsActivity : AppCompatActivity() {
         btnAutoRefresh = button("") { chooseAutoRefresh() }
         note("BendiTV s'ouvre tout de suite avec le catalogue déjà enregistré, puis vérifie le serveur en arrière-plan. En cas d'échec, les dernières données restent affichées.")
         button("Diagnostic du catalogue (chaînes, films, séries)") { startActivity(Intent(this, CatalogDiagActivity::class.java)) }
+        button(if (ma.laplateforme.benditv.util.CrashLog.hasProblem(this)) "Journal technique (un arrêt est enregistré)" else "Journal technique (plantages)") {
+            startActivity(Intent(this, JournalActivity::class.java))
+        }
         button("Supprimer toutes les playlists") { deleteAll() }
         note("Une playlist à accès privé (🔒 Premium) demande son PIN avant d'être supprimée.")
 

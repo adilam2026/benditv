@@ -40,6 +40,7 @@ class ZapApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        ma.laplateforme.benditv.util.CrashLog.install(this)
         Crypto.init(this)
         db = ZapDatabase.create(this)
         prefs = AppPrefs(this)
@@ -68,6 +69,16 @@ class ZapApp : Application(), ImageLoaderFactory {
         }
         registerActivityLifecycleCallbacks(SimpleGuard())
         ma.laplateforme.benditv.simple.AutoStart.watchWakeUp(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) ma.laplateforme.benditv.util.CrashLog.note("Android signale que la mémoire manque (niveau $level)")
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        ma.laplateforme.benditv.util.CrashLog.note("Android signale une mémoire très basse")
     }
 
     /**

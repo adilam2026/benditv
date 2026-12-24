@@ -45,8 +45,10 @@ class EpgRepository(private val db: ZapDatabase) {
             try {
                 val tvgIds = db.channels().tvgIds(src.id, src.generation).toHashSet()
                 val names = db.channels().nameNorms(src.id, src.generation).toHashSet()
+                ma.laplateforme.benditv.util.CrashLog.note("guide : chargement lancé (${tvgIds.size} chaînes avec identifiant)")
                 val count = Http.open(url).use { resp -> parseInto(src, newGen, resp.body!!.byteStream(), tvgIds, names) }
                 val status = "$count programmes chargés"
+                ma.laplateforme.benditv.util.CrashLog.note("guide : $status")
                 db.withTransaction {
                     dao.deleteOtherProgrammes(sourceId, newGen)
                     dao.deleteOtherAliases(sourceId, newGen)

@@ -120,5 +120,8 @@
         <activity
             android:name=".ui.settings.CatalogDiagActivity"
             android:exported="false" />
+        <activity
+            android:name=".ui.settings.JournalActivity"
+            android:exported="false" />
     </application>
 </manifest>

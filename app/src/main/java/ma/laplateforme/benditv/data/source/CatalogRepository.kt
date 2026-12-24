@@ -205,7 +205,9 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     /** Suivi d'un import : texte simple (anciens écrans) et étape numérotée (ajout par QR code). */
     private class Prog(val text: ((String) -> Unit)?, val stage: ((ImportStage, String) -> Unit)?, val extra: ((String) -> Unit)? = null) {
+        private var lastStage: ImportStage? = null
         fun on(st: ImportStage, detail: String) {
+            if (st != lastStage) { lastStage = st; ma.laplateforme.benditv.util.CrashLog.note("import : ${st.label} (${detail.take(80)})") }
             text?.invoke(detail)
             stage?.invoke(st, detail)
             extra?.invoke(detail)

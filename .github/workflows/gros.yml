@@ -53,3 +53,15 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/gros.sh
+      - name: Captures (encodées dans le journal)
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null 2>&1 || true
+          D=out/shots; [ -d out/shots/shots ] && D=out/shots/shots
+          mkdir -p jpg
+          for f in "$D"/*.png; do [ -f "$f" ] && convert "$f" -resize '1280x1280>' -quality 84 "jpg/$(basename "${f%.png}").jpg"; done
+          ls -la jpg
+          tar czf captures.tgz jpg
+          echo "DEBUT_CAPTURES_gros"
+          base64 -w 100 captures.tgz
+          echo "FIN_CAPTURES_gros"

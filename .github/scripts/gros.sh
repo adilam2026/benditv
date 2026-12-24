@@ -9,6 +9,10 @@ adb shell svc power stayon true
 adb logcat -G 16M || true
 adb install out/cur.apk >/dev/null && echo "appli installée" || echo "ECHEC installation"
 adb install out/test-cur.apk >/dev/null || echo "ECHEC installation des tests"
+adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
+r="$(adb shell am instrument -w -e class "$APP.RessourcesTest" "$RUNNER" | tr -d '\r')"
+adb logcat -d | grep -o "BENDITV-RESSOURCES.*" | head -40
+echo "$r" | grep -q "OK (1 test)" && echo "RESULTAT OK : toutes les ressources se chargent" || { echo "RESULTAT ECHEC : ressources"; echo "$r" | head -20; }
 adb logcat -c; adb logcat -b crash -c || true
 adb logcat -v time > out/logcat.txt 2>&1 &
 LC=$!
@@ -26,3 +30,4 @@ grep -E "FATAL EXCEPTION|AndroidRuntime|OutOfMemory|lowmemorykiller|lmkd|has die
 echo "===== MÉMOIRE APRÈS ====="
 adb shell dumpsys meminfo $APP | head -40 | tr -d '\r'
 adb shell du -sh /data/data/$APP 2>/dev/null | tr -d '\r' || true
+adb pull /data/local/tmp/shots out/shots >/dev/null 2>&1 || true
