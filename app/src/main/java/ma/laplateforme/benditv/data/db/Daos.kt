@@ -411,22 +411,22 @@ interface SeenDao {
     suspend fun newVod(s: Long, g: Int, kind: Int, code: String, since: Long, limit: Int): List<VodRow>
 
     @Query(
-        "SELECT COUNT(*) FROM channels a WHERE a.sourceId = :s AND a.generation = :old AND NOT EXISTS " +
-            "(SELECT 1 FROM channels b WHERE b.sourceId = :s AND b.generation = :new AND b.channelKey = a.channelKey)"
+        "SELECT COUNT(*) FROM channels a WHERE a.sourceId = :s AND a.generation = :oldGen AND NOT EXISTS " +
+            "(SELECT 1 FROM channels b WHERE b.sourceId = :s AND b.generation = :newGen AND b.channelKey = a.channelKey)"
     )
-    suspend fun removedChannels(s: Long, old: Int, new: Int): Int
+    suspend fun removedChannels(s: Long, oldGen: Int, newGen: Int): Int
 
     @Query(
-        "SELECT COUNT(*) FROM channels a INNER JOIN channels b ON b.sourceId = a.sourceId AND b.channelKey = a.channelKey AND b.generation = :new " +
-            "WHERE a.sourceId = :s AND a.generation = :old AND (a.name != b.name OR a.groupTitle != b.groupTitle OR IFNULL(a.logo, '') != IFNULL(b.logo, ''))"
+        "SELECT COUNT(*) FROM channels a INNER JOIN channels b ON b.sourceId = a.sourceId AND b.channelKey = a.channelKey AND b.generation = :newGen " +
+            "WHERE a.sourceId = :s AND a.generation = :oldGen AND (a.name != b.name OR a.groupTitle != b.groupTitle OR IFNULL(a.logo, '') != IFNULL(b.logo, ''))"
     )
-    suspend fun changedChannels(s: Long, old: Int, new: Int): Int
+    suspend fun changedChannels(s: Long, oldGen: Int, newGen: Int): Int
 
     @Query(
-        "SELECT COUNT(*) FROM vod a WHERE a.sourceId = :s AND a.generation = :old AND a.kind = :kind AND NOT EXISTS " +
-            "(SELECT 1 FROM vod b WHERE b.sourceId = :s AND b.generation = :new AND b.itemKey = a.itemKey)"
+        "SELECT COUNT(*) FROM vod a WHERE a.sourceId = :s AND a.generation = :oldGen AND a.kind = :kind AND NOT EXISTS " +
+            "(SELECT 1 FROM vod b WHERE b.sourceId = :s AND b.generation = :newGen AND b.itemKey = a.itemKey)"
     )
-    suspend fun removedVod(s: Long, old: Int, new: Int, kind: Int): Int
+    suspend fun removedVod(s: Long, oldGen: Int, newGen: Int, kind: Int): Int
 
     @Query("SELECT COUNT(DISTINCT groupTitle) FROM channels WHERE sourceId = :s AND generation = :g")
     suspend fun groupCount(s: Long, g: Int): Int
