@@ -351,8 +351,16 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
             gridAdapter.submit(rows.map(::card))
             grid.scrollToPosition(0)
+            if (isTv && !gridFocused && rows.isNotEmpty()) {
+                // Première page affichée sans aucun appui depuis l'ouverture : le focus va sur la première affiche.
+                // Ouvert depuis l'en-tête, le focus reste sur l'onglet choisi.
+                gridFocused = true
+                grid.post { if (Nav.userIdleSinceShown() || currentFocus == null) grid.getChildAt(0)?.requestFocus() }
+            }
         }
     }
+
+    private var gridFocused = false
 
     private fun loadMore() {
         val s = src ?: return

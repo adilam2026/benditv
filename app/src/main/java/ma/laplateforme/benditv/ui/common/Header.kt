@@ -8,6 +8,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -141,8 +142,10 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         if (!tv) return
         val target = currentTabView() ?: return
         val fromHeader = Nav.consumeHeaderFocus(current)
+        Nav.shownAt = android.os.SystemClock.uptimeMillis()
+        Nav.shownFromHeader = fromHeader
         val focused = activity.currentFocus
-        val staleTab = focused != null && focused !== target && Nav.headerHasFocus(activity) && (focused in tabs || focused === settings)
+        val staleTab = focused != null && focused !== target && Nav.focusInHeader(activity) && (focused in tabs || focused === settings)
         if (fromHeader || staleTab) {
             holdUntil = android.os.SystemClock.uptimeMillis() + 800
             target.requestFocus()
@@ -154,6 +157,32 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
                 windowListener = true
                 view.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) currentTabView()?.let(::reclaim) }
             }
+        } else {
+            // Écran ouvert autrement que par l'en-tête : le focus par défaut d'Android (Accueil) va au contenu.
+            view.post { settleDefault() }
+            view.postDelayed({ settleDefault() }, 300)
+            view.postDelayed({ settleDefault() }, 1200)
+            if (!settleListener) {
+                settleListener = true
+                view.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) settleDefault() }
+            }
+        }
+    }
+
+    private var settleListener = false
+
+    /** Sort le focus de l'en-tête s'il y a été posé par défaut (aucun appui depuis l'ouverture). */
+    private fun settleDefault() {
+        if (!Nav.userIdleSinceShown()) return
+        if (activity.currentFocus != null && !Nav.focusInHeader(activity)) return
+        val parent = view.parent as? ViewGroup ?: return
+        val content = parent.getChildAt(parent.indexOfChild(view) + 1)
+        val list = ArrayList<View>()
+        content?.addFocusables(list, View.FOCUS_DOWN)
+        val first = list.firstOrNull { it !is android.widget.EditText && it.isShown }
+        if (first?.requestFocus() != true) {
+            val target = currentTabView() ?: return
+            if (activity.currentFocus == null || activity.currentFocus !== target) target.requestFocus()
         }
     }
 
@@ -165,7 +194,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         if (android.os.SystemClock.uptimeMillis() > holdUntil) return
         val f = activity.currentFocus
         if (f === target) return
-        if (f == null || Nav.headerHasFocus(activity)) target.requestFocus()
+        if (f == null || Nav.focusInHeader(activity)) target.requestFocus()
     }
 
     /** Affiche le nom de la playlist active (masqué s'il n'y en a aucune). */

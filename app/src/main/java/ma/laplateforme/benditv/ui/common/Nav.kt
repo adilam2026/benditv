@@ -59,8 +59,13 @@ object Nav {
         return hit
     }
 
-    /** Vrai si le focus est dans l'en-tête : le contenu ne doit alors pas le reprendre en se chargeant. */
-    fun headerHasFocus(activity: Activity): Boolean {
+    /** Dernier appui de la télécommande (enregistré par [setContent]) et ouverture de l'écran actuel. */
+    @Volatile var lastKeyAt = 0L
+    @Volatile var shownAt = 0L
+    @Volatile var shownFromHeader = false
+
+    /** Vrai si le focus est quelque part dans l'en-tête, quelle qu'en soit l'origine. */
+    fun focusInHeader(activity: Activity): Boolean {
         var v: android.view.View? = activity.currentFocus ?: return false
         while (v != null) {
             if (v.tag == HEADER_TAG) return true
@@ -68,6 +73,15 @@ object Nav {
         }
         return false
     }
+
+    /** Vrai si l'en-tête a encore aucun appui de l'utilisateur depuis l'ouverture : focus posé par défaut par Android. */
+    fun userIdleSinceShown(): Boolean = !shownFromHeader && lastKeyAt <= shownAt
+
+    /**
+     * Vrai si l'utilisateur est dans l'en-tête : le contenu ne doit alors pas reprendre le focus en se chargeant.
+     * Le focus posé par défaut par Android sur le premier onglet (Accueil) à l'ouverture d'un écran ne compte pas.
+     */
+    fun headerHasFocus(activity: Activity): Boolean = focusInHeader(activity) && !userIdleSinceShown()
 
     /** Donne le focus au contenu seulement si l'utilisateur n'est pas dans l'en-tête. */
     inline fun focusContent(activity: Activity, block: () -> Unit) {
@@ -104,6 +118,11 @@ object Nav {
             column.addView(build(activity, current, false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 62)))
         }
         activity.setContentView(column)
+        if (tv) {
+            // Enregistre chaque appui de la télécommande, pour distinguer le focus choisi du focus par défaut.
+            val cb = activity.window.callback
+            if (cb !is KeyStamp) activity.window.callback = KeyStamp(cb)
+        }
         header.load()
         return header
     }
@@ -182,4 +201,12 @@ object Nav {
     }
 
     fun dp(activity: Activity, v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
+}
+
+/** Relais de la fenêtre qui note l'heure du dernier appui de touche, sans rien intercepter. */
+private class KeyStamp(private val base: android.view.Window.Callback) : android.view.Window.Callback by base {
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) Nav.lastKeyAt = android.os.SystemClock.uptimeMillis()
+        return base.dispatchKeyEvent(event)
+    }
 }
