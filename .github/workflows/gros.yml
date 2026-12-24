@@ -1,0 +1,55 @@
+name: Gros catalogue (émulateur Android TV 9, 2 Go)
+
+# Émulateur Android TV 9 x86 avec 2 Go de mémoire : ce n'est pas une Mi Box.
+# Serveur Xtream fictif local du volume vu sur la Mi Box (8 199 / 26 662 / 5 342 + guide XMLTV).
+# APK signé avec une clé jetable créée pour l'occasion : jamais publié, jamais destiné à la famille.
+
+on:
+  push:
+    branches: [test-gros]
+
+permissions:
+  contents: read
+
+jobs:
+  gros:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: APK x86, clé jetable
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/jetable.p12"
+          export ZAPTV_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$ZAPTV_KEYSTORE_PASSWORD"
+          export ZAPTV_KEY_PASSWORD="$ZAPTV_KEYSTORE_PASSWORD" ZAPTV_KEY_ALIAS=jetable
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ZAPTV_KEYSTORE_PATH" -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
+            -dname "CN=Test emulateur" >/dev/null 2>&1
+          mkdir -p out
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/cur.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
+          rm -f "$ZAPTV_KEYSTORE_PATH"
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Émulateur Android TV 9, 2 Go
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: 2048M
+          heap-size: 192M
+          disk-size: 6000M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/gros.sh
