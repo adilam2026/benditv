@@ -9,6 +9,13 @@
     <dimen name="pad_large">24dp</dimen>
     <dimen name="side_width">0dp</dimen>
     <dimen name="banner_name">22sp</dimen>
-    <dimen name="logo_card_w">60dp</dimen>
-    <dimen name="logo_card_h">44dp</dimen>
+    <dimen name="logo_card_w">56dp</dimen>
+    <dimen name="logo_card_h">40dp</dimen>
+    <dimen name="ch_row_min">58dp</dimen>
+    <dimen name="ch_name">16sp</dimen>
+    <dimen name="ch_sub">13sp</dimen>
+    <dimen name="cat_row_min">54dp</dimen>
+    <dimen name="cat_tile">40dp</dimen>
+    <dimen name="cat_title">15sp</dimen>
+    <dimen name="cat_count">12sp</dimen>
 </resources>

@@ -299,7 +299,7 @@ class DetailActivity : AppCompatActivity() {
             contentDescription = "Retour"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x8C0A0B0F.toInt())
+                setColor(0x8C0B0B0C.toInt())
                 setStroke(1, 0x26FFFFFF)
             }
             val p = dp(9)
@@ -656,7 +656,7 @@ class DetailActivity : AppCompatActivity() {
         thumb.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_play)
             setColorFilter(android.graphics.Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x990A0B0F.toInt()); setStroke(1, 0x4DFFFFFF) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x990B0B0C.toInt()); setStroke(1, 0x4DFFFFFF) }
             val pp = dp(7); setPadding(pp, pp, pp, pp)
             contentDescription = null
         }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))

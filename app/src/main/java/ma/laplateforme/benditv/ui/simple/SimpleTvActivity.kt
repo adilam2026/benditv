@@ -707,7 +707,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         banner = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { setColor(0xD90A0B0F.toInt()); cornerRadius = Ui.dpf(c, 18f) }
+            background = GradientDrawable().apply { setColor(0xD90B0B0C.toInt()); cornerRadius = Ui.dpf(c, 18f) }
             val p = Ui.dp(c, 16)
             setPadding(p, Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12))
             visibility = View.GONE
@@ -734,7 +734,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         messageCard = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply { setColor(0xE60E1015.toInt()); cornerRadius = Ui.dpf(c, 20f) }
+            background = GradientDrawable().apply { setColor(0xE60F0F11.toInt()); cornerRadius = Ui.dpf(c, 20f) }
             val p = Ui.dp(c, 28)
             setPadding(p, Ui.dp(c, 22), p, Ui.dp(c, 22))
             visibility = View.GONE
@@ -746,7 +746,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         root.addView(messageCard, FrameLayout.LayoutParams((w * 0.6f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         digitsView = Ui.text(c, "", 44f, R.color.text, bold = true).apply {
-            background = GradientDrawable().apply { setColor(0xCC0A0B0F.toInt()); cornerRadius = Ui.dpf(c, 16f) }
+            background = GradientDrawable().apply { setColor(0xCC0B0B0C.toInt()); cornerRadius = Ui.dpf(c, 16f) }
             setPadding(Ui.dp(c, 22), Ui.dp(c, 6), Ui.dp(c, 22), Ui.dp(c, 6))
             visibility = View.GONE
         }
@@ -768,7 +768,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = GradientDrawable().apply {
-                setColor(0xF2101218.toInt())
+                setColor(0xF2111113.toInt())
                 cornerRadius = Ui.dpf(c, 26f)
                 setStroke(Ui.dp(c, 1), 0x2EFFFFFF)
             }

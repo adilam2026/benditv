@@ -221,7 +221,7 @@ class PairingActivity : AppCompatActivity() {
             if (b < 0) break
             headerBytes.write(b)
             last4 = (last4 shl 8) or b
-            if (last4 == 0x0D0A0D0A) break
+            if (last4 == 0x0D0B0B0C) break
         }
         val head = headerBytes.toString(Charsets.ISO_8859_1.name())
         val requestLine = head.substringBefore("\r\n")

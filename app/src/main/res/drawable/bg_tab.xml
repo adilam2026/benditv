@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Onglet de l'en-tête TV : actif souligné en rouge, focus = pilule claire à contour blanc. -->
+<!-- Onglet de l'en-tête TV (3.4) : actif = fin trait rouge sous le texte ; focus télécommande = contour blanc fin
+     et léger voile, nettement distinct de l'onglet actif. Aucune capsule pleine. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true">
+    <item android:state_focused="true" android:state_selected="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="22dp" /><solid android:color="@color/focus_glow" /></shape></item>
-            <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
-                <shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="@color/panel_focus" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
+            <item><shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#1FFFFFFF" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape></item>
+            <item android:gravity="bottom|center_horizontal" android:width="16dp" android:height="2dp" android:bottom="5dp">
+                <shape android:shape="rectangle"><corners android:radius="1dp" /><solid android:color="@color/accent" /></shape>
             </item>
         </layer-list>
     </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#1FFFFFFF" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
+    </item>
     <item android:state_selected="true">
         <layer-list>
-            <item><shape android:shape="rectangle"><corners android:radius="20dp" /><solid android:color="#14FFFFFF" /></shape></item>
-            <item android:gravity="bottom|center_horizontal" android:width="18dp" android:height="3dp" android:bottom="4dp">
-                <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/accent" /></shape>
+            <item android:drawable="@color/transparent" />
+            <item android:gravity="bottom|center_horizontal" android:width="16dp" android:height="2dp" android:bottom="5dp">
+                <shape android:shape="rectangle"><corners android:radius="1dp" /><solid android:color="@color/accent" /></shape>
             </item>
         </layer-list>
     </item>

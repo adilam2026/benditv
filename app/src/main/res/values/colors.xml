@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Palette sombre premium BendiTV 3.0 : noir profond nuancé d'anthracite et de bleu nuit,
+<!-- Palette sombre premium BendiTV 3.4 : noir profond, anthracite et gris foncé neutres (aucune teinte bleue),
      rouge BendiTV pour les actions et la sélection, textes blanc et gris clair.
      Tous les écrans prennent leurs couleurs ici : aucun écran n'a sa propre palette. -->
 <resources>
     <!-- Fonds -->
-    <color name="brand_bg">#0A0B0F</color>
-    <color name="bg">#0A0B0F</color>
-    <color name="bg_deep">#060709</color>
-    <color name="bg_night">#0D1220</color>
+    <color name="brand_bg">#050505</color>
+    <color name="bg">#050505</color>
+    <color name="bg_deep">#000000</color>
+    <color name="bg_night">#0B0B0C</color>
     <!-- Surfaces (cartes, panneaux, champs) -->
-    <color name="panel">#14161C</color>
-    <color name="panel_2">#1B1E26</color>
-    <color name="panel_focus">#272B36</color>
-    <color name="line">#262A33</color>
-    <color name="line_soft">#1C1F27</color>
+    <color name="panel">#121213</color>
+    <color name="panel_2">#19191B</color>
+    <color name="panel_focus">#29292C</color>
+    <color name="line">#242427</color>
+    <color name="line_soft">#1A1A1C</color>
     <!-- Action et sélection -->
     <color name="accent">#E3131E</color>
     <color name="accent_2">#FF2D38</color>
@@ -23,36 +23,36 @@
     <color name="on_accent">#FFFFFF</color>
     <!-- Bouton principal blanc, texte noir -->
     <color name="primary_btn">#FFFFFF</color>
-    <color name="on_primary_btn">#0A0B0F</color>
+    <color name="on_primary_btn">#050505</color>
     <!-- Anneau de focus (télécommande) -->
     <color name="focus_ring">#FFFFFF</color>
     <color name="focus_glow">#40FFFFFF</color>
     <!-- Textes -->
     <color name="text">#FFFFFF</color>
-    <color name="text_dim">#B3B8C3</color>
-    <color name="text_faint">#7A808D</color>
+    <color name="text_dim">#B4B4B9</color>
+    <color name="text_faint">#7E7E85</color>
     <!-- États -->
     <color name="danger">#FF5A60</color>
     <color name="success">#3DD68C</color>
     <color name="warning">#F5B544</color>
     <color name="overlay">#E6000000</color>
-    <color name="accent_dark">#0A0B0F</color>
-    <color name="focus_inner">#272B36</color>
+    <color name="accent_dark">#050505</color>
+    <color name="focus_inner">#29292C</color>
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
     <color name="transparent">#00000000</color>
     <!-- Sur la vidéo (lecteur plein écran) -->
     <color name="video_text">#FFFFFF</color>
-    <color name="video_text_dim">#C9CDD6</color>
+    <color name="video_text_dim">#CFCFD4</color>
     <color name="video_accent">#FF2D38</color>
     <color name="video_danger">#FF6B6B</color>
     <color name="video_warning">#FFC857</color>
     <!-- Identité -->
-    <color name="benditv_fond">#0A0B0F</color>
-    <color name="benditv_surface">#14161C</color>
+    <color name="benditv_fond">#050505</color>
+    <color name="benditv_surface">#121213</color>
     <color name="benditv_texte">#FFFFFF</color>
-    <color name="benditv_texte_secondaire">#B3B8C3</color>
-    <color name="benditv_separateur">#262A33</color>
+    <color name="benditv_texte_secondaire">#B4B4B9</color>
+    <color name="benditv_separateur">#242427</color>
     <color name="benditv_action">#E3131E</color>
     <color name="benditv_logo_rouge">#FC0310</color>
 </resources>

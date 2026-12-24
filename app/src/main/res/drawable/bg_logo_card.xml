@@ -2,6 +2,6 @@
 <!-- Petite carte arrondie qui porte le logo d'une chaîne. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="10dp" />
-    <gradient android:angle="270" android:startColor="#22252E" android:endColor="#181A21" />
-    <stroke android:width="1dp" android:color="#2C303A" />
+    <gradient android:angle="270" android:startColor="#232326" android:endColor="#1A1A1C" />
+    <stroke android:width="1dp" android:color="#2E2E32" />
 </shape>

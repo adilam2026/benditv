@@ -26,7 +26,7 @@ import ma.laplateforme.benditv.R
  * aucun calcul de flou en continu, rien de coûteux sur une petite box TV.
  */
 object Hero {
-    private val BG = Color.parseColor("#0A0B0F")
+    private val BG = Color.parseColor("#0B0B0C")
 
     /** Fond seul (image large ou composition d'affiche), sans texte. Le parent ajoute son contenu. */
     fun visual(
@@ -48,7 +48,7 @@ object Hero {
             frame.addView(ImageView(c).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = null
-                setColorFilter(Color.argb(165, 8, 9, 13), PorterDuff.Mode.SRC_ATOP)
+                setColorFilter(Color.argb(165, 10, 10, 11), PorterDuff.Mode.SRC_ATOP)
                 load(poster) { size(16, 24) }
             }, match())
             val posterView = ImageView(c).apply {

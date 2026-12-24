@@ -45,9 +45,9 @@ object BouquetArt {
         "Musique" to Art(c("#4A1670"), c("#130820"), c("#A24FE0"), "♪"),
         "Religion" to Art(c("#5A4612"), c("#181206"), c("#D2A93A"), "☾"),
     )
-    private val GENERIC = Art(c("#262A36"), c("#101217"), c("#5A6070"), "")
+    private val GENERIC = Art(c("#28282C"), c("#111113"), c("#5C5C64"), "")
     val FAVORITES = Art(c("#7A0E16"), c("#1A0709"), c("#E3131E"), "★")
-    val ALL = Art(c("#232733"), c("#0E1015"), c("#6A7182"), "∞")
+    val ALL = Art(c("#252528"), c("#0F0F11"), c("#6C6C74"), "∞")
 
     /** Visuel d'un bouquet : thème d'abord (plus parlant), sinon pays, sinon générique. */
     fun of(title: String): Art {

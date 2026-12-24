@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ligne de chaîne 3.0 : logo dans une petite carte arrondie, nom, programme en cours, horaires,
-     barre de progression du programme, favori, mention « En direct » discrète. -->
+<!-- Ligne de chaîne 3.4 (compacte) : numéro, logo, nom et horaires sur la première ligne, programme en cours
+     et avancement sur la seconde, favori. Aucun grand rectangle : fond transparent au repos, surface au focus. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
-    android:background="@drawable/bg_row"
+    android:layout_marginBottom="2dp"
+    android:background="@drawable/bg_channel"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="@dimen/row_height"
+    android:minHeight="@dimen/ch_row_min"
     android:orientation="horizontal"
-    android:paddingStart="8dp"
-    android:paddingTop="8dp"
-    android:paddingEnd="@dimen/pad"
-    android:paddingBottom="8dp">
+    android:paddingStart="4dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="4dp">
 
     <TextView
         android:id="@+id/number"
@@ -27,9 +27,9 @@
     <FrameLayout
         android:layout_width="@dimen/logo_card_w"
         android:layout_height="@dimen/logo_card_h"
-        android:layout_marginEnd="@dimen/pad"
+        android:layout_marginEnd="10dp"
         android:background="@drawable/bg_logo_card"
-        android:padding="6dp">
+        android:padding="4dp">
 
         <ImageView
             android:id="@+id/logo"
@@ -45,62 +45,68 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAlignment="viewStart"
-            android:textColor="@color/text"
-            android:textDirection="anyRtl"
-            android:textSize="@dimen/text_body"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/now"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_dim"
-            android:textSize="@dimen/text_small" />
-
         <LinearLayout
-            android:id="@+id/timeRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone">
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAlignment="viewStart"
+                android:textColor="@color/text"
+                android:textDirection="anyRtl"
+                android:textSize="@dimen/ch_name"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/times"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
                 android:textColor="@color/text_faint"
                 android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/timeRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/now"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_dim"
+                android:textSize="@dimen/ch_sub" />
 
             <ProgressBar
                 android:id="@+id/progress"
                 style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp"
+                android:layout_width="64dp"
                 android:layout_height="3dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
+                android:layout_marginStart="10dp"
                 android:importantForAccessibility="no"
                 android:max="100"
-                android:maxWidth="140dp"
                 android:progressDrawable="@drawable/bg_progress" />
         </LinearLayout>
     </LinearLayout>
 
     <ImageView
         android:id="@+id/star"
-        android:layout_width="18dp"
-        android:layout_height="18dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
         android:layout_marginStart="8dp"
         android:contentDescription="Favori"
         android:src="@drawable/ic_star"

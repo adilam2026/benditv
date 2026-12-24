@@ -159,7 +159,7 @@ class CardAdapter(
     private fun posterInThumb(h: VH, poster: String) {
         h.placeholder.visibility = View.GONE
         h.image.visibility = View.VISIBLE
-        h.image.setColorFilter(android.graphics.Color.argb(150, 8, 9, 13), android.graphics.PorterDuff.Mode.SRC_ATOP)
+        h.image.setColorFilter(android.graphics.Color.argb(150, 10, 10, 11), android.graphics.PorterDuff.Mode.SRC_ATOP)
         h.image.load(poster) { size(12, 18) }
         h.inset.visibility = View.VISIBLE
         h.inset.load(poster) { crossfade(120) }

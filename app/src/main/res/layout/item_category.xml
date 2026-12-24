@@ -10,8 +10,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="10dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="2dp"
         android:textAllCaps="true"
         android:letterSpacing="0.04"
         android:textColor="@color/text_dim"
@@ -23,28 +23,28 @@
         android:id="@+id/row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="2dp"
+        android:layout_marginBottom="1dp"
         android:background="@drawable/bg_item"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
-        android:minHeight="58dp"
+        android:minHeight="@dimen/cat_row_min"
         android:orientation="horizontal"
         android:paddingStart="10dp"
-        android:paddingTop="6dp"
+        android:paddingTop="3dp"
         android:paddingEnd="10dp"
-        android:paddingBottom="6dp">
+        android:paddingBottom="3dp">
 
         <TextView
             android:id="@+id/tile"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="12dp"
+            android:layout_width="@dimen/cat_tile"
+            android:layout_height="@dimen/cat_tile"
+            android:layout_marginEnd="10dp"
             android:background="@drawable/bg_tile"
             android:gravity="center"
             android:maxLines="1"
             android:textColor="@color/accent"
-            android:textSize="13sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -62,18 +62,18 @@
                 android:textDirection="anyRtl"
                 android:textAlignment="viewStart"
                 android:textColor="@color/text"
-                android:textSize="15sp"
+                android:textSize="@dimen/cat_title"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/count"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="0dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/text_dim"
-                android:textSize="12sp" />
+                android:textSize="@dimen/cat_count" />
 
             <TextView
                 android:id="@+id/subtitle"

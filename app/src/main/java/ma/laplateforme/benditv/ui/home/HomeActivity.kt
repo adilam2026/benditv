@@ -88,10 +88,8 @@ class HomeActivity : AppCompatActivity() {
             addView(rows)
         }
         header = Nav.setContent(this, scroll, Nav.Tab.HOME)
-        if (savedInstanceState == null && !ZapApp.launchAnimated) {
-            ZapApp.launchAnimated = true
-            playLaunchAnimation()
-        }
+        // Démarrage : écran de lancement système (fond noir, logo officiel), sans animation ajoutée ni attente artificielle.
+        ZapApp.launchAnimated = true
     }
 
     override fun onNewIntent(intent: Intent) {

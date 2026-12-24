@@ -222,7 +222,8 @@ class CategoryAdapter(
         val h = holder as VH
         h.section.text = c.section ?: ""
         h.section.visibility = if (c.section == null) View.GONE else View.VISIBLE
-        h.tile.text = c.tile
+        // Visuel du bouquet : code du pays ou symbole du thème (Maroc, France, Sport, Cinéma…), sinon générique.
+        h.tile.text = art.motif.ifEmpty { c.tile }
         h.tile.background = BouquetArt.tile(h.tile.context, art)
         h.tile.setTextColor(Color.WHITE)
         h.title.text = c.title
@@ -321,11 +322,15 @@ class ChannelAdapter(
         // Mention « En direct » discrète (point rouge), programme en cours, horaires et avancement.
         h.now.text = live(h.now.context, item.now ?: "En direct")
         if (item.start > 0 && item.stop > item.start) {
-            h.timeRow.visibility = View.VISIBLE
+            h.times.visibility = View.VISIBLE
+            h.progress.visibility = View.VISIBLE
             h.times.text = "${clock.format(java.util.Date(item.start))} – ${clock.format(java.util.Date(item.stop))}"
             val now = System.currentTimeMillis()
             h.progress.progress = (((now - item.start) * 100) / (item.stop - item.start)).toInt().coerceIn(0, 100)
-        } else h.timeRow.visibility = View.GONE
+        } else {
+            h.times.visibility = View.GONE
+            h.progress.visibility = View.GONE
+        }
         h.itemView.contentDescription = item.row.name + ", " + (item.now ?: "en direct")
         h.star.visibility = if (item.row.channelKey in favorites) View.VISIBLE else View.GONE
         val logo = item.row.logo

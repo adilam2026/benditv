@@ -32,7 +32,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
     private val tv = Device.isTv(activity)
     val logo = LogoView(activity, withWordmark = true)
     private val chipLabel = TextView(activity).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 15f else 13f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 14f else 13f)
         setTextColor(Ui.color(activity, R.color.text))
         setTypeface(typeface, Typeface.BOLD)
         maxLines = 1
@@ -43,10 +43,10 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
     private val chip = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = ContextCompat.getDrawable(activity, R.drawable.bg_chip)
+        background = ContextCompat.getDrawable(activity, R.drawable.bg_header_chip)
         isFocusable = true
         isClickable = true
-        setPadding(Ui.dp(activity, if (tv) 18 else 14), 0, Ui.dp(activity, 10), 0)
+        setPadding(Ui.dp(activity, if (tv) 12 else 12), 0, Ui.dp(activity, 8), 0)
         addView(chipLabel)
         addView(premium, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = Ui.dp(activity, 6)
@@ -54,7 +54,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_chevron_down)
             imageTintList = ColorStateList.valueOf(Ui.color(activity, R.color.text))
-        }, LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)).apply { marginStart = Ui.dp(activity, 6) })
+        }, LinearLayout.LayoutParams(Ui.dp(activity, 16), Ui.dp(activity, 16)).apply { marginStart = Ui.dp(activity, 4) })
         setOnClickListener { activity.startActivity(Intent(activity, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true)) }
         visibility = View.GONE
     }
@@ -67,13 +67,13 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
 
     private fun roundButton(icon: Int, label: String, on: Boolean, click: () -> Unit) = ImageView(activity).apply {
         setImageResource(icon)
-        imageTintList = ColorStateList.valueOf(Ui.color(activity, if (on) R.color.accent else R.color.text))
-        background = ContextCompat.getDrawable(activity, R.drawable.bg_chip)
+        imageTintList = ColorStateList.valueOf(Ui.color(activity, if (on) R.color.text else R.color.text_dim))
+        background = ContextCompat.getDrawable(activity, if (tv) R.drawable.bg_tab else R.drawable.bg_header_chip)
         isFocusable = true
         isClickable = true
         isSelected = on
         contentDescription = label
-        val p = Ui.dp(activity, if (tv) 11 else 10)
+        val p = Ui.dp(activity, if (tv) 8 else 9)
         setPadding(p, p, p, p)
         setOnClickListener { click() }
     }
@@ -82,14 +82,14 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         val on = t == current
         text = t.label
         gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setTextColor(Ui.color(activity, if (on) R.color.text else R.color.text_dim))
         setTypeface(typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
         background = ContextCompat.getDrawable(activity, R.drawable.bg_tab)
         isSelected = on
         isFocusable = true
         isClickable = true
-        setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), 0)
+        setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0)
         setOnClickListener { if (!on) Nav.openFromHeader(activity, t) }
     }
 
@@ -98,25 +98,25 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val h = if (tv) 48 else 16
-        setPadding(Ui.dp(activity, h), Ui.dp(activity, if (tv) 22 else 10), Ui.dp(activity, h), Ui.dp(activity, if (tv) 10 else 6))
-        addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, if (tv) 44 else 35)))
-        val size = Ui.dp(activity, if (tv) 42 else 38)
+        setPadding(Ui.dp(activity, h), Ui.dp(activity, if (tv) 14 else 10), Ui.dp(activity, h), Ui.dp(activity, if (tv) 6 else 6))
+        addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, if (tv) 32 else 32)))
+        val size = Ui.dp(activity, if (tv) 36 else 36)
         if (tv) {
             val nav = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES)) {
                 val v = tab(t); tabs += v
-                nav.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size).apply { marginEnd = Ui.dp(activity, 6) })
+                nav.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size).apply { marginEnd = Ui.dp(activity, 2) })
             }
             val search = roundButton(R.drawable.ic_nav_search, "Recherche", current == Nav.Tab.SEARCH) {
                 if (current != Nav.Tab.SEARCH) Nav.openFromHeader(activity, Nav.Tab.SEARCH)
             }
             tabs += search
             nav.addView(search, LinearLayout.LayoutParams(size, size))
-            addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(activity, 28) })
+            addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(activity, 24) })
         }
         addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
         addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size))
-        addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(activity, 8) })
+        addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(activity, 6) })
     }
 
     init {

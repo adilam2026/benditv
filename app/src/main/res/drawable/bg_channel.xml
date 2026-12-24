@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ligne de chaîne : transparente au repos, surface et contour blanc fin au focus, surface discrète si active. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/panel_focus" /><stroke android:width="1.5dp" android:color="@color/focus_ring" /></shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/panel_2" /></shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/panel_2" /></shape>
+    </item>
+    <item android:drawable="@color/transparent" />
+</selector>
