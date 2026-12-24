@@ -451,7 +451,7 @@ class PairingActivity : AppCompatActivity() {
                 }
             }
         }
-        val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG)
+        val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, java.util.Locale.FRANCE)
         if (expiresAt > 0) side.addView(text(16f, R.color.text).apply { text = "Valable jusqu'au ${df.format(java.util.Date(expiresAt))}" }, lp(10))
         if (max > 0) side.addView(text(16f, R.color.text).apply {
             text = if (max == 1) "1 lecture simultanée autorisée" else "$max lectures simultanées autorisées"

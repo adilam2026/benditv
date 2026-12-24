@@ -18,6 +18,9 @@ object Text {
     fun channelKey(name: String, group: String): String = "n:" + norm(name) + "|" + norm(group)
 
     /** 12345 -> « 12 345 » (espace insécable). */
+    /** « 1 série », « 3 séries » : nombre avec séparateur de milliers et accord du nom. */
+    fun count(n: Int, one: String, many: String): String = "${thousands(n)} ${if (n <= 1) one else many}"
+
     fun thousands(n: Int): String {
         val s = n.toString()
         val out = StringBuilder()

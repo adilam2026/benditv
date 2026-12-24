@@ -311,7 +311,7 @@ class PairingTest {
             assertEquals("succès côté téléphone", "ok", end[0])
             assertEquals("étape finale", "7", end[1])
             assertTrue("étapes chaînes et films vues (${stageNos(steps)})", stageNos(steps).containsAll(listOf(4, 5)))
-            assertTrue("films comptés dans le résultat", end.joinToString(" ").contains("2000 films"))
+            assertTrue("films comptés dans le résultat", end.joinToString(" ").replace("\u00A0", "").contains("2000 films"))
             assertTrue("page du téléphone : message de réussite", phoneShows(PairingActivity.SUCCESS))
             assertTrue("TV : « Salon » est prête", waitFor(5_000) { tvHas("« Salon » est prête") })
             assertTrue("TV : message de réussite", tvHas(PairingActivity.SUCCESS))

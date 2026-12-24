@@ -164,7 +164,7 @@ class PlaylistPickerActivity : AppCompatActivity() {
     }
 
     private fun status(s: SourceEntity, busy: Boolean): Pair<String, Int> {
-        val df = DateFormat.getDateInstance(DateFormat.LONG)
+        val df = DateFormat.getDateInstance(DateFormat.LONG, java.util.Locale.FRANCE)
         val now = System.currentTimeMillis()
         if (busy) return "Actualisation en cours…" to R.color.accent
         val parts = ArrayList<String>()

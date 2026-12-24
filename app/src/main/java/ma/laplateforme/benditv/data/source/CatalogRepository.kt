@@ -446,7 +446,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         val vodPending = !result.vodDone && type == SourceType.XTREAM
         if (onLiveReady != null) {
             val liveText = if (vodPending) result.summary else result.summary +
-                if (result.movies + result.series > 0) ", ${result.movies} films et ${result.series} séries" else ""
+                if (result.movies + result.series > 0) ", ${Text.count(result.movies, "film", "films")} et ${Text.count(result.series, "série", "séries")}" else ""
             onLiveReady(Outcome(true, liveText, result.samples))
         }
         var vodNote = ""
@@ -454,12 +454,12 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             // Deuxième temps : films et séries, sans bloquer le direct déjà disponible.
             val vr = runXtreamVod(sources.get(sourceId) ?: src, newVodGen, prog)
             vodNote = when (vr.status) {
-                VodStatus.OK, VodStatus.PARTIAL -> ", ${vr.movies} films et ${vr.series} séries"
+                VodStatus.OK, VodStatus.PARTIAL -> ", ${Text.count(vr.movies, "film", "films")} et ${Text.count(vr.series, "série", "séries")}"
                 VodStatus.EMPTY -> ", aucun film ni série sur ce compte"
                 else -> ". Films et séries non chargés : " + (vr.error ?: "erreur inconnue")
             }
         } else if (result.vodDone && result.movies + result.series > 0) {
-            vodNote = ", ${result.movies} films et ${result.series} séries"
+            vodNote = ", ${Text.count(result.movies, "film", "films")} et ${Text.count(result.series, "série", "séries")}"
         }
         val summary = result.summary + vodNote
         withContext(NonCancellable) { sources.setStatus(sourceId, summary, System.currentTimeMillis()) }
@@ -487,8 +487,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         val status: String, val error: String?,
     ) {
         fun summary(): String = when (status) {
-            VodStatus.OK -> "${Text.thousands(movies)} films et ${Text.thousands(series)} séries chargés."
-            VodStatus.PARTIAL -> "${Text.thousands(movies)} films et ${Text.thousands(series)} séries chargés, liste incomplète : ${error ?: "erreur"}."
+            VodStatus.OK -> "${Text.count(movies, "film", "films")} et ${Text.count(series, "série", "séries")} chargés."
+            VodStatus.PARTIAL -> "${Text.count(movies, "film", "films")} et ${Text.count(series, "série", "séries")} chargés, liste incomplète : ${error ?: "erreur"}."
             VodStatus.EMPTY -> "Le serveur a répondu : aucun film ni série sur ce compte."
             else -> "Films et séries non chargés : ${error ?: "erreur inconnue"}"
         }
@@ -579,7 +579,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         urlEnc = form.url.trim(), // non chiffré : test en mémoire uniquement
                     )
                     val r = importInto(fake, 0, 0, dryRun = true, plainUrl = form.url.trim(), prog = Prog.NONE, diag = ImportDiag())
-                    val extra = if (r.movies + r.series > 0) ", ${r.movies} films et ${r.series} séries" else ""
+                    val extra = if (r.movies + r.series > 0) ", ${Text.count(r.movies, "film", "films")} et ${Text.count(r.series, "série", "séries")}" else ""
                     Outcome(true, "Source valide : ${r.summary}$extra", r.samples)
                 }
             }
@@ -1105,7 +1105,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         fun accountText(expiresAt: Long, max: Int): String {
             val parts = ArrayList<String>()
             if (expiresAt > 0) {
-                parts += "expire le " + java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(expiresAt))
+                parts += "expire le " + java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, java.util.Locale.FRANCE).format(java.util.Date(expiresAt))
             }
             if (max > 0) parts += "$max connexion${if (max > 1) "s" else ""} simultanée${if (max > 1) "s" else ""}"
             return if (parts.isEmpty()) "" else " Abonnement : " + parts.joinToString(", ") + "."

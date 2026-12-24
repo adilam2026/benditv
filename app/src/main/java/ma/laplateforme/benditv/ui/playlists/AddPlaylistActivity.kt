@@ -370,7 +370,7 @@ class AddPlaylistActivity : AppCompatActivity() {
                 val p = Ui.dp(this@AddPlaylistActivity, 18)
                 setPadding(p, p, p, p)
             }
-            val df = DateFormat.getDateInstance(DateFormat.LONG)
+            val df = DateFormat.getDateInstance(DateFormat.LONG, java.util.Locale.FRANCE)
             if (s.expiresAt > 0) card.addView(line("Valable jusqu'au ${df.format(Date(s.expiresAt))}"))
             if (s.maxConnections > 0) card.addView(line(
                 if (s.maxConnections == 1) "1 lecture simultanée autorisée" else "${s.maxConnections} lectures simultanées autorisées"

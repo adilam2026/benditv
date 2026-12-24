@@ -75,7 +75,7 @@ class MesuresTest {
     }
 
     @Test
-    fun seed() = runBlocking {
+    fun seed(): Unit = runBlocking {
         Thread.sleep(1500)
         val sb = StringBuilder("#EXTM3U\n")
         val groups = listOf("Maroc", "France", "Algérie", "Tunisie", "Sport", "Cinéma", "Jeunesse", "Documentaires", "Actualités", "Musique", "Belgique", "Espagne")
