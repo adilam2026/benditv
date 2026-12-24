@@ -53,7 +53,7 @@ class JournalActivity : AppCompatActivity() {
     }
 
     private fun lp(top: Int = 10) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        .apply { topMargin = Nav.dp(this, top) }
+        .apply { topMargin = Nav.dp(this@JournalActivity, top) }
 
     private fun allText() = CrashLog.reports(this).joinToString("\n\n==========\n\n") { (t, c) -> "$t\n\n$c" }
 

@@ -302,6 +302,11 @@ class GrosCatalogueTest {
             log("IMPORT terminé=${ended} en ${(SystemClock.uptimeMillis() - start) / 1000} s : $last")
             assertTrue("import terminé", ended)
             mem("fin de l'import")
+            runBlocking { app.catalog.allSources().firstOrNull() }?.let { src ->
+                ma.laplateforme.benditv.data.source.ImportDiag.decode(src.diag).forEach { st ->
+                    log("DIAG ${st.name} : ${st.ms} ms${st.count?.let { c -> ", $c éléments" } ?: ""}${if (st.ok) "" else " (échec)"}${st.detail?.let { d -> " — $d" } ?: ""}")
+                }
+            }
 
             // Comme Adil : « Ouvrir la playlist » sur la TV.
             val open = waitFor(20_000) { views().any { (it as? TextView)?.text?.toString() == "Ouvrir la playlist" } }

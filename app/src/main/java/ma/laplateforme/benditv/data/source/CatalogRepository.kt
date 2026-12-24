@@ -213,6 +213,14 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             extra?.invoke(detail)
         }
         fun with(extra: (String) -> Unit) = Prog(text, stage, extra)
+        private var lastTick = 0L
+        /** Avancement affiché au fil de l'eau (au plus toutes les 300 ms), et non plus par paquets de 500. */
+        fun tick(st: ImportStage, detail: () -> String) {
+            val now = System.nanoTime()
+            if (now - lastTick < 300_000_000L) return
+            lastTick = now
+            on(st, detail())
+        }
         companion object { val NONE = Prog(null, null) }
     }
 
@@ -604,21 +612,36 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         src: SourceEntity, gen: Int, vodGen: Int, dryRun: Boolean, plainUrl: String? = null,
         prog: Prog, diag: ImportDiag,
     ): ImportResult {
+        val writer = if (dryRun) null else BatchWriter<ChannelEntity>(WRITE_BATCH, "chaines") { l ->
+            db.runInTransaction(Runnable { channels.insertAllBlocking(l) })
+        }
+        try {
+            val r = importIntoImpl(src, gen, vodGen, dryRun, plainUrl, prog, diag, writer)
+            writer?.let { diag.add("Écriture des chaînes en base (en parallèle)", true, it.writeMs, it.written) }
+            return r
+        } catch (t: Throwable) {
+            writer?.cancel()
+            throw t
+        }
+    }
+
+    private fun importIntoImpl(
+        src: SourceEntity, gen: Int, vodGen: Int, dryRun: Boolean, plainUrl: String?,
+        prog: Prog, diag: ImportDiag, writer: BatchWriter<ChannelEntity>?,
+    ): ImportResult {
         val type = SourceType.of(src.type)
         val location = plainUrl ?: Crypto.decrypt(src.urlEnc)
             ?: throw SourceException.Format("Identifiants illisibles : modifiez la source et ressaisissez-les.")
-        val batch = ArrayList<ChannelEntity>(BATCH)
         var index = 0
         fun add(name: String, group: String, logo: String?, tvgId: String?, url: String, ua: String?, ref: String?, key: String, sort: Int) {
             if (dryRun) { index++; return }
-            batch += ChannelEntity(
+            writer!!.add(ChannelEntity(
                 sourceId = src.id, generation = gen, sortIndex = sort,
                 channelKey = key, name = name, nameNorm = Text.norm(name), groupTitle = group,
                 logo = logo, tvgId = tvgId, streamEnc = Crypto.encrypt(url)!!, userAgent = ua, referrer = ref,
-            )
+            ))
             index++
-            if (batch.size >= BATCH) flush(batch)
-            if (index % PROGRESS_STEP == 0) prog.on(ImportStage.LIVE, "Chaînes reçues : ${Text.thousands(index)}")
+            prog.tick(ImportStage.LIVE) { "Chaînes reçues : ${Text.thousands(index)}" }
         }
 
         when (type) {
@@ -646,7 +669,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         )
                     }
                 }
-                if (!dryRun) flush(batch)
+                writer?.finish()
                 if (index == 0) throw SourceException.Format("Aucune chaîne en direct sur ce compte.")
                 prog.on(ImportStage.LIVE, "${Text.thousands(index)} chaînes reçues")
                 return ImportResult(
@@ -677,7 +700,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         )
                     }
                 }
-                if (!dryRun) flush(batch)
+                writer?.finish()
                 if (index == 0) throw SourceException.Format("Aucune chaîne sur ce portail.")
                 val acc = runCatching { client.account() }.getOrNull()
                 diag.add("Films et séries", true, 0, null, "Non pris en charge pour les portails MAC dans cette version")
@@ -774,7 +797,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             // URL M3U8 = flux HLS direct : une seule chaîne.
             add(src.name.ifBlank { "Flux HLS" }, "Flux direct", null, null, location, null, null, "hls:" + Text.norm(src.name), 0)
         }
-        if (!dryRun) { flush(batch); flushVod() }
+        if (!dryRun) { writer?.finish(); flushVod() }
         diag.add(
             "Lecture et analyse de la playlist", true, (System.nanoTime() - t0) / 1_000_000, read,
             "${Text.thousands(index)} chaînes, ${Text.thousands(movies)} films, ${Text.thousands(episodes)} épisodes de " +
@@ -823,7 +846,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             if (!keys.add(keyOf(item))) return
             push(item, name, order, count)
             count++
-            if (count % PROGRESS_STEP == 0) prog.on(stage, "$labelCap reçus : ${Text.thousands(count)}".replace("Séries reçus", "Séries reçues"))
+            prog.tick(stage) { "$labelCap reçus : ${Text.thousands(count)}".replace("Séries reçus", "Séries reçues") }
         }
         prog.on(stage, "Téléchargement de la liste des $label…")
         var listErr: String? = null
@@ -875,14 +898,24 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     /** Films et séries d'un compte Xtream, écrits dans la génération [vodGen]. */
     private fun importXtreamVod(src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag): VodResult {
+        val writer = BatchWriter<VodEntity>(WRITE_BATCH, "vod") { l -> db.runInTransaction(Runnable { vod.insertAllBlocking(l) }) }
+        try {
+            val r = importXtreamVodImpl(src, vodGen, prog, diag, writer)
+            diag.add("Écriture des films et séries en base (en parallèle)", true, writer.writeMs, writer.written)
+            return r
+        } catch (t: Throwable) {
+            writer.cancel()
+            throw t
+        }
+    }
+
+    private fun importXtreamVodImpl(src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag, writer: BatchWriter<VodEntity>): VodResult {
         val client = xtream(src)
-        val batch = ArrayList<VodEntity>(BATCH)
-        fun push(v: VodEntity) {
-            batch += v
-            if (batch.size >= BATCH) {
-                val copy = ArrayList(batch); batch.clear()
-                db.runInTransaction(Runnable { vod.insertAllBlocking(copy) })
-            }
+        var metaNs = 0L
+        fun push(v: VodEntity) = writer.add(v)
+        fun meta(v: VodEntity, genre: String?): VodEntity {
+            val t0 = System.nanoTime()
+            return withMeta(v, genre).also { metaNs += System.nanoTime() - t0 }
         }
         val m = loadVodPart<XtreamClient.Movie>(
             "films", "Films", ImportStage.MOVIES, prog, diag,
@@ -890,7 +923,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             list = { cat, on -> client.movies(cat, onError = {}) { on(it) } },
             keyOf = { "m:x:${it.id}" },
         ) { m, name, order, n ->
-            push(withMeta(VodEntity(
+            push(meta(VodEntity(
                 sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE,
                 sortIndex = (order[m.categoryId] ?: 1999) * 1_000_000 + n,
                 itemKey = "m:x:${m.id}", name = m.name, nameNorm = Text.norm(m.name),
@@ -906,7 +939,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             list = { cat, on -> client.series(cat, onError = {}) { on(it) } },
             keyOf = { "s:x:${it.id}" },
         ) { s, name, order, n ->
-            push(withMeta(VodEntity(
+            push(meta(VodEntity(
                 sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES,
                 sortIndex = (order[s.categoryId] ?: 1999) * 1_000_000 + n,
                 itemKey = "s:x:${s.id}", name = s.name, nameNorm = Text.norm(s.name),
@@ -916,7 +949,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             ), s.genre))
         }
         prog.on(ImportStage.SERIES, if (s.count > 0) "${Text.thousands(s.count)} séries reçues" else if (s.error != null) "Séries non chargées : ${s.error}" else "Aucune série sur ce compte")
-        if (batch.isNotEmpty()) db.runInTransaction(Runnable { vod.insertAllBlocking(ArrayList(batch)) })
+        writer.finish()
+        diag.add("Titres, genres et années (analyse des noms)", true, metaNs / 1_000_000, m.count + s.count)
         val total = m.count + s.count
         val errors = listOfNotNull(m.error?.let { "films : $it" }, s.error?.let { "séries : $it" })
         val status = when {
@@ -1088,6 +1122,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     companion object {
         private const val BATCH = 500
+        /** Lots écrits en parallèle de la lecture : plus gros, moins de validations sur le disque. */
+        private const val WRITE_BATCH = 1000
         private const val PROGRESS_STEP = 500
         /** Premier import : abandon si rien n'avance pendant ce délai (plus long que le délai de lecture réseau). */
         @Volatile var IMPORT_STALL_MS = 90_000L
