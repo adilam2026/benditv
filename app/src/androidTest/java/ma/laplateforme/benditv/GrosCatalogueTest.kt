@@ -337,6 +337,17 @@ class GrosCatalogueTest {
                 log("ONGLET ${tab.label} : ${top()?.javaClass?.simpleName} en ${SystemClock.uptimeMillis() - t} ms ; ${texts().take(12)}")
                 key(KeyEvent.KEYCODE_DPAD_DOWN, 3); key(KeyEvent.KEYCODE_DPAD_RIGHT, 8, 150)
                 mem("onglet ${tab.label}")
+                if (tab != ma.laplateforme.benditv.ui.common.Nav.Tab.LIVE) {
+                    // Ouvre la fiche du titre sélectionné, comme avec OK sur la télécommande.
+                    val before = top()
+                    key(KeyEvent.KEYCODE_DPAD_CENTER)
+                    waitFor(8_000, 100) { top() != null && top() !== before }
+                    Thread.sleep(2500)
+                    log("FICHE depuis ${tab.label} : ${top()?.javaClass?.simpleName} ; ${texts().take(10)}")
+                    shot("03-fiche-${tab.name.lowercase()}")
+                    mem("fiche ${tab.label}")
+                    if (top() !== before) { key(KeyEvent.KEYCODE_BACK); waitFor(5_000, 100) { top() === before } }
+                }
             }
 
             // Guide des programmes : attendre la fin de son chargement (ou 6 min), en surveillant la mémoire.
