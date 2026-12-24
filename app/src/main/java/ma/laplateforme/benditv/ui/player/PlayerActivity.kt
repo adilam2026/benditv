@@ -141,7 +141,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private var currentIssue: PlaybackIssue? = null
     private var resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private val timeFormat: DateFormat by lazy { android.text.format.DateFormat.getTimeFormat(this) }
+    private val timeFormat: DateFormat by lazy { java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE) }
 
     private val hideOverlayRunnable = Runnable { hideOverlay() }
     private val showLoadingRunnable = Runnable { loading.visibility = View.VISIBLE }

@@ -293,7 +293,7 @@ class SettingsActivity : AppCompatActivity() {
             val acc = CatalogRepository.accountText(src.expiresAt, src.maxConnections).trim()
             if (acc.isNotEmpty()) append("\n$acc")
             src.lastRefreshAt.takeIf { it > 0 }?.let {
-                append("\nDernière actualisation : " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)))
+                append("\nDernière actualisation : " + java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.FRANCE).format(Date(it)))
             }
         }
     }

@@ -28,6 +28,7 @@ class CatalogDiagActivity : AppCompatActivity() {
     private lateinit var app: ZapApp
     private lateinit var list: LinearLayout
     private var poll: Job? = null
+    private var focusPlaced = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,7 +60,7 @@ class CatalogDiagActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun date(t: Long) = if (t <= 0) "jamais" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(t))
+    private fun date(t: Long) = if (t <= 0) "jamais" else java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.FRANCE).format(Date(t))
 
     private fun vodLabel(s: SourceEntity): String = when (s.vodStatus) {
         VodStatus.LOADING -> "en cours de chargement" + (app.catalog.vodProgress.value[s.id]?.let { " ($it)" } ?: "")
@@ -122,6 +123,10 @@ class CatalogDiagActivity : AppCompatActivity() {
             }
             list.addView(row)
         }
-        focused?.let { t -> list.findViewWithTag<android.view.View>(t)?.requestFocus() }
+        if (!focusPlaced) {
+            // Première ouverture : le focus va dans le contenu, jamais sur un onglet de l'en-tête.
+            focusPlaced = true
+            list.findViewWithTag<android.view.View>("all:${all.first().id}")?.requestFocus()
+        } else focused?.let { t -> list.findViewWithTag<android.view.View>(t)?.requestFocus() }
     }
 }

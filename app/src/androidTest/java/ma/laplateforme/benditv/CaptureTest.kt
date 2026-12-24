@@ -328,7 +328,10 @@ class CaptureTest {
         if (video != null) {
             realBlock.append("#EXTINF:-1 tvg-logo=\"${img("Mire de test")}\" group-title=\"Films | Test\",Mire de test (2025)\n$video\n")
             // Chaîne en direct de démonstration lue depuis la même vidéo locale : le vrai lecteur du direct, avec image.
-            realBlock.append("#EXTINF:-1 tvg-id=\"mire\" tvg-logo=\"${img("MB", true)}\" group-title=\"Maroc\",Mire BendiTV\n$video\n")
+            // Copie sans extension : une adresse en .mp4 serait classée comme film par la lecture de la playlist.
+            val liveCopy = File(File(app.filesDir, "real/live").apply { mkdirs() }, "mire-direct")
+            File(Uri.parse(video).path!!).copyTo(liveCopy, overwrite = true)
+            realBlock.append("#EXTINF:-1 tvg-id=\"mire\" tvg-logo=\"${img("MB", true)}\" group-title=\"Maroc\",Mire BendiTV\n${Uri.fromFile(liveCopy)}\n")
         }
         f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra$realBlock"))
         val r3 = app.catalog.refresh(id)
