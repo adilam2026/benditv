@@ -312,9 +312,13 @@ class SimpleModeTest {
         val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
         val lock = File(prefsDir, "benditv_admin_lock.xml").readText()
         val simple = File(prefsDir, "benditv_simple_mode.xml").readText()
-        assertFalse(lock.contains("4826"))
-        assertFalse(lock.contains(code) || lock.contains(code.replace("-", "")))
-        assertFalse(simple.contains("127.0.0.1") || simple.contains("/live/") || simple.contains("4826"))
+        // « 4826 » isolé (pas au milieu d'un horodatage comme 1798154826123).
+        val pinAlone = Regex("(?<![0-9])4826(?![0-9])")
+        assertFalse("PIN en clair dans le verrou", pinAlone.containsMatchIn(lock))
+        assertFalse("code de récupération en clair", lock.contains(code) || lock.contains(code.replace("-", "")))
+        assertFalse("adresse locale dans la sélection", simple.contains("127.0.0.1"))
+        assertFalse("adresse de flux dans la sélection", simple.contains("/live/"))
+        assertFalse("PIN en clair dans la sélection", pinAlone.containsMatchIn(simple))
         log("sécurité : PIN et code de récupération absents en clair, aucune adresse de flux dans la sélection")
         log("RESULTAT OK setup")
     }
