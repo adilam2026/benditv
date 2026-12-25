@@ -367,6 +367,23 @@ class GrosCatalogueTest {
                 mem("fiche $label")
                 key(KeyEvent.KEYCODE_BACK); Thread.sleep(1500)
             }
+            // Réglages > Journal technique (ce que l'utilisateur enverra sur son téléphone).
+            run {
+                val before = top()
+                app.startActivity(android.content.Intent(app, ma.laplateforme.benditv.ui.settings.JournalActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                waitFor(10_000, 100) { top() != null && top() !== before }
+                Thread.sleep(2000)
+                log("JOURNAL : ${top()?.javaClass?.simpleName} ; ${texts().take(6)}")
+                shot("04-journal-technique")
+                val btn = texts().indexOf("Envoyer sur mon téléphone")
+                if (btn >= 0) {
+                    key(KeyEvent.KEYCODE_DPAD_CENTER); Thread.sleep(2500)
+                    log("JOURNAL envoi : ${texts().filter { it.contains("téléphone") || it.contains("http") }.map { it.replace(Regex("[0-9a-f]{18}"), "<jeton>") }.take(4)}")
+                    shot("05-journal-envoi-qr")
+                }
+                key(KeyEvent.KEYCODE_BACK); Thread.sleep(1000)
+            }
             log("FIN : l'appli est restée ouverte ; écran ${top()?.javaClass?.simpleName}")
         }
     }
