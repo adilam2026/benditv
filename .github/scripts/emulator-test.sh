@@ -22,7 +22,7 @@ run_test seed
 ok "3.4.0 : playlist de test, favori et position de reprise enregistrés"
 
 adb install -r out/v6.apk >/dev/null || ko "mise à jour vers la 3.4.1"
-[ "$(vcode $APP)" = "11" ] || ko "versionCode après mise à jour"
+[ "$(vcode $APP)" = "12" ] || ko "versionCode après mise à jour"
 ok "3.4.1 installée par-dessus la 3.4.0 (versionCode 12, même identifiant, même clé)"
 adb install -r out/test6.apk >/dev/null || ko "installation du test 3.4.1"
 run_test verify
