@@ -50,6 +50,10 @@ adb shell "am start -n $APP/.ui.home.HomeActivity >/dev/null; for i in 1 2 3 4 5
 sleep 7; adb shell screencap -p $S/logo-accueil.png
 adb shell input keyevent KEYCODE_HOME; sleep 5; adb shell screencap -p $S/logo-lanceur.png
 if adb shell pm list features | grep -q leanback; then
+  # Grille « Applications » du lanceur Android TV, où se trouve la bannière de BendiTV.
+  adb shell am start -n com.google.android.tvlauncher/.appsview.AppsViewActivity >/dev/null 2>&1 \
+    || adb shell am start -a android.intent.action.ALL_APPS >/dev/null 2>&1 || true
+  sleep 4; adb shell screencap -p $S/logo-lanceur-applis.png
   echo "lanceur Android TV capturé"
 else
   adb shell input swipe 540 1900 540 500 400; sleep 3; adb shell screencap -p $S/logo-lanceur-applis.png

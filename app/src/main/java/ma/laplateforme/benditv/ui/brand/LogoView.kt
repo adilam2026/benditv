@@ -55,8 +55,8 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
             logo.draw(canvas)
             return
         }
-        // Symbole (les 41 % de gauche du dessin) en fondu, puis lettrage révélé.
-        val symbol = dw * 0.41f
+        // Symbole (le quart gauche du dessin) en fondu, puis lettrage révélé.
+        val symbol = dw * 0.26f
         val a = (p / 0.35f).coerceIn(0f, 1f)
         val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
         canvas.save()
