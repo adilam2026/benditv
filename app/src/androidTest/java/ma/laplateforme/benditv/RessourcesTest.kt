@@ -23,12 +23,12 @@ class RessourcesTest {
     /** Fichiers de res/ propres à BendiTV (les ressources des bibliothèques ne sont pas jugées ici). */
     private val own = setOf(
         "activity_diagnostic", "activity_main_phone", "activity_main_tv", "activity_player", "activity_settings", "activity_simple_tv",
-        "activity_source_edit", "activity_sources", "banner", "benditv_icone_premier_plan", "benditv_logo_sombre", "bg_badge",
+        "activity_source_edit", "activity_sources", "banner", "benditv_logotype", "benditv_splash", "benditv_symbole", "bg_badge",
         "bg_badge_new", "bg_button", "bg_button_primary", "bg_button_white", "bg_card", "bg_card_badge",
         "bg_card_focus", "bg_channel", "bg_chip", "bg_dialog", "bg_field", "bg_header_chip",
         "bg_icon_btn", "bg_item", "bg_logo_card", "bg_overlay", "bg_panel", "bg_poster",
         "bg_poster_focus", "bg_poster_placeholder", "bg_progress", "bg_row", "bg_tab", "bg_thumb_shade",
-        "bg_tile", "ic_add", "ic_aspect", "ic_back", "ic_benditv", "ic_channel_placeholder",
+        "bg_tile", "ic_add", "ic_aspect", "ic_back", "ic_benditv", "ic_benditv_background", "ic_benditv_foreground", "ic_benditv_monochrome", "ic_benditv_round", "ic_channel_placeholder",
         "ic_check", "ic_chevron_down", "ic_chevron_right", "ic_close", "ic_filter", "ic_guide",
         "ic_list", "ic_live", "ic_lock", "ic_more", "ic_nav_home", "ic_nav_live",
         "ic_nav_movies", "ic_nav_search", "ic_nav_series", "ic_pause", "ic_phone", "ic_pin",

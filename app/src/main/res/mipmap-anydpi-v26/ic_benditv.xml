@@ -1,1 +1,7 @@
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/benditv_fond"/><foreground android:drawable="@drawable/benditv_icone_premier_plan"/></adaptive-icon>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo Bendi validé par Adil le 25/12/2026 : B blanc, fond bleu nuit, télévision et courbe rouges. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_benditv_background"/>
+    <foreground android:drawable="@mipmap/ic_benditv_foreground"/>
+    <monochrome android:drawable="@mipmap/ic_benditv_monochrome"/>
+</adaptive-icon>

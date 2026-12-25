@@ -26,8 +26,8 @@
     <!-- Écran de démarrage système (Android 12+ natif, rétroporté avant) : fond noir et symbole BendiTV,
          relayé ensuite par l'animation du logo dans l'accueil. -->
     <style name="Theme.BendiTV.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/black</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/benditv_icone_premier_plan</item>
+        <item name="windowSplashScreenBackground">@color/bendi_bleu_nuit</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/benditv_splash</item>
         <item name="postSplashScreenTheme">@style/Theme.BendiTV</item>
     </style>
 

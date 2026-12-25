@@ -49,6 +49,7 @@
     <color name="video_warning">#FFC857</color>
     <!-- Identité -->
     <color name="benditv_fond">#050505</color>
+    <color name="bendi_bleu_nuit">#080D36</color>
     <color name="benditv_surface">#121213</color>
     <color name="benditv_texte">#FFFFFF</color>
     <color name="benditv_texte_secondaire">#B4B4B9</color>

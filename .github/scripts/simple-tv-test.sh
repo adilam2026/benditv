@@ -59,7 +59,7 @@ for f in out/real/*.mp4; do adb push "$f" /data/local/tmp/real/ >/dev/null; done
 adb shell chmod -R 755 /data/local/tmp/real
 t SimpleModeTest#setup >/dev/null && setauto true true >/dev/null && echo "3.3 : mode Récepteur configuré" || echo "3.3 : configuration du mode Récepteur incomplète"
 adb shell am force-stop "$APP"
-adb install -r out/cur.apk >/dev/null && ok "3.4.1 installée par-dessus la 3.3.1" || ko "mise à jour vers la 3.4.1"
+adb install -r out/cur.apk >/dev/null && ok "3.4.2 installée par-dessus la 3.3.1" || ko "mise à jour vers la 3.4.2"
 check '[ "$(vcode)" = "11" ]' "versionCode 11 après la mise à jour (même identifiant, même clé)"
 adb install -r out/test-cur.apk >/dev/null
 t UpgradeTest#verify && ok "après mise à jour : playlist, favori et position de reprise conservés" || ko "données conservées après mise à jour"

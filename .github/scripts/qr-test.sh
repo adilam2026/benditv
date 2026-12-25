@@ -30,7 +30,7 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
 adb shell pm list packages | grep -i webview || echo "INFO : aucun paquet WebView listé"
 
-adb install out/cur.apk >/dev/null && ok "version testée (3.4.1) installée" || ko "installation"
+adb install out/cur.apk >/dev/null && ok "version testée (3.4.2) installée" || ko "installation"
 adb install out/test-cur.apk >/dev/null || ko "installation des tests"
 
 t xtreamFilmsLents && ok "Xtream (3 000 chaînes, films qui répondent en 35 s) : « Playlist ajoutée » sur le téléphone dès que le direct est prêt, films et séries chargés ensuite sur la TV" || ko "Xtream avec films lents"

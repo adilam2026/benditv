@@ -514,9 +514,21 @@ class PairingActivity : AppCompatActivity() {
         out.flush()
     }
 
+    /**
+     * En-tête du portail : logo Bendi validé (icône et lettrage « Bendi TV ») sur bandeau bleu nuit.
+     * L'image est intégrée à la page (aucune ressource externe, rien ne sort du Wi-Fi local).
+     */
+    private val brandHeader: String by lazy {
+        val b64 = runCatching {
+            resources.openRawResource(R.drawable.benditv_logotype).use { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
+        }.getOrNull()
+        if (b64 == null) "<header class=\"brand\"><h1>Bendi <span class=\"tv\">TV</span></h1></header>"
+        else "<header class=\"brand\"><img src=\"data:image/png;base64,$b64\" alt=\"Bendi TV\"></header>"
+    }
+
     private fun page(message: String, back: Boolean = false) = """
         <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>BendiTV</title><style>$CSS</style></head><body><main><h1>BendiTV</h1><p>${esc(message)}</p>
+        <title>BendiTV</title><style>$CSS</style></head><body><main>$brandHeader<p>${esc(message)}</p>
         ${if (back) "<p><a href=\"/$token\">Revenir au formulaire</a></p>" else ""}</main></body></html>
     """.trimIndent()
 
@@ -530,7 +542,7 @@ class PairingActivity : AppCompatActivity() {
         return """
         <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>BendiTV · Ajouter une playlist</title><style>$CSS</style></head><body><main>
-        <h1>BendiTV</h1>
+        $brandHeader
         <section id="formbox"${if (progress) " hidden" else ""}>
         <p class="dim">Ajoute ta playlist sur la TV. BendiTV est un lecteur : il ne fournit aucune chaîne.</p>
         <form id="f" method="post" action="/$token" onsubmit="return go(event)">
@@ -654,6 +666,8 @@ class PairingActivity : AppCompatActivity() {
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
         private const val CSS = "body{margin:0;background:#0B0B0C;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
+            ".brand{margin:-22px -22px 18px;padding:18px 22px;background:linear-gradient(180deg,#121A5A,#080D36);border-bottom:1px solid #1E2670}" +
+            ".brand img{height:58px;width:auto;display:block}.brand h1{margin:0}.brand .tv{color:#E3131E}" +
             "h1{color:#FFFFFF;letter-spacing:-.3px;font-size:24px}.dim{color:#A9A9AE}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
             "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#E3131E}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
             "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#E3131E;" +

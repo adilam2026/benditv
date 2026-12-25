@@ -41,3 +41,39 @@ run recette34
 adb logcat -d -s System.out:I | grep "BENDITV" | sed 's/^.*BENDITV/BENDITV/' > out/journal.txt || true
 grep -E "3\.4|FOCUS" out/journal.txt || true
 adb pull /data/local/tmp/shots out/shots >/dev/null
+
+# --- Nouveau logo Bendi (3.4.2) : démarrage, accueil, lanceur du système, portail web du QR ---
+echo "== Logo Bendi =="
+S=/data/local/tmp/shots
+adb shell am force-stop $APP
+adb shell "am start -n $APP/.ui.home.HomeActivity >/dev/null; for i in 1 2 3 4 5 6; do screencap -p $S/logo-demarrage-\$i.png; done"
+sleep 7; adb shell screencap -p $S/logo-accueil.png
+adb shell input keyevent KEYCODE_HOME; sleep 5; adb shell screencap -p $S/logo-lanceur.png
+if adb shell pm list features | grep -q leanback; then
+  echo "lanceur Android TV capturé"
+else
+  adb shell input swipe 540 1900 540 500 400; sleep 3; adb shell screencap -p $S/logo-lanceur-applis.png
+fi
+adb shell am start -n $APP/.ui.pairing.PairingActivity >/dev/null; sleep 5
+adb shell screencap -p $S/logo-ecran-qr.png
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true
+U="$(adb shell cat /sdcard/u.xml | tr -d '\r' | grep -o 'http://[0-9.]*:[0-9]*/[0-9a-f]*' | head -1)"
+if [ -n "$U" ]; then
+  PORT="$(echo "$U" | sed 's#http://[0-9.]*:\([0-9]*\)/.*#\1#')"; PTH="${U#http://*/}"
+  adb forward tcp:18080 tcp:$PORT >/dev/null
+  curl -s -m 10 "http://127.0.0.1:18080/$PTH" > out/portail.html || true
+  echo "portail : $(wc -c < out/portail.html) octets, logo intégré : $(grep -c 'data:image/png;base64' out/portail.html)"
+  CH="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+  if [ -n "$CH" ]; then
+    "$CH" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=2.625 --window-size=412,915 \
+      --screenshot="$PWD/out/logo-portail-web.png" "file://$PWD/out/portail.html" >/dev/null 2>&1 || true
+  fi
+  rm -f out/portail.html
+else
+  echo "adresse du portail introuvable à l'écran"
+fi
+adb shell am force-stop $APP
+adb pull /data/local/tmp/shots out/shots >/dev/null
+D=out/shots; [ -d out/shots/shots ] && D=out/shots/shots
+[ -f out/logo-portail-web.png ] && cp out/logo-portail-web.png "$D/"
+ls "$D" | grep logo || true

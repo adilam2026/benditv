@@ -12,9 +12,9 @@ import ma.laplateforme.benditv.R
 import kotlin.math.max
 
 /**
- * Logo BendiTV validé par Adil (vectoriel, net à toutes les tailles) : grand triangle rouge,
- * « B » qui déborde, lettrage brun encre pour fond clair. [withWordmark] à faux n'affiche
- * que le symbole (icône).
+ * Logo de l'écosystème Bendi validé par Adil le 25/12/2026 : B blanc sur fond bleu nuit,
+ * télévision et courbe lumineuse rouges, lettrage « Bendi TV » pour fond sombre.
+ * [withWordmark] à faux n'affiche que le symbole (icône).
  *
  * [progress] de 0 à 1 : le symbole apparaît, puis le lettrage se révèle de gauche à droite.
  */
@@ -24,7 +24,7 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
         set(value) { field = value.coerceIn(0f, 1f); invalidate() }
 
     private val logo: Drawable = ContextCompat.getDrawable(
-        context, if (withWordmark) R.drawable.benditv_logo_sombre else R.drawable.benditv_icone_premier_plan,
+        context, if (withWordmark) R.drawable.benditv_logotype else R.drawable.benditv_symbole,
     )!!.mutate()
 
     /** Rapport largeur / hauteur du dessin vectoriel. */
@@ -55,8 +55,8 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
             logo.draw(canvas)
             return
         }
-        // Symbole (environ le premier quart du dessin) en fondu, puis lettrage révélé.
-        val symbol = dw * 0.27f
+        // Symbole (les 41 % de gauche du dessin) en fondu, puis lettrage révélé.
+        val symbol = dw * 0.41f
         val a = (p / 0.35f).coerceIn(0f, 1f)
         val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
         canvas.save()
