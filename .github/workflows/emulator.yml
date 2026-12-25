@@ -23,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 3.3 (version 9) et 3.3.1 (version 10) signés avec une clé jetable
+      - name: APK 3.4.0 (version 11) et 3.4.1 (version 12) signés avec une clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -34,14 +34,14 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 9 = le code exact de la 3.3 publiée (commit 9f4736f),
-          # version 10 = le code de cette branche : on teste la vraie mise à jour 3.3 -> 3.3.1.
-          git fetch --no-tags --depth=1 origin 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
-          git worktree add "$RUNNER_TEMP/v5" 2ba03e3005f6b4f5ca07fbf8915d944eca3a3aee
-          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest)
+          # Version 11 = le code exact de la 3.4.0 publiée (commit 54e8847),
+          # version 12 = le code de cette branche : on teste la vraie mise à jour 3.4.0 -> 3.4.1.
+          git fetch --no-tags --depth=1 origin 54e8847cb2913768c5218ef4ede11a50b6c1ca89
+          git worktree add "$RUNNER_TEMP/v5" 54e8847cb2913768c5218ef4ede11a50b6c1ca89
+          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/release/app-release.apk out/v5.apk
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=12 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
