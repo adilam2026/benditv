@@ -161,6 +161,9 @@ class ZapApp : Application(), ImageLoaderFactory {
                 if (r.ok && epg.hasEpg(after)) epg.refresh(current.id)
                 return@launch
             }
+            // Un import tourne déjà (premier import par QR, par exemple) : celui qui l'a lancé charge le guide
+            // à la fin. Une seule demande au fournisseur à la fois, rien n'est demandé en double.
+            if (catalog.isRefreshing(current.id)) return@launch
             if (catalog.vodNeedsRetry(current, now)) catalog.refreshVod(current.id)
             val after = catalog.source(current.id) ?: return@launch
             if (epg.hasEpg(after) && now - after.epgRefreshAt > EpgRepository.STALE_EPG_MS) epg.refresh(src.id)
