@@ -21,7 +21,7 @@ import ma.laplateforme.benditv.ui.vod.VodPlayerActivity
  * Avant Android 15 et sur les box Android TV (pas de barres système) : aucun changement.
  */
 object SystemBars {
-    private val fullScreen = setOf(
+    private val fullScreen: Set<Class<*>> = setOf(
         PlayerActivity::class.java, VodPlayerActivity::class.java,
         VlcPlayerActivity::class.java, SimpleTvActivity::class.java,
     )
@@ -30,7 +30,7 @@ object SystemBars {
         if (Build.VERSION.SDK_INT < 35) return
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (activity.javaClass in fullScreen) return
+                if (fullScreen.contains(activity.javaClass as Class<*>)) return
                 activity.findViewById<View>(android.R.id.content)?.let { pad(it) }
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
