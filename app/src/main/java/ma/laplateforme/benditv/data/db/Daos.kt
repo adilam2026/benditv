@@ -413,14 +413,16 @@ interface SeenDao {
     )
     suspend fun newVod(s: Long, g: Int, kind: Int, code: String, since: Long, limit: Int): List<VodRow>
 
+    // « + 0 » et CROSS JOIN : la recherche de chaque chaîne dans l'autre import passe par l'index de la clé.
+    // Sans cela SQLite parcourait tout l'import pour chaque chaîne (8 000 x 8 000 lignes, 2 minutes sur émulateur).
     @Query(
         "SELECT COUNT(*) FROM channels a WHERE a.sourceId = :s AND a.generation = :oldGen AND NOT EXISTS " +
-            "(SELECT 1 FROM channels b WHERE b.sourceId = :s AND b.generation = :newGen AND b.channelKey = a.channelKey)"
+            "(SELECT 1 FROM channels b WHERE b.sourceId = :s AND b.generation + 0 = :newGen AND b.channelKey = a.channelKey)"
     )
     suspend fun removedChannels(s: Long, oldGen: Int, newGen: Int): Int
 
     @Query(
-        "SELECT COUNT(*) FROM channels a INNER JOIN channels b ON b.sourceId = a.sourceId AND b.channelKey = a.channelKey AND b.generation = :newGen " +
+        "SELECT COUNT(*) FROM channels a CROSS JOIN channels b ON b.sourceId = a.sourceId AND b.channelKey = a.channelKey AND b.generation + 0 = :newGen " +
             "WHERE a.sourceId = :s AND a.generation = :oldGen AND (a.name != b.name OR a.groupTitle != b.groupTitle OR IFNULL(a.logo, '') != IFNULL(b.logo, ''))"
     )
     suspend fun changedChannels(s: Long, oldGen: Int, newGen: Int): Int

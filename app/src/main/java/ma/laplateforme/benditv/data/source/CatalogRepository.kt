@@ -402,8 +402,10 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val ts = if (firstLive) 0L else now
             var removed = 0; var changed = 0
             if (!firstLive && src.channelCount > 0) {
+                val tc = System.nanoTime()
                 removed = seen.removedChannels(sourceId, src.generation, newGen)
                 changed = seen.changedChannels(sourceId, src.generation, newGen)
+                diag.add("Comparaison des chaînes avec l'import précédent", true, (System.nanoTime() - tc) / 1_000_000)
             }
             val firstVod = result.vodDone && seen.count(sourceId, "m") == 0 && seen.count(sourceId, "s") == 0
             val vodTs = if (firstVod) 0L else now
