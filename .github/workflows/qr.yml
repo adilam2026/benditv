@@ -6,7 +6,7 @@ name: Ajout de playlist par QR code (émulateur Android TV)
 
 on:
   push:
-    branches: [test-qr]
+    branches: [test-qr, 'test-qr-*']
 
 permissions:
   contents: read
@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 30]
+        api: [30]
+        essai: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
