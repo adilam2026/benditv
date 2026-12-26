@@ -390,7 +390,8 @@ class PerfTest {
         val shown = SystemClock.elapsedRealtime() - start
         val content = if (waitFor(8000, 16) { hasContent() }) SystemClock.elapsedRealtime() - start else null
         var focusOk = false
-        instr.runOnMainSync { val f = top()?.currentFocus; focusOk = f != null && label(f)?.startsWith(t) == true }
+        val now = top()
+        instr.runOnMainSync { val f = now?.currentFocus; focusOk = f != null && label(f)?.startsWith(t) == true }
         return Triple(shown, content, focusOk)
     }
 
