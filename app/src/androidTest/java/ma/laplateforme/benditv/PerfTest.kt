@@ -533,12 +533,14 @@ class PerfTest {
                 report("émulateur | touche dans la grille des films pendant une actualisation", keys)
                 // Garder le focus jusqu'à la fin de l'actualisation : il ne doit pas sauter.
                 var before: String? = null
-                instr.runOnMainSync { before = top()?.currentFocus?.let { label(it) } }
+                val ta = top()
+                instr.runOnMainSync { before = ta?.currentFocus?.let { label(it) } }
                 runBlocking { job.await() }
                 Thread.sleep(3000)
                 var after: String? = null; var inGrid = false
+                val tb = top()
                 instr.runOnMainSync {
-                    val f = top()?.currentFocus
+                    val f = tb?.currentFocus
                     after = f?.let { label(it) }
                     var p = f?.parent
                     while (p != null && p !is RecyclerView) p = p.parent
