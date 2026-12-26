@@ -1079,7 +1079,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val r = Background.low { importXtreamVodImpl(src, vodGen, prog, diag, writer, plan) }
             diag.add(
                 "Titres, genres et années (analyse des noms, ${Background.analysisThreads} cœur${if (Background.analysisThreads > 1) "s" else ""})",
-                true, writer.prepareMs, plan.written,
+                true, writer.prepareMs, if (plan.diff) plan.written else writer.written,
                 if (plan.diff) "Seuls les titres ajoutés ou modifiés sont analysés" else null,
             )
             diag.add(
