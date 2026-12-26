@@ -260,7 +260,7 @@ class StoreCaptureTest {
         shot("02-direct-bouquets")
         if (clickText("Cinéma")) shot("03-direct-chaines-guide", 1500)
         open(Intent(app, MainActivity::class.java), 5000)
-        if (clickText("Favoris")) shot("04-favoris", 1500)
+        if (clickText("Mes chaînes favorites")) shot("04-favoris", 1500)
 
         val rows = app.catalog.rows(src, ChannelFilter.ALL)
         rows.firstOrNull { it.name == "Démo Cinéma" }?.let { live ->

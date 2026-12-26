@@ -61,8 +61,24 @@ def api(params):
     return json.loads(get(API + "?" + urllib.parse.urlencode(params)))
 
 
-def find_video(queries):
-    for q in queries:
+MUST = {"sintel": "sintel", "bbb": "big buck bunny", "tos": "tears of steel", "ed": "elephants dream",
+        "cosmos": "cosmos laundromat", "spring": "spring", "sprite": "sprite fright", "charge": "charge",
+        "agent": "agent 327", "coffee": "coffee run", "wingit": "wing it", "hero": "hero", "caminandes": "caminandes"}
+
+
+def find_video(fid, queries):
+    """Vidéo Commons du film : le titre du fichier doit contenir le nom du film (pas une autre vidéo trouvée par la recherche)."""
+    for rnd in range(3):
+        for q in queries:
+            name, vi = find_once(fid, q)
+            if vi:
+                return name, vi
+        time.sleep(45 * (rnd + 1))
+    return None, None
+
+
+def find_once(fid, q):
+    for q in [q]:
         try:
             d = api({"action": "query", "generator": "search", "gsrnamespace": "6", "gsrsearch": q + " filetype:video",
                      "gsrlimit": "10", "prop": "videoinfo", "viprop": "url|size|derivatives|mime", "viurlwidth": "1280"})
@@ -71,7 +87,8 @@ def find_video(queries):
         pages = sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
         for p in pages:
             vi = (p.get("videoinfo") or [None])[0]
-            if vi and vi.get("width", 0) >= 1000:
+            norm = p.get("title", "").lower().replace("_", " ")
+            if vi and vi.get("width", 0) >= 1000 and MUST[fid] in norm and "making of" not in norm and "trailer" not in norm:
                 print(f"  {q} -> {p['title']}")
                 return p["title"], vi
     return None, None
@@ -85,7 +102,7 @@ def font(path, size):
 
 
 def frame_at(vi, sec, dst):
-    """Image du film à la seconde voulue : extraite du flux vidéo par ffmpeg, sinon vignette Commons."""
+    """Image du film à la seconde voulue, extraite du flux vidéo par ffmpeg (jamais une vignette tierce)."""
     derivs = sorted(vi.get("derivatives") or [], key=lambda x: x.get("height", 0))
     pick = next((x for x in derivs if 480 <= x.get("height", 0) <= 1080), derivs[-1] if derivs else None)
     for src in ([pick["src"]] if pick else []) + [vi.get("url", "")]:
@@ -97,19 +114,6 @@ def frame_at(vi, sec, dst):
             if os.path.exists(dst) and os.path.getsize(dst) > 8000:
                 return True
             time.sleep(10 * (k + 1))
-    thumb = vi.get("thumburl", "")
-    urls = []
-    if "px--" in thumb:
-        urls.append(thumb.replace("px--", f"px-seek%3D{sec}-"))
-    urls.append(thumb)
-    for u in urls:
-        try:
-            data = get(u)
-            if len(data) > 8000:
-                open(dst, "wb").write(data)
-                return True
-        except Exception as e:
-            print(f"  image {u[:80]}… : {e}")
     return False
 
 
@@ -183,7 +187,7 @@ credits = []
 videos = {}
 drawn = []
 for fid, (title, queries, sec) in FILMS.items():
-    name, vi = find_video(queries)
+    name, vi = find_video(fid, queries)
     frame = None
     if vi:
         frame = os.path.join(TMP, fid + ".jpg")
