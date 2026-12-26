@@ -42,17 +42,18 @@ CHANNELS = {
 TINTS = [(30, 60, 160), (150, 30, 60), (20, 110, 120), (120, 70, 20), (80, 40, 140), (30, 120, 70), (160, 60, 30)]
 
 
-def get(url, tries=4):
+def get(url, tries=7):
     for k in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90) as r:
                 data = r.read()
-            time.sleep(1.0)
+            time.sleep(2.0)
             return data
-        except Exception:
+        except Exception as e:
             if k == tries - 1:
                 raise
-            time.sleep(4 * (k + 1))
+            # Wikimedia limite le débit (429) : attendre nettement plus longtemps avant de réessayer.
+            time.sleep((20 if "429" in str(e) else 5) * (k + 1))
 
 
 def api(params):
@@ -84,7 +85,18 @@ def font(path, size):
 
 
 def frame_at(vi, sec, dst):
-    """Image du film à la seconde voulue (vignette Commons « seek »), sinon l'image par défaut."""
+    """Image du film à la seconde voulue : extraite du flux vidéo par ffmpeg, sinon vignette Commons."""
+    derivs = sorted(vi.get("derivatives") or [], key=lambda x: x.get("height", 0))
+    pick = next((x for x in derivs if 480 <= x.get("height", 0) <= 1080), derivs[-1] if derivs else None)
+    for src in ([pick["src"]] if pick else []) + [vi.get("url", "")]:
+        if not src:
+            continue
+        for k in range(3):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-user_agent", UA["User-Agent"], "-ss", str(sec), "-i", src,
+                            "-frames:v", "1", "-q:v", "2", dst], check=False, timeout=180)
+            if os.path.exists(dst) and os.path.getsize(dst) > 8000:
+                return True
+            time.sleep(10 * (k + 1))
     thumb = vi.get("thumburl", "")
     urls = []
     if "px--" in thumb:
@@ -169,6 +181,7 @@ def logo(cid, word, k):
 
 credits = []
 videos = {}
+drawn = []
 for fid, (title, queries, sec) in FILMS.items():
     name, vi = find_video(queries)
     frame = None
@@ -183,6 +196,8 @@ for fid, (title, queries, sec) in FILMS.items():
         im = Image.open(frame).convert("RGB")
         im.resize((1280, int(1280 * im.height / im.width)), Image.LANCZOS).save(os.path.join(OUT, "backdrop-sintel.jpg"), quality=90)
     print(f"{'OK' if frame else 'DESSINÉE'} affiche {fid}")
+    if not frame:
+        drawn.append(fid)
 
 if "bbb" in videos:
     clip(videos["bbb"], "demo-a.mp4", 60)
@@ -202,6 +217,8 @@ for fid, vi in videos.items():
     m3u.append(src)
 with open(os.path.join(OUT, "..", "demo.m3u"), "w") as c:
     c.write("\n".join(m3u) + "\n")
+with open(os.path.join(OUT, "..", "affiches-dessinees.txt"), "w") as c:
+    c.write("\n".join(drawn) + ("\n" if drawn else ""))
 with open(os.path.join(OUT, "credits.txt"), "w") as c:
     c.write("\n".join(credits) + "\n")
 subprocess.run(["rm", "-rf", TMP])

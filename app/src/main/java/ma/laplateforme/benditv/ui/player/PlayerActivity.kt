@@ -207,6 +207,10 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         nowText = findViewById(R.id.nowText)
         nextText = findViewById(R.id.nextText)
         errorPanel = findViewById(R.id.errorPanel)
+        // Téléphone en portrait : les trois boutons d'erreur ne tiennent pas sur une ligne (texte coupé lettre par lettre).
+        if (resources.configuration.screenWidthDp < 600) {
+            findViewById<android.widget.LinearLayout>(R.id.errorButtons).orientation = android.widget.LinearLayout.VERTICAL
+        }
         errorTitle = findViewById(R.id.errorTitle)
         errorMessage = findViewById(R.id.errorMessage)
         btnFav = findViewById(R.id.btnFav)

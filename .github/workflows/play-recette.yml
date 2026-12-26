@@ -60,11 +60,28 @@ jobs:
           rm -f "$ZAPTV_KEYSTORE_PATH"
           ls -la out
 
+      - name: Catalogue de démonstration en cache
+        id: storecache
+        uses: actions/cache@v4
+        with:
+          path: |
+            store-cache
+          key: store-assets-${{ hashFiles('.github/scripts/store-assets.py') }}
+
       - name: Catalogue de démonstration (Blender Foundation, CC BY)
         run: |
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core dnsutils >/dev/null 2>&1 || true
           pip install -q pillow || true
-          python3 .github/scripts/store-assets.py out/store || true
+          if [ -f store-cache/store/demo-a.mp4 ] && [ -f store-cache/store/demo-b.mp4 ]; then
+            echo "Catalogue repris du cache"; mkdir -p out; cp -r store-cache/store out/store; cp store-cache/demo.m3u out/ || true
+          else
+            # Les deux émulateurs ne doivent pas interroger Wikimedia en même temps (limite de débit).
+            if [ "${{ matrix.name }}" = "tv-android14" ]; then sleep 150; fi
+            python3 .github/scripts/store-assets.py out/store || true
+            if [ -f out/store/demo-a.mp4 ] && [ -f out/store/demo-b.mp4 ] && [ "$(wc -l < out/affiches-dessinees.txt 2>/dev/null || echo 99)" -le 2 ]; then
+              rm -rf store-cache; mkdir -p store-cache; cp -r out/store store-cache/store; cp out/demo.m3u store-cache/ || true
+            fi
+          fi
           cat out/store/credits.txt || true
 
       - name: Adresse de support (enregistrements MX et SPF)

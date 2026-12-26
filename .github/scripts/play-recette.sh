@@ -24,6 +24,8 @@ if adb root >/dev/null 2>&1; then
   sleep 8
 fi
 adb shell settings put system screen_off_timeout 1800000
+# Message système « Affichage en plein écran » du premier lancement du lecteur : déjà confirmé, comme sur un appareil utilisé.
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 adb shell svc power stayon true
 
 echo "== 1. Mise à jour 3.5.0 -> 3.6.0 =="

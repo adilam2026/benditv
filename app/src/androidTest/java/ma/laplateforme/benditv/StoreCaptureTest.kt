@@ -108,7 +108,12 @@ class StoreCaptureTest {
 
     private fun typeInSearch(text: String) {
         val a = top() ?: return
-        instr.runOnMainSync { (findView(a.window.decorView) { it is EditText } as? EditText)?.setText(text) }
+        instr.runOnMainSync {
+            val e = findView(a.window.decorView) { it is EditText } as? EditText
+            e?.setText(text)
+            // Capture sans clavier : on le referme, comme un utilisateur qui consulte les résultats.
+            e?.let { (a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0) }
+        }
         Thread.sleep(2500)
         instr.waitForIdleSync()
     }
