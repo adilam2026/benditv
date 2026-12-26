@@ -135,7 +135,7 @@ class StoreCaptureTest {
         return Uri.fromFile(f).toString()
     }
 
-    private val source get() = app.catalog.allSources().first { it.name == DEMO }
+    private suspend fun source() = app.catalog.allSources().first { it.name == DEMO }
 
     // ------------------------------------------------------------------ 1. catalogue de démonstration
 
@@ -245,7 +245,7 @@ class StoreCaptureTest {
     @Test
     fun shots() = runBlocking {
         Thread.sleep(1500)
-        val src = source
+        val src = source()
         val tv = Device.isTv(app)
 
         open(Intent(app, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true), 7000)
@@ -295,7 +295,7 @@ class StoreCaptureTest {
     @Test
     fun checks() = runBlocking {
         Thread.sleep(1500)
-        val src = source
+        val src = source()
         var bad = 0
         fun insets(label: String) {
             val a = top() ?: run { println("BENDITV BARRES $label : écran absent"); bad++; return }
@@ -360,7 +360,7 @@ class StoreCaptureTest {
     fun receiver() = runBlocking {
         Thread.sleep(1500)
         if (!Device.isTv(app)) { println("BENDITV Récepteur : appareil non TV, sauté"); return@runBlocking }
-        val src = source
+        val src = source()
         val rows = app.catalog.rows(src, ChannelFilter.ALL)
         val mode = SimpleMode.get(app)
         mode.channels = listOf("Démo Cinéma", "Démo Animation", "Démo Nature", "Démo Musique", "Démo Kids", "Démo Sport", "Démo Info")
