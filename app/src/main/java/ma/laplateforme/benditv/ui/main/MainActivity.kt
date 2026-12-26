@@ -633,9 +633,16 @@ class MainActivity : AppCompatActivity() {
         val root = channelsColumn.parent as? LinearLayout ?: return
         val d = resources.displayMetrics.density
         channelsColumn.layoutParams = (channelsColumn.layoutParams as LinearLayout.LayoutParams).apply { width = (420 * d).toInt(); weight = 0f }
+        val view = PlayerView(this).apply {
+            useController = false
+            isFocusable = false
+            setShutterBackgroundColor(0xFF000000.toInt())
+            setKeepContentOnPlayerReset(false)
+        }
         val frame = FrameLayout(this).apply {
             setBackgroundResource(R.drawable.bg_card)
             setPadding((2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
+            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         val title = TextView(this).apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text))
@@ -662,22 +669,8 @@ class MainActivity : AppCompatActivity() {
             addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * d).toInt() })
         }
         root.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = (22 * d).toInt() })
+        previewView = view
         previewTitle = title
-        // Le lecteur de l'aperçu est créé juste après le premier affichage de l'onglet : la colonne est
-        // déjà à sa place (même mise en page), seul l'objet lecteur, coûteux à construire, arrive ensuite.
-        android.view.Choreographer.getInstance().postFrameCallback {
-            handler.post {
-                if (isDestroyed || previewView != null) return@post
-                val view = PlayerView(this).apply {
-                    useController = false
-                    isFocusable = false
-                    setShutterBackgroundColor(0xFF000000.toInt())
-                    setKeepContentOnPlayerReset(false)
-                }
-                frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                previewView = view
-            }
-        }
     }
 
     private fun schedulePreview(row: ChannelRow) {
