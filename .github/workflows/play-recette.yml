@@ -1,0 +1,105 @@
+name: Recette Google Play (téléphone Android 16, TV Android 14)
+
+# Recette de la version Google Play sur émulateur. Ce ne sont pas des tests sur la Mi Box.
+# APK signés avec une clé jetable créée pour l'occasion : jamais publiés ni destinés à la famille.
+# Catalogue de démonstration : chaînes inventées « Démo … » et films libres de la Blender Foundation (CC BY).
+
+on:
+  push:
+    branches: [v36-play, test-play]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recette:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: telephone-android16
+            api: 36
+            target: google_apis
+            arch: x86_64
+            profile: pixel_7
+          - name: tv-android14
+            api: 34
+            target: android-tv
+            arch: x86
+            profile: tv_1080p
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK 3.5.0 (code 15) et 3.6.0 (code 16), clé jetable
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/jetable.p12"
+          export ZAPTV_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$ZAPTV_KEYSTORE_PASSWORD"
+          export ZAPTV_KEY_PASSWORD="$ZAPTV_KEYSTORE_PASSWORD" ZAPTV_KEY_ALIAS=jetable
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ZAPTV_KEYSTORE_PATH" -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
+            -dname "CN=Test emulateur" >/dev/null 2>&1
+          mkdir -p out
+          X86=""; [ "${{ matrix.arch }}" = "x86" ] && X86="-PabiX86"
+          # Code exact de la 3.5.0 publiée (commit d586b94).
+          git fetch --no-tags --depth=1 origin d586b94e54c9fcfa4c9c7e9fafc60d9b45ad6625 || git fetch --no-tags origin publication
+          git worktree add "$RUNNER_TEMP/old" d586b94e54c9fcfa4c9c7e9fafc60d9b45ad6625
+          (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=15 assembleRelease assembleReleaseAndroidTest)
+          cp "$RUNNER_TEMP/old"/app/build/outputs/apk/release/app-release.apk out/old.apk
+          cp "$RUNNER_TEMP/old"/app/build/outputs/apk/androidTest/release/*.apk out/test-old.apk
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=16 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/new.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/test-new.apk
+          rm -f "$ZAPTV_KEYSTORE_PATH"
+          ls -la out
+
+      - name: Catalogue de démonstration (Blender Foundation, CC BY)
+        run: |
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core dnsutils >/dev/null 2>&1 || true
+          pip install -q pillow || true
+          python3 .github/scripts/store-assets.py out/store || true
+          cat out/store/credits.txt || true
+
+      - name: Adresse de support (enregistrements MX et SPF)
+        if: matrix.name == 'telephone-android16'
+        run: |
+          echo "MX laplateforme.ma :"; dig +short MX laplateforme.ma || true
+          echo "SPF :"; dig +short TXT laplateforme.ma | grep -i spf || echo "aucun SPF"
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Émulateur ${{ matrix.name }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/play-recette.sh
+
+      - name: Captures (WebP sans perte, encodées dans le journal)
+        if: always()
+        run: |
+          sudo apt-get install -y -qq webp >/dev/null 2>&1 || true
+          D=out/shots; [ -d out/shots/shots ] && D=out/shots/shots
+          mkdir -p wp
+          for f in "$D"/*.png; do [ -f "$f" ] && cwebp -quiet -lossless -z 6 "$f" -o "wp/$(basename "${f%.png}").webp"; done
+          cp out/journal.txt wp/ 2>/dev/null || true
+          tar cf captures.tar wp
+          ls -la wp; du -h captures.tar
+          echo "DEBUT_CAPTURES_${{ matrix.name }}"
+          base64 -w 100 captures.tar
+          echo "FIN_CAPTURES_${{ matrix.name }}"
