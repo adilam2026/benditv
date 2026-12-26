@@ -41,6 +41,7 @@ class ZapApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         ma.laplateforme.benditv.util.CrashLog.install(this)
+        ma.laplateforme.benditv.data.source.Background.install(this)
         Crypto.init(this)
         db = ZapDatabase.create(this)
         prefs = AppPrefs(this)
@@ -147,6 +148,14 @@ class ZapApp : Application(), ImageLoaderFactory {
             val hours = user.autoRefreshHours
             val due = hours >= 0 && (hours == 0 || now - current.lastRefreshAt > hours * 3600_000L)
             if (due && !catalog.isRefreshing(current.id)) {
+                // L'écran d'accueil et la lecture d'abord : l'actualisation automatique attend quelques
+                // secondes après l'ouverture, et la fin d'une lecture en cours (au plus 10 minutes).
+                kotlinx.coroutines.delay(AUTO_REFRESH_DELAY_MS)
+                var waited = 0L
+                while (ma.laplateforme.benditv.data.source.Background.playing && waited < 10 * 60_000L) {
+                    kotlinx.coroutines.delay(5_000); waited += 5_000
+                }
+                if (catalog.isRefreshing(current.id)) return@launch
                 val r = catalog.refresh(current.id)
                 val after = catalog.source(current.id) ?: return@launch
                 if (r.ok && epg.hasEpg(after)) epg.refresh(current.id)
@@ -175,6 +184,9 @@ class ZapApp : Application(), ImageLoaderFactory {
     }
 
     companion object {
+        /** Délai entre l'ouverture de l'appli et l'actualisation automatique (le premier écran passe avant). */
+        const val AUTO_REFRESH_DELAY_MS = 6_000L
+
         fun get(context: Context): ZapApp = context.applicationContext as ZapApp
 
         /** Vrai une fois la playlist choisie pendant ce lancement (le sélecteur ne s'affiche qu'une fois). */

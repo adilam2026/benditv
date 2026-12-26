@@ -332,15 +332,8 @@ class PairingActivity : AppCompatActivity() {
         current = imp
         val r = app.catalog.awaitLive(imp) { _, _ -> renderTvSteps() }
         if (!r.ok) return fail(r.message.removePrefix("Échec de l'actualisation : "))
-        // Films et séries : on attend la fin (étape 7) tant que le serveur avance, dans une limite raisonnable.
-        // Au-delà, la configuration est terminée sur le direct et les films continuent sur la TV.
-        val liveAt = System.currentTimeMillis()
-        while (!imp.finished.isCompleted) {
-            val now = System.currentTimeMillis()
-            if (now - imp.progressAt > VOD_STALL_MS || now - liveAt > VOD_WAIT_MS) break
-            renderTvSteps()
-            delay(700)
-        }
+        // Le direct est prêt : la configuration se termine ici (3.5). Les films et séries continuent sur la TV,
+        // en arrière-plan, sans bloquer ni le téléphone ni la navigation.
         val src = app.catalog.source(id)
         val name = src?.name ?: form.name
         val end = if (imp.finished.isCompleted) imp.finished.await() else null
@@ -358,7 +351,8 @@ class PairingActivity : AppCompatActivity() {
         message = "$name\n$summary"
         state = "ok"
         done = true
-        src?.let { s -> if (app.epg.hasEpg(s)) app.appScope.launch { app.epg.refresh(id) } }
+        // Guide des programmes après les films et séries : une seule connexion au fournisseur à la fois.
+        src?.let { s -> if (app.epg.hasEpg(s)) app.appScope.launch { imp.finished.await(); app.epg.refresh(id) } }
         showReady(id, name, src?.expiresAt ?: 0, src?.maxConnections ?: 0, src?.privateAccess == true, summary, if (end == null) id else null)
     }
 
@@ -657,10 +651,6 @@ class PairingActivity : AppCompatActivity() {
 
     companion object {
         private const val SAVE_TIMEOUT_MS = 20_000L
-        /** Films et séries sans aucun progrès pendant ce délai : la configuration se termine sur le direct. */
-        private const val VOD_STALL_MS = 90_000L
-        /** Attente maximale des films et séries avant d'annoncer la réussite (ils continuent ensuite sur la TV). */
-        private const val VOD_WAIT_MS = 4 * 60_000L
         const val SUCCESS = "Playlist ajoutée avec succès. Vous pouvez maintenant utiliser BendiTV sur votre télévision."
         private val PIN_RE = Regex("^[0-9]{4}$")
         private const val PORT = 8765

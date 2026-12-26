@@ -352,7 +352,8 @@ class AddPlaylistActivity : AppCompatActivity() {
             }
             createdId = id
             chosenPin = null
-            app.catalog.source(id)?.let { src -> if (app.epg.hasEpg(src)) app.appScope.launch { app.epg.refresh(id) } }
+            // Guide après les films et séries : une seule connexion au fournisseur à la fois.
+            app.catalog.source(id)?.let { src -> if (app.epg.hasEpg(src)) app.appScope.launch { imp.finished.await(); app.epg.refresh(id) } }
             showStep3()
         }
     }

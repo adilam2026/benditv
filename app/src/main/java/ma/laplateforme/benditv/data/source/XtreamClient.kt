@@ -32,6 +32,10 @@ class XtreamClient(server: String, private val username: String, private val pas
         val duration: String?, val releaseDate: String?, val backdrop: String?, val rating: String?,
     )
 
+    /** Mesures du dernier appel de liste (direct, films ou séries), pour le diagnostic du catalogue. */
+    @Volatile var lastStats: NetStats? = null
+        private set
+
     private fun api(action: String?, categoryId: String? = null): String = base.newBuilder()
         .addPathSegment("player_api.php")
         .addQueryParameter("username", username)
@@ -127,8 +131,11 @@ class XtreamClient(server: String, private val username: String, private val pas
 
     /** Parcourt les chaînes en direct une par une, sans tout charger en mémoire. */
     fun liveStreams(onError: () -> Unit, onStream: (LiveStream) -> Unit) {
+        val st = NetStats().also { lastStats = it }
+        val t0 = System.nanoTime()
         Http.open(api("get_live_streams")).use { resp ->
-            JsonReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8)).use { r ->
+            st.responseMs = (System.nanoTime() - t0) / 1_000_000
+            JsonReader(InputStreamReader(TimedInputStream(resp.body!!.byteStream(), st), Charsets.UTF_8)).use { r ->
                 if (r.peek() != JsonToken.BEGIN_ARRAY) {
                     throw SourceException.Format("Réponse Xtream inattendue pour la liste des chaînes.")
                 }
@@ -201,8 +208,11 @@ class XtreamClient(server: String, private val username: String, private val pas
      * [onItem] renvoie false pour un élément invalide (compté comme erreur).
      */
     private fun streamArray(action: String, categoryId: String?, onError: () -> Unit, onItem: (Map<String, String?>) -> Boolean): Boolean {
+        val st = NetStats().also { lastStats = it }
+        val t0 = System.nanoTime()
         Http.open(api(action, categoryId), slow = true).use { resp ->
-            JsonReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8)).use { r ->
+            st.responseMs = (System.nanoTime() - t0) / 1_000_000
+            JsonReader(InputStreamReader(TimedInputStream(resp.body!!.byteStream(), st), Charsets.UTF_8)).use { r ->
                 // Réponse vide ou autre chose qu'une liste : rien à lire, l'appelant le note dans le diagnostic.
                 val first = try { r.peek() } catch (_: java.io.EOFException) { return false }
                 if (first != JsonToken.BEGIN_ARRAY) return false

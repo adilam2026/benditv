@@ -11,7 +11,9 @@ import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.db.SourceEntity
+import ma.laplateforme.benditv.data.source.Device
 import ma.laplateforme.benditv.data.source.ImportDiag
+import ma.laplateforme.benditv.data.source.ImportHistory
 import ma.laplateforme.benditv.data.source.SourceType
 import ma.laplateforme.benditv.data.source.VodStatus
 import ma.laplateforme.benditv.ui.common.Nav
@@ -77,6 +79,7 @@ class CatalogDiagActivity : AppCompatActivity() {
         list.removeAllViews()
         list.addView(Ui.title(this, "Diagnostic du catalogue"))
         list.addView(Ui.text(this, "Ce que chaque playlist a réellement renvoyé lors de la dernière actualisation. Aucune adresse ni identifiant n'est affiché.", 14f, R.color.text_dim))
+        list.addView(Ui.text(this, "Mesures prises sur : ${Device.label}", 14f, R.color.text_dim, bold = true).apply { setPadding(0, Nav.dp(this@CatalogDiagActivity, 6), 0, 0) })
         if (all.isEmpty()) {
             list.addView(Ui.text(this, "Aucune playlist configurée.", 15f))
             return
@@ -104,7 +107,7 @@ class CatalogDiagActivity : AppCompatActivity() {
                 steps.forEachIndexed { i, st ->
                     sb.append("${i + 1}. ${if (st.ok) "✓" else "✗"} ${st.name}")
                     if (st.count != null) sb.append(" · ${Text.thousands(st.count)}")
-                    sb.append(" · ${if (st.ms >= 1000) String.format("%.1f s", st.ms / 1000.0) else "${st.ms} ms"}")
+                    if (st.ms >= 0) sb.append(" · ${if (st.ms >= 1000) String.format("%.1f s", st.ms / 1000.0) else "${st.ms} ms"}")
                     st.detail?.let { sb.append("\n    $it") }
                     sb.append('\n')
                 }
@@ -122,6 +125,13 @@ class CatalogDiagActivity : AppCompatActivity() {
                 )
             }
             list.addView(row)
+        }
+        val history = ImportHistory.read(this)
+        if (history.isNotEmpty()) {
+            list.addView(Ui.divider(this))
+            list.addView(Ui.section(this, "Historique des imports sur cet appareil"))
+            list.addView(Ui.text(this, "Pour comparer avant et après une mise à jour. Les mesures d'émulateur et de box physique sont toujours distinguées.", 13f, R.color.text_dim))
+            list.addView(Ui.text(this, history.asReversed().joinToString("\n") { "• " + ImportHistory.format(it) }, 13f, R.color.text_dim))
         }
         if (!focusPlaced) {
             // Première ouverture : le focus va dans le contenu, jamais sur un onglet de l'en-tête.

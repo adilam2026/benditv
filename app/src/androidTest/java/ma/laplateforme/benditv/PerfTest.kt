@@ -145,6 +145,26 @@ class PerfTest {
 
     private fun source() = runBlocking { app.catalog.allSources().first { it.name == NAME } }
 
+    /** Requête de comptage sur les films et séries en place de la playlist de mesure (paramètres : source, génération). */
+    private fun count(sql: String): Long {
+        val s = source()
+        val c = app.db.openHelper.readableDatabase.query(sql, arrayOf<Any>(s.id, s.vodGeneration))
+        return c.use { if (it.moveToFirst()) it.getLong(0) else -1 }
+    }
+
+    /** Aucun titre en double, aucun titre perdu, compteurs justes : vérifié après chaque actualisation. */
+    private fun integrity(label: String) {
+        val s = source()
+        val rows = count("SELECT COUNT(*) FROM vod WHERE sourceId = ? AND generation = ?")
+        val keys = count("SELECT COUNT(DISTINCT itemKey) FROM vod WHERE sourceId = ? AND generation = ?")
+        val others = app.db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM vod WHERE sourceId = ? AND generation != ?", arrayOf<Any>(s.id, s.vodGeneration))
+            .use { if (it.moveToFirst()) it.getLong(0) else -1 }
+        out("émulateur | contrôle après « $label » : $rows titres en base, $keys clés distinctes, ${s.movieCount + s.seriesCount} attendus, $others lignes d'une autre génération")
+        assertTrue("pas de doublon ($label)", rows == keys)
+        assertTrue("compteurs justes ($label)", rows == (s.movieCount + s.seriesCount).toLong())
+        assertTrue("aucune ligne orpheline ($label)", others == 0L)
+    }
+
     // ------------------------------------------------------------------ serveur Xtream fictif (port fixe)
 
     private class Fake(port: Int, val route: (path: String, q: Map<String, String>, sock: Socket) -> Unit) : Closeable {
@@ -222,7 +242,8 @@ class PerfTest {
             if (!first) w.write(",")
             first = false
             val y = 1970 + i % 55
-            val name = "${prefixes[i % prefixes.size]} - Le film numéro $i de l'été ${if (i % 9 == 0) arabe[i % arabe.size] else ""} ($y)"
+            var name = "${prefixes[i % prefixes.size]} - Le film numéro $i de l'été ${if (i % 9 == 0) arabe[i % arabe.size] else ""} ($y)"
+            if (variant == 1 && i % 1000 == 7) name += " version restaurée"
             w.write("""{"num":$i,"name":"${esc(name)}","title":"${esc(name)}","year":"$y","stream_type":"movie","stream_id":$i,""" +
                 """"stream_icon":"http://127.0.0.1:1/affiche/$i.jpg","rating":"${(i % 90) / 10.0}","rating_5based":${(i % 90) / 20.0},""" +
                 """"added":"${1600000000 + i * 1000L}","is_adult":0,"category_id":"$c","category_ids":[$c],"container_extension":"mp4","custom_sid":null,"direct_source":"","genre":"Drame, Action"}""")
@@ -328,16 +349,25 @@ class PerfTest {
                 val ms = SystemClock.elapsedRealtime() - rt; val cp = cpuMs() - rc
                 out("émulateur | actualisation $label : ${ms} ms, processeur ${cp} ms, mémoire max ${pk} Mo, résultat « ${r.message.take(90)} »")
                 diag("actualisation $label")
+                integrity(label)
             }
             refresh("sans changement")
             variant = 1
-            refresh("avec changements (266 films retirés, 300 ajoutés, 16 chaînes renommées)")
+            refresh("avec changements (266 films retirés, 300 ajoutés, 27 renommés, 16 chaînes renommées)")
+            val renamed = count("SELECT COUNT(*) FROM vod WHERE sourceId = ? AND generation = ? AND name LIKE '%version restaurée%'")
+            out("émulateur | films renommés visibles après l'actualisation : $renamed")
+            assertTrue("films renommés visibles", renamed == 27L)
             val s2 = source()
             val favAfter = runBlocking { app.catalog.rows(s2, ChannelFilter.FAVORITES).size + app.vod.favorites(s2, film.kind).size }
             out("émulateur | après actualisations : ${s2.channelCount} chaînes, ${s2.movieCount} films, ${s2.seriesCount} séries ; favoris $favBefore avant, $favAfter après")
             assertTrue("favoris conservés", favAfter == favBefore)
             variant = 0
             refresh("retour au catalogue de départ")
+            assertTrue("renommages annulés", count("SELECT COUNT(*) FROM vod WHERE sourceId = ? AND generation = ? AND name LIKE '%version restaurée%'") == 0L)
+            val back = source()
+            assertTrue("films revenus : ${back.movieCount}", back.movieCount == s1.movieCount && back.seriesCount == s1.seriesCount)
+            val favBack = runBlocking { app.catalog.rows(back, ChannelFilter.FAVORITES).size + app.vod.favorites(back, film.kind).size }
+            assertTrue("favoris toujours là", favBack == favBefore)
             out("émulateur | taille de la base : ${(app.getDatabasePath("benditv.db").length() + File(app.getDatabasePath("benditv.db").path + "-wal").length()) / 1048576} Mo")
         }
     }

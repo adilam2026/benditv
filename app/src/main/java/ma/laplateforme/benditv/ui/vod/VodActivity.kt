@@ -293,15 +293,36 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                         stateButton.visibility = if (canRetry(s)) View.VISIBLE else View.GONE
                     } else {
                         stateButton.visibility = View.GONE
-                        if (s.vodGeneration != cur?.vodGeneration || rows.isEmpty()) reload()
+                        if (s.vodGeneration != cur?.vodGeneration || rows.isEmpty()) reload() else grown()
                     }
                     if (!loadingNow(s)) return@launch
                 } else {
                     showState(s)
-                    if (rows.isEmpty()) emptyView.text = emptyText(s)
+                    // Premier chargement : les titres arrivent au fil de l'eau dans la liste déjà affichée.
+                    val t = app.vod.total(s, kind)
+                    if (t != total) {
+                        total = t
+                        if (rows.isEmpty()) {
+                            folders = app.vod.categories(s, kind).map { it.title }
+                            refreshControls()
+                            stateButton.visibility = View.GONE
+                            reload()
+                        } else grown()
+                    } else if (rows.isEmpty()) emptyView.text = emptyText(s)
                 }
             }
         }
+    }
+
+    /**
+     * D'autres titres sont arrivés pendant que la liste est affichée : le compteur est mis à jour et la
+     * suite se chargera au défilement, sans relire la liste ni déplacer le focus.
+     */
+    private fun grown() {
+        if (!query.isFiltered) matched = total
+        if (rows.size < total) endReached = false
+        refreshCount()
+        if (rows.size < PAGE && !grid.hasFocus() && !loading) reload()
     }
 
     private fun retryVod() {

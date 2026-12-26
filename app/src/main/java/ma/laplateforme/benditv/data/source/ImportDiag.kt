@@ -39,6 +39,9 @@ class ImportDiag {
         synchronized(list) { list += Step(name, ok, ms, count, detail?.take(160)) }
     }
 
+    /** Somme des durées des étapes dont le nom commence par [prefix]. */
+    fun ms(prefix: String): Long = steps.filter { it.name.startsWith(prefix) && it.ms > 0 }.sumOf { it.ms }
+
     /** Exécute [block], note sa durée et son résultat, puis relance l'éventuelle erreur. */
     inline fun <T> time(name: String, count: (T) -> Int? = { null }, detail: (T) -> String? = { null }, block: () -> T): T {
         val t0 = System.nanoTime()

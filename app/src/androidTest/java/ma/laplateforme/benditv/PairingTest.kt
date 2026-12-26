@@ -310,17 +310,28 @@ class PairingTest {
             log("fin côté téléphone : ${end[0]} en $secs s ; étapes vues : ${steps.joinToString(" | ")}")
             assertEquals("succès côté téléphone", "ok", end[0])
             assertEquals("étape finale", "7", end[1])
-            assertTrue("étapes chaînes et films vues (${stageNos(steps)})", stageNos(steps).containsAll(listOf(4, 5)))
-            assertTrue("films comptés dans le résultat", end.joinToString(" ").replace("\u00A0", "").contains("2000 films"))
+            assertTrue("étape chaînes vue (${stageNos(steps)})", stageNos(steps).contains(4))
+            // 3.5 : la configuration se termine dès que le direct est prêt, sans attendre les films (35 s ici).
+            assertTrue("configuration terminée avant les films (mesuré : $secs s)", secs < 30)
             assertTrue("page du téléphone : message de réussite", phoneShows(PairingActivity.SUCCESS))
             assertTrue("TV : « Salon » est prête", waitFor(5_000) { tvHas("« Salon » est prête") })
             assertTrue("TV : message de réussite", tvHas(PairingActivity.SUCCESS))
             shot("qr-02-xtream-configuration-terminee")
-            val src = runBlocking { app.catalog.allSources().first { it.name == "Salon" } }
+            val src = vodDone("Salon", 120_000)
+            log("films chargés en arrière-plan : ${src.movieCount} ; état ${src.vodStatus} ; ${(SystemClock.uptimeMillis() - t0) / 1000.0} s après l'envoi")
             assertEquals("films enregistrés", 2000, src.movieCount)
             assertEquals("état des films", "ok", src.vodStatus)
             assertEquals("une playlist ajoutée", before + 1, sources())
         }
+    }
+
+    /** Attend la fin du chargement des films et séries d'une playlist (ils continuent après le QR depuis la 3.5). */
+    private fun vodDone(name: String, timeoutMs: Long): ma.laplateforme.benditv.data.db.SourceEntity {
+        waitFor(timeoutMs, 500) {
+            val s = runBlocking { app.catalog.allSources().firstOrNull { it.name == name } }
+            s != null && s.vodStatus != null && s.vodStatus != "loading" && !app.catalog.isRefreshing(s.id)
+        }
+        return runBlocking { app.catalog.allSources().first { it.name == name } }
     }
 
     /** Serveur Xtream qui ne donne les films que catégorie par catégorie : BendiTV les trouve quand même. */
@@ -331,7 +342,7 @@ class PairingTest {
             val end = waitEnd(90_000)
             log("fin : ${end.joinToString(" / ")}")
             assertEquals("succès", "ok", end[0])
-            val src = runBlocking { app.catalog.allSources().first { it.name == "Catégories" } }
+            val src = vodDone("Catégories", 90_000)
             log("films ${src.movieCount}, séries ${src.seriesCount}, état ${src.vodStatus}, journal :\n${src.diag}")
             assertEquals("500 films trouvés par catégorie", 500, src.movieCount)
             assertEquals("état", "ok", src.vodStatus)
@@ -347,8 +358,7 @@ class PairingTest {
             val end = waitEnd(90_000)
             log("fin : ${end.joinToString(" / ")}")
             assertEquals("succès sur le direct", "ok", end[0])
-            assertTrue("le résultat signale les films non chargés", end.joinToString(" ").contains("Films et séries non chargés"))
-            val src = runBlocking { app.catalog.allSources().first { it.name == "Erreur films" } }
+            val src = vodDone("Erreur films", 90_000)
             assertEquals("état des films : échec", "failed", src.vodStatus)
             assertEquals("aucun film enregistré", 0, src.movieCount)
             runBlocking { app.prefs.setActiveSource(src.id) }

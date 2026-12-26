@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
@@ -132,15 +133,17 @@ class SearchActivity : AppCompatActivity() {
         query = q.trim()
         job?.cancel()
         job = lifecycleScope.launch {
-            if (!immediate) delay(250)
+            if (!immediate) delay(SEARCH_PAUSE_MS)
             val s = src
             if (s == null || query.length < 2) {
                 channels = emptyList(); movies = emptyList(); series = emptyList()
                 render()
                 return@launch
             }
-            channels = app.vod.searchChannels(s, query)
+            // Chaînes et films/séries cherchés en même temps (deux lectures locales, aucune connexion).
+            val ch = async { app.vod.searchChannels(s, query) }
             val vod = app.vod.search(s, query)
+            channels = ch.await()
             movies = vod.filter { it.kind == VodEntity.MOVIE }
             series = vod.filter { it.kind != VodEntity.MOVIE }
             if (count(mode) == 0) mode = Mode.ALL
@@ -307,5 +310,10 @@ class SearchActivity : AppCompatActivity() {
             is Long -> playChannel(p)
             is VodRow -> startActivity(DetailActivity.intent(this, s.id, p.id))
         }
+    }
+
+    private companion object {
+        /** Pause après la dernière lettre avant de chercher (250 ms jusqu'en 3.4.2). */
+        const val SEARCH_PAUSE_MS = 150L
     }
 }

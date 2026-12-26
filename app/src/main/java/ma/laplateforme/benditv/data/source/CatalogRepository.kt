@@ -152,6 +152,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     }
 
     suspend fun updateSource(id: Long, form: SourceForm) = withContext(Dispatchers.IO) {
+        VodSnapshot.delete(snapshotFile(id)) // autre serveur ou autres identifiants : écriture complète la prochaine fois
         val old = sources.get(id) ?: return@withContext
         sources.update(
             old.copy(
@@ -193,6 +194,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             db.epg().deleteAliases(id)
             sources.delete(id)
         }
+        VodSnapshot.delete(snapshotFile(id))
     }
 
     // ---------------------------------------------------------------- Import
@@ -203,8 +205,18 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     /** Films et séries en cours de chargement, par playlist : l'étape en cours (« Films reçus : 12 000 »). */
     val vodProgress: StateFlow<Map<Long, String>> = _vodProgress.asStateFlow()
 
+    private val _vodVersion = MutableStateFlow<Map<Long, Int>>(emptyMap())
+    /**
+     * Change à chaque enregistrement de films et séries, y compris quand seuls les changements sont écrits
+     * (la génération reste alors la même) : les écrans s'en servent pour savoir s'il faut relire la liste.
+     */
+    val vodVersion: StateFlow<Map<Long, Int>> = _vodVersion.asStateFlow()
+
     /** Suivi d'un import : texte simple (anciens écrans) et étape numérotée (ajout par QR code). */
-    private class Prog(val text: ((String) -> Unit)?, val stage: ((ImportStage, String) -> Unit)?, val extra: ((String) -> Unit)? = null) {
+    private class Prog(
+        val text: ((String) -> Unit)?, val stage: ((ImportStage, String) -> Unit)?, val extra: ((String) -> Unit)? = null,
+        val startedAt: Long = System.nanoTime(),
+    ) {
         private var lastStage: ImportStage? = null
         fun on(st: ImportStage, detail: String) {
             if (st != lastStage) { lastStage = st; ma.laplateforme.benditv.util.CrashLog.note("import : ${st.label} (${detail.take(80)})") }
@@ -212,7 +224,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             stage?.invoke(st, detail)
             extra?.invoke(detail)
         }
-        fun with(extra: (String) -> Unit) = Prog(text, stage, extra)
+        fun with(extra: (String) -> Unit) = Prog(text, stage, extra, startedAt)
         private var lastTick = 0L
         /** Avancement affiché au fil de l'eau (au plus toutes les 300 ms), et non plus par paquets de 500. */
         fun tick(st: ImportStage, detail: () -> String) {
@@ -351,6 +363,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
 
     private suspend fun doRefresh(sourceId: Long, prog: Prog, onLiveReady: ((Outcome) -> Unit)?): Outcome {
         val src = sources.get(sourceId) ?: return Outcome(false, "Source introuvable.")
+        val cpu0 = android.os.Process.getElapsedCpuTime()
+        val mem = MemoryPeak.start()
         val type = SourceType.of(src.type)
         val newGen = src.generation + 1
         val newVodGen = src.vodGeneration + 1
@@ -370,6 +384,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                 sources.setErrorKind(sourceId, errorKind(e))
                 sources.setDiag(sourceId, diag.encode())
             }
+            mem.stop()
             val msg = userMessage(e)
             val kept = if (src.channelCount > 0) " Le catalogue précédent (${src.channelCount} chaînes) est conservé." else ""
             SafeLog.w("Actualisation échouée : ${e.javaClass.simpleName}")
@@ -377,6 +392,10 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         }
         val now = System.currentTimeMillis()
         val diffParts = ArrayList<String>()
+        val tCommit = System.nanoTime()
+        val liveParse = (diag.ms("Chaînes en direct") - diag.ms("Réponse du fournisseur") - diag.ms("Téléchargement (") -
+            diag.ms("Attente de l'écriture")).coerceAtLeast(0)
+        if (type == SourceType.XTREAM) diag.add("Analyse de la liste des chaînes (calculée)", true, liveParse, null, "Durée de la liste moins la réponse du serveur, l'attente du réseau et l'attente de l'écriture")
         withContext(NonCancellable) {
             // Premier import (ou première actualisation après la mise à jour) : rien n'est « nouveau ».
             val firstLive = seen.count(sourceId, "c") == 0
@@ -436,7 +455,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         vodStatus = vodStatus,
                         vodError = if (vodStatus == VodStatus.LOADING) fresh.vodError else null,
                         vodCheckedAt = if (result.vodDone || type == SourceType.STALKER) now else fresh.vodCheckedAt,
-                        diag = diag.encode(),
+                        diag = diag.encode() + "\n" + liveTail(diag, tCommit, prog, cpu0, mem, src, result.count),
                         firstImportAt = if (fresh.firstImportAt == 0L) now else fresh.firstImportAt,
                     )
                 )
@@ -477,6 +496,22 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         return Outcome(true, summary, result.samples)
     }
 
+    /**
+     * Dernières lignes du diagnostic du direct : finalisation (index, nouveautés, ancien catalogue retiré),
+     * délai avant utilisation, processeur et mémoire. Enregistre aussi la ligne d'historique.
+     */
+    private fun liveTail(diag: ImportDiag, tCommit: Long, prog: Prog, cpu0: Long, mem: MemoryPeak, src: SourceEntity, count: Int): String {
+        val tail = ImportDiag()
+        val ready = (System.nanoTime() - prog.startedAt) / 1_000_000
+        val cpu = android.os.Process.getElapsedCpuTime() - cpu0
+        tail.add("Finalisation du direct (index, nouveautés, ancien catalogue retiré)", true, (System.nanoTime() - tCommit) / 1_000_000)
+        tail.add("Direct utilisable après", true, ready, count)
+        tail.add("Processeur utilisé par BendiTV (direct)", true, cpu, null, "${if (ready > 0) cpu * 100 / ready else 0} % d'un cœur en moyenne")
+        tail.add("Mémoire au plus haut (direct)", true, -1, null, mem.stop())
+        ImportHistory.record(context, src, "Direct", ready, ready, cpu, mem.peakMb, count)
+        return tail.encode()
+    }
+
     private fun plural(n: Int, one: String, many: String) = "${Text.thousands(n)} ${if (n > 1) many else one}"
 
     /** « 12 chaînes ajoutées, 3 modifiées, 2 retirées » (vide si rien n'a changé). */
@@ -507,60 +542,135 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     /** Charge et enregistre les films et séries Xtream dans [newVodGen], avec état et diagnostic. */
     private suspend fun runXtreamVod(src: SourceEntity, newVodGen: Int, prog: Prog): VodResult {
         val id = src.id
+        val t0 = System.nanoTime()
+        val cpu0 = android.os.Process.getElapsedCpuTime()
+        val mem = MemoryPeak.start()
         withContext(NonCancellable) { sources.setVodStatus(id, VodStatus.LOADING, src.vodError, src.vodCheckedAt) }
         _vodProgress.update { it + (id to "Connexion au serveur…") }
         val diag = ImportDiag()
         val p = prog.with { d -> _vodProgress.update { m -> m + (id to d) } }
+        val prevCount = src.movieCount + src.seriesCount
+        // Empreinte valide seulement si elle décrit exactement le catalogue enregistré.
+        val snap = if (prevCount > 0) VodSnapshot.load(snapshotFile(id), src.vodGeneration, src.vodCheckedAt) else null
+        val plan = VodPlan(snap)
+        // Aucune liste précédente : les films apparaissent au fur et à mesure, sans attendre la fin.
+        val progressive = snap == null && prevCount == 0
+        val writeGen = newVodGen
+        if (progressive) withContext(NonCancellable) { sources.commitVod(id, newVodGen, 0, 0) }
         val vr = try {
-            importXtreamVod(src, newVodGen, p, diag)
+            importXtreamVod(src, writeGen, p, diag, plan)
         } catch (e: Exception) {
             SafeLog.w("Films et séries non importés : ${e.javaClass.simpleName}")
             VodResult(0, 0, 0, 0, VodStatus.FAILED, userMessage(e).removeSuffix("."))
         }
+        val parse = (diag.ms("Liste des ") + diag.ms("Films catégorie") + diag.ms("Séries catégorie") -
+            diag.ms("Réponse du fournisseur") - diag.ms("Téléchargement (") - diag.ms("Attente de l'écriture")).coerceAtLeast(0)
+        diag.add("Analyse des listes reçues (calculée)", true, parse, null, "Durée des listes moins la réponse du serveur, l'attente du réseau et l'attente de l'écriture")
         withContext(NonCancellable) {
             val fresh = sources.get(id) ?: src
             val prevTotal = fresh.movieCount + fresh.seriesCount
             val total = vr.movies + vr.series
             // Une liste nettement plus courte que la précédente (coupure en cours de route) ne la remplace pas.
-            val commit = vr.status == VodStatus.EMPTY ||
-                (total > 0 && (vr.status == VodStatus.OK || prevTotal == 0 || total * 2 >= prevTotal))
+            // Écriture des seuls changements : impossible à rattacher si le catalogue en place a changé entre-temps.
+            val diffBroken = plan.diff && fresh.vodGeneration != src.vodGeneration
+            val commit = !diffBroken && (vr.status == VodStatus.EMPTY ||
+                (total > 0 && (vr.status == VodStatus.OK || prevTotal == 0 || total * 2 >= prevTotal)))
             var status = vr.status
             var error = vr.error
             val now = System.currentTimeMillis()
+            val tCommit = System.nanoTime()
             if (commit) {
                 val firstVod = seen.count(id, "m") == 0 && seen.count(id, "s") == 0
                 val ts = if (firstVod) 0L else now
-                val removedM = if (firstVod) 0 else seen.removedVod(id, fresh.vodGeneration, newVodGen, VodEntity.MOVIE)
-                val removedS = if (firstVod) 0 else seen.removedVod(id, fresh.vodGeneration, newVodGen, VodEntity.SERIES)
-                db.withTransaction {
-                    vod.deleteOtherGenerations(id, newVodGen)
-                    vod.deleteOtherEpisodes(id, newVodGen)
-                    sources.commitVod(id, newVodGen, vr.movies, vr.series)
-                    sources.setVodCategories(id, vr.movieCats, vr.seriesCats)
-                    seen.markVod(id, newVodGen, VodEntity.MOVIE, "m", ts)
-                    seen.markVod(id, newVodGen, VodEntity.SERIES, "s", ts)
+                val diff = plan.diff
+                // La nouvelle empreinte porte l'horodatage écrit avec ce catalogue : si l'enregistrement
+                // échoue, elle ne correspondra pas et la prochaine actualisation repartira d'une écriture complète.
+                val keepGen = if (diff) fresh.vodGeneration else newVodGen
+                runCatching { VodSnapshot.save(snapshotFile(id), keepGen, now, plan.keys, plan.hashes, plan.sorts, plan.n) }
+                    .onFailure { VodSnapshot.delete(snapshotFile(id)) }
+                var removedM = 0; var removedS = 0
+                if (!diff && !firstVod) {
+                    removedM = seen.removedVod(id, fresh.vodGeneration, newVodGen, VodEntity.MOVIE)
+                    removedS = seen.removedVod(id, fresh.vodGeneration, newVodGen, VodEntity.SERIES)
                 }
-                if (!firstVod) {
-                    val parts = listOf(
-                        diffText(seen.countAt(id, "m", ts), 0, removedM, "film", "films", feminine = false),
-                        diffText(seen.countAt(id, "s", ts), 0, removedS, "série", "séries", feminine = true),
-                    ).filter { it.isNotEmpty() }
-                    if (parts.isNotEmpty()) {
-                        val base = fresh.lastDiff?.takeIf { now - fresh.lastDiffAt < 10 * 60_000L && it != "Aucun changement" }
-                        sources.setDiff(id, listOfNotNull(base, parts.joinToString(" · ")).joinToString(" · "), now)
+                db.withTransaction {
+                    if (diff) {
+                        val cur = fresh.vodGeneration
+                        val w = db.openHelper.writableDatabase
+                        // 1. Titres modifiés, ajoutés et retirés : retirés de la génération en place.
+                        for (chunk in plan.deleteKeys.chunked(400)) {
+                            val marks = chunk.joinToString(",") { "?" }
+                            w.execSQL("DELETE FROM vod WHERE sourceId = ? AND generation = ? AND itemKey IN ($marks)", arrayOf<Any>(id, cur) + chunk)
+                        }
+                        // 2. Places qui ont bougé.
+                        if (plan.sortKeys.isNotEmpty()) {
+                            val st = w.compileStatement("UPDATE vod SET sortIndex = ? WHERE sourceId = ? AND generation = ? AND itemKey = ?")
+                            for (i in plan.sortKeys.indices) {
+                                st.clearBindings()
+                                st.bindLong(1, plan.sortValues[i].toLong()); st.bindLong(2, id); st.bindLong(3, cur.toLong())
+                                st.bindString(4, plan.sortKeys[i])
+                                st.executeUpdateDelete()
+                            }
+                            st.close()
+                        }
+                        // 3. Nouveautés repérées sur les seules lignes écrites, puis rattachées au catalogue en place.
+                        seen.markVod(id, newVodGen, VodEntity.MOVIE, "m", ts)
+                        seen.markVod(id, newVodGen, VodEntity.SERIES, "s", ts)
+                        w.execSQL("UPDATE vod SET generation = ? WHERE sourceId = ? AND generation = ?", arrayOf<Any>(cur, id, newVodGen))
+                        vod.deleteOtherGenerations(id, cur)
+                        vod.deleteOtherEpisodes(id, cur)
+                        sources.commitVod(id, cur, vr.movies, vr.series)
+                        sources.setVodCategories(id, vr.movieCats, vr.seriesCats)
+                    } else {
+                        vod.deleteOtherGenerations(id, newVodGen)
+                        vod.deleteOtherEpisodes(id, newVodGen)
+                        sources.commitVod(id, newVodGen, vr.movies, vr.series)
+                        sources.setVodCategories(id, vr.movieCats, vr.seriesCats)
+                        seen.markVod(id, newVodGen, VodEntity.MOVIE, "m", ts)
+                        seen.markVod(id, newVodGen, VodEntity.SERIES, "s", ts)
                     }
                 }
+                _vodVersion.update { it + (id to ((it[id] ?: 0) + 1)) }
+                if (!firstVod) {
+                    val parts = if (diff) listOf(
+                        diffText(plan.addedM, plan.changedM, plan.removedM, "film", "films", feminine = false),
+                        diffText(plan.addedS, plan.changedS, plan.removedS, "série", "séries", feminine = true),
+                    ) else listOf(
+                        diffText(seen.countAt(id, "m", ts), 0, removedM, "film", "films", feminine = false),
+                        diffText(seen.countAt(id, "s", ts), 0, removedS, "série", "séries", feminine = true),
+                    )
+                    val changes = parts.filter { it.isNotEmpty() }
+                    if (changes.isNotEmpty()) {
+                        val base = fresh.lastDiff?.takeIf { now - fresh.lastDiffAt < 10 * 60_000L && it != "Aucun changement" }
+                        sources.setDiff(id, listOfNotNull(base, changes.joinToString(" · ")).joinToString(" · "), now)
+                    }
+                }
+                diag.add(
+                    if (diff) "Actualisation différentielle : seuls les changements sont écrits" else "Écriture complète (nouvelle génération)",
+                    true, (System.nanoTime() - tCommit) / 1_000_000, if (diff) plan.written else total,
+                    if (diff) "${Text.thousands(plan.unchanged)} inchangés, ${Text.thousands(plan.written)} écrits, " +
+                        "${Text.thousands(plan.removedM + plan.removedS)} retirés, ${Text.thousands(plan.sortKeys.size)} places corrigées"
+                    else "Finalisation : index, nouveautés, ancien catalogue retiré",
+                )
             } else {
                 vod.deleteGeneration(id, newVodGen)
                 vod.deleteEpisodeGeneration(id, newVodGen)
+                VodSnapshot.delete(snapshotFile(id))
                 if (total > 0) {
                     status = VodStatus.PARTIAL
                     error = (error ?: "liste coupée") + ". La liste précédente (${Text.thousands(prevTotal)} titres) est conservée"
                 }
             }
             sources.setVodStatus(id, status, error, now)
+            val cpu = android.os.Process.getElapsedCpuTime() - cpu0
+            val wall = (System.nanoTime() - t0) / 1_000_000
+            diag.add("Films et séries : durée totale", vr.status != VodStatus.FAILED, wall, total)
+            diag.add("Prêt à l'emploi après (depuis le début de l'actualisation)", true, (System.nanoTime() - prog.startedAt) / 1_000_000)
+            diag.add("Processeur utilisé par BendiTV", true, cpu, null, "${if (wall > 0) cpu * 100 / wall else 0} % d'un cœur en moyenne")
+            diag.add("Mémoire au plus haut pendant l'import", true, -1, null, mem.stop())
             val liveDiag = fresh.diag.orEmpty().substringBefore(VOD_DIAG_MARK).trimEnd()
             sources.setDiag(id, liveDiag + "\n" + VOD_DIAG_MARK + "\n" + diag.encode())
+            ImportHistory.record(context, fresh, "Films et séries", wall, (System.nanoTime() - prog.startedAt) / 1_000_000, cpu, mem.peakMb, total)
         }
         _vodProgress.update { it - id }
         return vr
@@ -616,8 +726,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             db.runInTransaction(Runnable { channels.insertAllBlocking(l) })
         }
         try {
-            val r = importIntoImpl(src, gen, vodGen, dryRun, plainUrl, prog, diag, writer)
-            writer?.let { diag.add("Écriture des chaînes en base (en parallèle)", true, it.writeMs, it.written) }
+            val r = Background.low { importIntoImpl(src, gen, vodGen, dryRun, plainUrl, prog, diag, writer) }
+            writer?.let {
+                diag.add("Écriture des chaînes en base (en parallèle)", true, it.writeMs, it.written)
+                diag.add("Attente de l'écriture par la lecture de la liste", true, it.waitMs)
+            }
             return r
         } catch (t: Throwable) {
             writer?.cancel()
@@ -669,6 +782,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         )
                     }
                 }
+                netDiag(diag, "chaînes", client.lastStats)
                 writer?.finish()
                 if (index == 0) throw SourceException.Format("Aucune chaîne en direct sur ce compte.")
                 prog.on(ImportStage.LIVE, "${Text.thousands(index)} chaînes reçues")
@@ -896,61 +1010,154 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         return VodPart(count, cats.size, error, count > 0 && (listErr != null || catFailures > 0))
     }
 
+    /**
+     * Préparation de l'écriture des films et séries. Sans empreinte valide, tout est écrit dans une
+     * nouvelle génération (comme avant). Avec une empreinte qui correspond au catalogue enregistré, seuls
+     * les titres ajoutés ou modifiés sont écrits ; les titres inchangés gardent leur ligne (et leur
+     * identifiant), seule leur place dans la liste est corrigée si elle a bougé.
+     */
+    private class VodPlan(val snapshot: VodSnapshot?) {
+        val diff: Boolean get() = snapshot != null
+        val keys = ArrayList<String>(40_000)
+        var hashes = LongArray(40_000)
+        var sorts = IntArray(40_000)
+        var n = 0
+        /** Clés à retirer de la génération en place : modifiées, ajoutées (sécurité contre un doublon) et retirées. */
+        val deleteKeys = ArrayList<String>()
+        val sortKeys = ArrayList<String>()
+        var sortValues = IntArray(1024)
+        var addedM = 0; var addedS = 0; var changedM = 0; var changedS = 0; var removedM = 0; var removedS = 0
+        var unchanged = 0
+
+        private fun record(key: String, hash: Long, sort: Int) {
+            if (n == hashes.size) { hashes = hashes.copyOf(n * 2); sorts = sorts.copyOf(n * 2) }
+            keys += key; hashes[n] = hash; sorts[n] = sort; n++
+        }
+
+        /** Vrai s'il faut écrire ce titre. */
+        fun offer(key: String, hash: Long, sort: Int): Boolean {
+            record(key, hash, sort)
+            val snap = snapshot ?: return true
+            val movie = key.startsWith("m:")
+            val old = snap.entries.remove(key)
+            return when {
+                old == null -> { if (movie) addedM++ else addedS++; deleteKeys += key; true }
+                old.hash != hash -> { if (movie) changedM++ else changedS++; deleteKeys += key; true }
+                else -> {
+                    unchanged++
+                    if (old.sort != sort) {
+                        if (sortKeys.size == sortValues.size) sortValues = sortValues.copyOf(sortValues.size * 2)
+                        sortValues[sortKeys.size] = sort; sortKeys += key
+                    }
+                    false
+                }
+            }
+        }
+
+        /** Après les deux listes : ce qui reste de l'empreinte a disparu du serveur. */
+        fun closeRemoved() {
+            val snap = snapshot ?: return
+            for (k in snap.entries.keys) { if (k.startsWith("m:")) removedM++ else removedS++; deleteKeys += k }
+            snap.entries.clear()
+        }
+
+        val written: Int get() = addedM + addedS + changedM + changedS
+    }
+
+    private fun snapshotFile(sourceId: Long) = VodSnapshot.file(context.filesDir, sourceId)
+
     /** Films et séries d'un compte Xtream, écrits dans la génération [vodGen]. */
-    private fun importXtreamVod(src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag): VodResult {
-        val writer = BatchWriter<VodEntity>(WRITE_BATCH, "vod") { l -> db.runInTransaction(Runnable { vod.insertAllBlocking(l) }) }
+    private fun importXtreamVod(src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag, plan: VodPlan): VodResult {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(Background.analysisThreads)
+        val writer = BatchWriter<VodEntity>(
+            VOD_WRITE_BATCH, "vod", pool,
+            prepare = { l -> l.map { withMeta(it, it.genres) } },
+        ) { l -> db.runInTransaction(Runnable { vod.insertAllBlocking(l) }) }
         try {
-            val r = importXtreamVodImpl(src, vodGen, prog, diag, writer)
-            diag.add("Écriture des films et séries en base (en parallèle)", true, writer.writeMs, writer.written)
+            val r = Background.low { importXtreamVodImpl(src, vodGen, prog, diag, writer, plan) }
+            diag.add(
+                "Titres, genres et années (analyse des noms, ${Background.analysisThreads} cœur${if (Background.analysisThreads > 1) "s" else ""})",
+                true, writer.prepareMs, plan.written,
+                if (plan.diff) "Seuls les titres ajoutés ou modifiés sont analysés" else null,
+            )
+            diag.add(
+                "Écriture des films et séries en base (en parallèle)", true, writer.writeMs, writer.written,
+                if (plan.diff) "${Text.thousands(plan.unchanged)} titres inchangés non réécrits" else null,
+            )
+            diag.add("Attente de l'écriture par la lecture de la liste", true, writer.waitMs)
             return r
         } catch (t: Throwable) {
             writer.cancel()
             throw t
+        } finally {
+            pool.shutdownNow()
         }
     }
 
-    private fun importXtreamVodImpl(src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag, writer: BatchWriter<VodEntity>): VodResult {
+    /** Ajoute au diagnostic le détail réseau d'une liste : réponse du fournisseur, volume, attente du réseau. */
+    private fun netDiag(diag: ImportDiag, label: String, stats: NetStats?) {
+        stats ?: return
+        diag.add("Réponse du fournisseur ($label)", true, stats.responseMs)
+        diag.add(
+            "Téléchargement ($label)", true, stats.waitMs, null,
+            "${String.format(java.util.Locale.FRANCE, "%.1f", stats.bytes / 1_048_576.0)} Mo reçus (durée = attente du réseau et décompression)",
+        )
+    }
+
+    private fun importXtreamVodImpl(
+        src: SourceEntity, vodGen: Int, prog: Prog, diag: ImportDiag, writer: BatchWriter<VodEntity>, plan: VodPlan,
+    ): VodResult {
         val client = xtream(src)
-        var metaNs = 0L
-        fun push(v: VodEntity) = writer.add(v)
-        fun meta(v: VodEntity, genre: String?): VodEntity {
-            val t0 = System.nanoTime()
-            return withMeta(v, genre).also { metaNs += System.nanoTime() - t0 }
+        // Place dans la liste : rang de la catégorie, puis rang du titre dans sa catégorie (un ajout ne
+        // décale que les titres de sa propre catégorie).
+        val pos = HashMap<Int, Int>()
+        fun sortOf(catRank: Int): Int {
+            val p = pos[catRank] ?: 0
+            pos[catRank] = p + 1
+            return catRank * 1_000_000 + p.coerceAtMost(999_999)
+        }
+        fun offer(v: VodEntity, genre: String?) {
+            val h = VodSnapshot.hash(v.kind, v.name, v.category, v.poster, v.rating, v.year, v.addedAt, v.streamEnc, v.plot, genre)
+            // Le genre brut voyage dans « genres » jusqu'à l'analyse, qui le remplace par les genres reconnus.
+            if (plan.offer(v.itemKey, h, v.sortIndex)) writer.add(v.copy(genres = genre))
         }
         val m = loadVodPart<XtreamClient.Movie>(
             "films", "Films", ImportStage.MOVIES, prog, diag,
             categories = { client.movieCategories() },
-            list = { cat, on -> client.movies(cat, onError = {}) { on(it) } },
+            list = { cat, on -> client.movies(cat, onError = {}) { on(it) }.also { if (cat == null) netDiag(diag, "films", client.lastStats) } },
             keyOf = { "m:x:${it.id}" },
-        ) { m, name, order, n ->
-            push(meta(VodEntity(
+        ) { m, name, order, _ ->
+            offer(VodEntity(
                 sourceId = src.id, generation = vodGen, kind = VodEntity.MOVIE,
-                sortIndex = (order[m.categoryId] ?: 1999) * 1_000_000 + n,
+                sortIndex = sortOf(order[m.categoryId] ?: 1999),
                 itemKey = "m:x:${m.id}", name = m.name, nameNorm = Text.norm(m.name),
                 category = name[m.categoryId]?.takeIf { it.isNotBlank() } ?: "Films",
                 poster = m.icon, rating = m.rating, year = m.year, addedAt = m.added,
                 streamEnc = XTREAM_MOVIE_PREFIX + m.id + "." + m.ext,
-            ), m.genre))
+            ), m.genre)
         }
         prog.on(ImportStage.MOVIES, if (m.count > 0) "${Text.thousands(m.count)} films reçus" else if (m.error != null) "Films non chargés : ${m.error}" else "Aucun film sur ce compte")
+        pos.clear()
         val s = loadVodPart<XtreamClient.Series>(
             "séries", "Séries", ImportStage.SERIES, prog, diag,
             categories = { client.seriesCategories() },
-            list = { cat, on -> client.series(cat, onError = {}) { on(it) } },
+            list = { cat, on -> client.series(cat, onError = {}) { on(it) }.also { if (cat == null) netDiag(diag, "séries", client.lastStats) } },
             keyOf = { "s:x:${it.id}" },
-        ) { s, name, order, n ->
-            push(meta(VodEntity(
+        ) { s, name, order, _ ->
+            offer(VodEntity(
                 sourceId = src.id, generation = vodGen, kind = VodEntity.SERIES,
-                sortIndex = (order[s.categoryId] ?: 1999) * 1_000_000 + n,
+                sortIndex = sortOf(order[s.categoryId] ?: 1999),
                 itemKey = "s:x:${s.id}", name = s.name, nameNorm = Text.norm(s.name),
                 category = name[s.categoryId]?.takeIf { it.isNotBlank() } ?: "Séries",
                 poster = s.cover, rating = s.rating, year = s.year, addedAt = s.added,
                 streamEnc = XTREAM_SERIES_PREFIX + s.id, plot = s.plot,
-            ), s.genre))
+            ), s.genre)
         }
         prog.on(ImportStage.SERIES, if (s.count > 0) "${Text.thousands(s.count)} séries reçues" else if (s.error != null) "Séries non chargées : ${s.error}" else "Aucune série sur ce compte")
+        val tFinish = System.nanoTime()
         writer.finish()
-        diag.add("Titres, genres et années (analyse des noms)", true, metaNs / 1_000_000, m.count + s.count)
+        diag.add("Fin de l'écriture (dernier lot)", true, (System.nanoTime() - tFinish) / 1_000_000)
+        plan.closeRemoved()
         val total = m.count + s.count
         val errors = listOfNotNull(m.error?.let { "films : $it" }, s.error?.let { "séries : $it" })
         val status = when {
@@ -1124,6 +1331,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         private const val BATCH = 500
         /** Lots écrits en parallèle de la lecture : plus gros, moins de validations sur le disque. */
         private const val WRITE_BATCH = 1000
+        /** Lots plus gros pour les films et séries : moins de transactions, mémoire bornée par la file. */
+        private const val VOD_WRITE_BATCH = 2000
         private const val PROGRESS_STEP = 500
         /** Premier import : abandon si rien n'avance pendant ce délai (plus long que le délai de lecture réseau). */
         @Volatile var IMPORT_STALL_MS = 90_000L
