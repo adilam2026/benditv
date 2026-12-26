@@ -34,7 +34,10 @@ object Background {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { if (a.javaClass.simpleName in PLAYER_SCREENS) players.incrementAndGet() }
             override fun onActivityStopped(a: Activity) {
-                if (a.javaClass.simpleName in PLAYER_SCREENS) players.updateAndGet { (it - 1).coerceAtLeast(0) }
+                // Pas d'updateAndGet : il n'existe qu'à partir d'Android 7 (minSdk 23).
+                if (a.javaClass.simpleName in PLAYER_SCREENS) {
+                    while (true) { val v = players.get(); if (v <= 0 || players.compareAndSet(v, v - 1)) break }
+                }
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityResumed(a: Activity) {}
