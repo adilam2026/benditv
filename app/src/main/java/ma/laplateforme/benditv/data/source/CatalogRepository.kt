@@ -1334,7 +1334,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         /** Lots écrits en parallèle de la lecture : plus gros, moins de validations sur le disque. */
         private const val WRITE_BATCH = 1000
         /** Lots plus gros pour les films et séries : moins de transactions, mémoire bornée par la file. */
-        private const val VOD_WRITE_BATCH = 2000
+        private const val VOD_WRITE_BATCH = 1000
         private const val PROGRESS_STEP = 500
         /** Premier import : abandon si rien n'avance pendant ce délai (plus long que le délai de lecture réseau). */
         @Volatile var IMPORT_STALL_MS = 90_000L

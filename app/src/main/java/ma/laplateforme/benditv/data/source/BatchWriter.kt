@@ -110,7 +110,7 @@ class BatchWriter<T>(
     }
 
     private companion object {
-        const val QUEUE = 4
+        const val QUEUE = 3
         val END: Future<List<Any?>> = done(ArrayList())
 
         /** Futur déjà résolu (CompletableFuture n'existe qu'à partir d'Android 7). */
