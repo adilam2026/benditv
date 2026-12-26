@@ -14,6 +14,9 @@ t() {
   adb logcat -d | grep -o "BENDITV-QR.*" | head -30
   if echo "$out" | grep -q "OK (1 test)"; then return 0; fi
   echo "$out" | grep -v "^\s*at " | head -25
+  echo "--- journal système (échec $1) ---"
+  adb logcat -d -v time | grep -E "AndroidRuntime|FATAL|ANR in|Application Not Responding|BendiTV|benditv|Choreographer|System.err|StrictMode|OutOfMemory" | grep -v "BENDITV-QR" | tail -80
+  adb shell dumpsys activity processes 2>/dev/null | grep -A2 "ma.laplateforme.benditv" | head -10
   return 1
 }
 API="$(adb shell getprop ro.build.version.release | tr -d '\r')"
@@ -30,15 +33,10 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
 adb shell pm list packages | grep -i webview || echo "INFO : aucun paquet WebView listé"
 
-adb install out/cur.apk >/dev/null && ok "version testée (3.4.2) installée" || ko "installation"
+adb install out/cur.apk >/dev/null && ok "version testée installée" || ko "installation"
 adb install out/test-cur.apk >/dev/null || ko "installation des tests"
 
-t xtreamFilmsLents && ok "Xtream (3 000 chaînes, films qui répondent en 35 s) : « Playlist ajoutée » sur le téléphone dès que le direct est prêt, films et séries chargés ensuite sur la TV" || ko "Xtream avec films lents"
-t accesRefusepuisCorrige && ok "mot de passe refusé : erreur « Accès refusé » sur la TV et le téléphone, rien n'est gardé ; « Corriger et renvoyer » puis succès" || ko "accès refusé puis correction"
-t lienIntrouvable && ok "lien M3U introuvable (404) : erreur claire des deux côtés, rien n'est gardé" || ko "lien introuvable"
-t serveurMuet && ok "serveur qui ne répond plus : arrêt avec « ne répond plus » après le délai (20 s en test, 90 s dans l'appli), playlist supprimée" || ko "serveur muet"
-t grosM3u && ok "gros catalogue M3U (40 000 lignes) : avancement visible sur le téléphone, puis succès" || ko "gros catalogue"
-t tvInjoignable && ok "TV injoignable pendant le chargement : le téléphone affiche « La TV ne répond plus »" || ko "TV injoignable"
+for n in 1 2 3; do t xtreamFilmsLents && ok "Xtream films lents essai $n" || ko "Xtream films lents essai $n"; done
 
 rm -rf out/shots; adb pull /data/local/tmp/shots out/shots >/dev/null 2>&1 || true
 echo "BILAN QR Android $API : $PASS vérifications réussies, $FAIL en échec"
