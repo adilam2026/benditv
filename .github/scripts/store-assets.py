@@ -110,7 +110,7 @@ def frame_at(vi, sec, dst):
             continue
         for k in range(3):
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-user_agent", UA["User-Agent"], "-ss", str(sec), "-i", src,
-                            "-frames:v", "1", "-q:v", "2", dst], check=False, timeout=180)
+                            "-frames:v", "1", "-vf", "format=yuvj420p", "-q:v", "2", dst], check=False, timeout=180)
             if os.path.exists(dst) and os.path.getsize(dst) > 8000:
                 return True
             time.sleep(10 * (k + 1))
