@@ -600,7 +600,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
                         // 1. Titres modifiés, ajoutés et retirés : retirés de la génération en place.
                         for (chunk in plan.deleteKeys.chunked(400)) {
                             val marks = chunk.joinToString(",") { "?" }
-                            w.execSQL("DELETE FROM vod WHERE sourceId = ? AND generation = ? AND itemKey IN ($marks)", arrayOf<Any>(id, cur) + chunk)
+                            w.execSQL("DELETE FROM vod WHERE sourceId = ? AND generation = ? AND itemKey IN ($marks)", (listOf<Any>(id, cur) + chunk).toTypedArray())
                         }
                         // 2. Places qui ont bougé.
                         if (plan.sortKeys.isNotEmpty()) {
