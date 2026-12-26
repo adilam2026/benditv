@@ -20,17 +20,18 @@ val hasReleaseSigning = releaseStoreFile != null && file(releaseStoreFile).exist
 
 android {
     namespace = "ma.laplateforme.benditv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "ma.laplateforme.benditv"
         // Android 6.0 : toutes les Mi Box internationales (Android TV) sont en 6.0 ou plus,
         // et Android Keystore AES/GCM (protection des identifiants) exige l'API 23.
         minSdk = 23
-        targetSdk = 34
+        // Google Play : les nouvelles applis pour téléphone doivent viser Android 16 (API 36) depuis le 31/08/2026.
+        targetSdk = 36
         // Le test de mise à jour sur émulateur compile deux numéros de version successifs.
-        versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 15
-        versionName = "3.5.0"
+        versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 16
+        versionName = "3.6.0"
         // Lecteur VLC de secours : seules les architectures ARM des box et téléphones (APK plus léger).
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

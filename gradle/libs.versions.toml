@@ -1,7 +1,7 @@
 # Versions stables, compatibles entre elles, figées (pas de "+").
-# AGP 8.7.3 + Gradle 8.11.1 + Kotlin 2.0.21 + KSP 2.0.21-1.0.28 + compileSdk 35.
+# AGP 8.9.3 + Gradle 8.11.1 + Kotlin 2.0.21 + KSP 2.0.21-1.0.28 + compileSdk 36 (cible API 36 exigée par Google Play).
 [versions]
-agp = "8.7.3"
+agp = "8.9.3"
 kotlin = "2.0.21"
 ksp = "2.0.21-1.0.28"
 coreKtx = "1.15.0"

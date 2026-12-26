@@ -41,6 +41,7 @@ class ZapApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         ma.laplateforme.benditv.util.CrashLog.install(this)
+        ma.laplateforme.benditv.ui.common.SystemBars.install(this)
         ma.laplateforme.benditv.data.source.Background.install(this)
         Crypto.init(this)
         db = ZapDatabase.create(this)
