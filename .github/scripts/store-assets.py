@@ -192,6 +192,16 @@ elif "spring" in videos:
     clip(videos["spring"], "demo-b.mp4", 60)
 for k, (cid, word) in enumerate(CHANNELS.items()):
     logo(cid, word, k)
+# Playlist de démonstration pour l'examen Google (films libres Blender, CC BY, hébergés par Wikimedia Commons).
+m3u = ["#EXTM3U"]
+for fid, vi in videos.items():
+    derivs = sorted(vi.get("derivatives") or [], key=lambda x: x.get("height", 0))
+    pick = next((x for x in derivs if 480 <= x.get("height", 0) <= 720), derivs[-1] if derivs else None)
+    src = pick["src"] if pick else vi["url"]
+    m3u.append(f'#EXTINF:-1 tvg-logo="{vi.get("thumburl", "")}" group-title="Films libres Blender (CC BY)",{FILMS[fid][0]}')
+    m3u.append(src)
+with open(os.path.join(OUT, "..", "demo.m3u"), "w") as c:
+    c.write("\n".join(m3u) + "\n")
 with open(os.path.join(OUT, "credits.txt"), "w") as c:
     c.write("\n".join(credits) + "\n")
 subprocess.run(["rm", "-rf", TMP])

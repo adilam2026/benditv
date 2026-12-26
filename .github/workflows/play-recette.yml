@@ -72,6 +72,8 @@ jobs:
         run: |
           echo "MX laplateforme.ma :"; dig +short MX laplateforme.ma || true
           echo "SPF :"; dig +short TXT laplateforme.ma | grep -i spf || echo "aucun SPF"
+          echo "DEBUT_DEMO_M3U"; cat out/demo.m3u || true; echo "FIN_DEMO_M3U"
+          grep -v '^#' out/demo.m3u | while read -r u; do echo "$(curl -s -o /dev/null -r 0-1023 -w '%{http_code} %{content_type}' -A 'BendiTV-recette/1.0' "$u") $u"; done || true
 
       - name: Activer KVM
         run: |
