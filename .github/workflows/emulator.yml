@@ -23,7 +23,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 3.4.2 (version 13) et 3.5.0 (version 15) signés avec une clé jetable
+      - name: APK 3.5.0 (version 15) et 3.6.0 (version 16) signés avec une clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -34,14 +34,14 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 13 = le code exact de la 3.4.2 publiée (commit 61cc98f),
-          # version 15 = le code de cette branche : on teste la vraie mise à jour 3.4.2 -> 3.5.0.
-          git fetch --no-tags --depth=1 origin 61cc98f1795dd6dc032bc2d5c7a8f017adcaa5d3
-          git worktree add "$RUNNER_TEMP/v5" 61cc98f1795dd6dc032bc2d5c7a8f017adcaa5d3
-          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=13 assembleRelease assembleReleaseAndroidTest)
+          # Version 15 = le code exact de la 3.5.0 publiée (commit d586b94),
+          # version 16 = le code de cette branche : on teste la vraie mise à jour 3.5.0 -> 3.6.0.
+          git fetch --no-tags --depth=1 origin d586b94e54c9fcfa4c9c7e9fafc60d9b45ad6625
+          git worktree add "$RUNNER_TEMP/v5" d586b94e54c9fcfa4c9c7e9fafc60d9b45ad6625
+          (cd "$RUNNER_TEMP/v5" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=15 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/release/app-release.apk out/v5.apk
           cp "$RUNNER_TEMP/v5"/app/build/outputs/apk/androidTest/release/*.apk out/test5.apk
-          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=15 assembleRelease assembleReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PbenditvVersionCode=16 assembleRelease assembleReleaseAndroidTest
           cp app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
