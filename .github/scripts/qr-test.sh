@@ -14,6 +14,9 @@ t() {
   adb logcat -d | grep -o "BENDITV-QR.*" | head -30
   if echo "$out" | grep -q "OK (1 test)"; then return 0; fi
   echo "$out" | grep -v "^\s*at " | head -25
+  echo "--- journal système (échec $1) ---"
+  adb logcat -d -v time | grep -E "AndroidRuntime|FATAL|ANR in|Application Not Responding|BendiTV|benditv|Choreographer|System.err|StrictMode|OutOfMemory" | grep -v "BENDITV-QR" | tail -80
+  adb shell dumpsys activity processes 2>/dev/null | grep -A2 "ma.laplateforme.benditv" | head -10
   return 1
 }
 API="$(adb shell getprop ro.build.version.release | tr -d '\r')"
@@ -30,7 +33,7 @@ adb shell svc power stayon true
 adb shell mkdir -p /data/local/tmp/shots; adb shell chmod 777 /data/local/tmp/shots
 adb shell pm list packages | grep -i webview || echo "INFO : aucun paquet WebView listé"
 
-adb install out/cur.apk >/dev/null && ok "version testée (3.4.2) installée" || ko "installation"
+adb install out/cur.apk >/dev/null && ok "version testée installée" || ko "installation"
 adb install out/test-cur.apk >/dev/null || ko "installation des tests"
 
 t xtreamFilmsLents && ok "Xtream (3 000 chaînes, films qui répondent en 35 s) : « Playlist ajoutée » sur le téléphone dès que le direct est prêt, films et séries chargés ensuite sur la TV" || ko "Xtream avec films lents"
