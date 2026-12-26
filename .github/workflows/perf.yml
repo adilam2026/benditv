@@ -1,0 +1,70 @@
+name: Banc de mesure avant/après (émulateur Android TV 9, 2 Go)
+
+# Même banc compilé contre la 3.4.2 (61cc98f) et contre la version en cours, avec le volume de catalogue
+# vu sur la Mi Box. Émulateur x86 : ce n'est pas une Mi Box. APK signés avec une clé jetable, jamais publiés.
+
+on:
+  push:
+    branches: [test-perf]
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: APK avant (3.4.2) et après, x86, clé jetable
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export ZAPTV_KEYSTORE_PATH="$RUNNER_TEMP/jetable.p12"
+          export ZAPTV_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$ZAPTV_KEYSTORE_PASSWORD"
+          export ZAPTV_KEY_PASSWORD="$ZAPTV_KEYSTORE_PASSWORD" ZAPTV_KEY_ALIAS=jetable
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$ZAPTV_KEYSTORE_PATH" -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
+            -dname "CN=Test emulateur" >/dev/null 2>&1
+          mkdir -p out
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk out/apres.apk
+          cp app/build/outputs/apk/androidTest/release/*.apk out/apres-test.apk
+          git worktree add "$RUNNER_TEMP/avant" 61cc98f
+          cp app/src/androidTest/java/ma/laplateforme/benditv/PerfTest.kt "$RUNNER_TEMP/avant/app/src/androidTest/java/ma/laplateforme/benditv/"
+          ( cd "$RUNNER_TEMP/avant" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest )
+          cp "$RUNNER_TEMP/avant/app/build/outputs/apk/release/app-release.apk" out/avant.apk
+          cp "$RUNNER_TEMP"/avant/app/build/outputs/apk/androidTest/release/*.apk out/avant-test.apk
+          rm -f "$ZAPTV_KEYSTORE_PATH"
+          ls -la out
+      - name: Vidéo de test (générée ici)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+          mkdir -p out/real
+          ffmpeg -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i sine=frequency=440:sample_rate=44100 \
+            -t 600 -c:v libx264 -preset veryfast -crf 33 -pix_fmt yuv420p -g 25 -c:a aac -b:a 64k -shortest out/real/mire.mp4
+          ls -la out/real
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Émulateur Android TV 9, 2 Go
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: 2048M
+          heap-size: 192M
+          disk-size: 6000M
+          cores: 4
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/perf.sh
