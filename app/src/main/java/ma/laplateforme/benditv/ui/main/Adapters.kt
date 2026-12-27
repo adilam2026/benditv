@@ -233,8 +233,9 @@ class CategoryAdapter(
         h.title.text = c.title
         h.count.text = countText
         h.count.visibility = if (compact) View.GONE else View.VISIBLE
-        h.countBadge.visibility = if (compact && c.count > 0) View.VISIBLE else View.GONE
-        h.countBadge.text = if (c.count > 0) c.count.toString() else ""
+        val n = c.count ?: 0
+        h.countBadge.visibility = if (compact && n > 0) View.VISIBLE else View.GONE
+        h.countBadge.text = if (n > 0) n.toString() else ""
         h.subtitle.text = c.subtitle ?: ""
         h.subtitle.visibility = if (c.subtitle.isNullOrEmpty()) View.GONE else View.VISIBLE
         h.pin.visibility = if (c.pinned) View.VISIBLE else View.GONE

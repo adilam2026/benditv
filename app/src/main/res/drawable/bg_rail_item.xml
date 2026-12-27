@@ -9,7 +9,7 @@
     <item android:state_selected="true">
         <layer-list>
             <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/rail_active_bg" /></shape></item>
-            <item android:gravity="start|fill_vertical" android:width="4dp" android:top="8dp" android:bottom="8dp">
+            <item android:gravity="start|fill_vertical" android:width="3dp" android:top="8dp" android:bottom="8dp">
                 <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/focus_ring" /></shape>
             </item>
         </layer-list>

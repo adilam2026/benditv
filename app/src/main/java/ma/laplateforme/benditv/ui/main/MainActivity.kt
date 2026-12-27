@@ -714,7 +714,7 @@ class MainActivity : AppCompatActivity() {
         }
         frame.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP or android.view.Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
 
-        val name = text(18f, R.color.text, bold = true, lines = 2).apply { text = "Aperçu" }
+        val name = text(17f, R.color.text, bold = true).apply { text = "Aperçu" }
         val group = text(13f, R.color.text_dim)
         val nowTimes = text(12f, R.color.text_dim)
         val nowEnd = text(12f, R.color.text_dim)
@@ -730,8 +730,8 @@ class MainActivity : AppCompatActivity() {
             addView(nowEnd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             visibility = View.GONE
         }
-        val nowTitle = text(15f, R.color.text, bold = true, lines = 2)
-        val next = text(13f, R.color.text_dim, lines = 2).apply {
+        val nowTitle = text(14f, R.color.text, bold = true)
+        val next = text(13f, R.color.text_dim).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundResource(R.drawable.bg_card)
             visibility = View.GONE
@@ -776,7 +776,7 @@ class MainActivity : AppCompatActivity() {
             if (infoRowId != row.id) return@launch
             nn.now?.let { renderNow(it.title, it.start, it.stop) }
             nn.next?.let {
-                infoNext?.text = "À suivre : ${clockFormat.format(java.util.Date(it.start))}  ${it.title}"
+                infoNext?.text = "Suivant : ${clockFormat.format(java.util.Date(it.start))}  ${it.title}"
                 infoNext?.visibility = View.VISIBLE
             }
         }
