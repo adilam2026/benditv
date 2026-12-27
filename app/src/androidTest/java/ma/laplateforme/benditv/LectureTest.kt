@@ -115,7 +115,7 @@ class LectureTest {
         instr.runOnMainSync { engine.load(req("a"), 1) }
         val ok = probe.first.await(30, TimeUnit.SECONDS)
         log("COMPARATIF_PREMIERE_IMAGE ${if (ok) SystemClock.elapsedRealtime() - t0 else -1} ms")
-        SystemClock.sleep(40_000)
+        SystemClock.sleep(60_000)
         log("COMPARATIF_FIN hauteur ${stats.height} images_perdues ${stats.dropped} coupures ${probe.stalls}")
         instr.runOnMainSync { engine.release() }
     }

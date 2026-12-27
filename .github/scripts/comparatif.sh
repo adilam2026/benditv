@@ -75,7 +75,9 @@ else echo "VLC non téléchargé" | tee -a $RES; fi
 
 # ---------------- Kodi
 if [ -f out/kodi.apk ]; then
-  adb install out/kodi.apk >/dev/null && echo "Kodi installé" | tee -a $RES
+  adb install -g out/kodi.apk >/dev/null && echo "Kodi installé" | tee -a $RES
+  for p in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE; do adb shell pm grant org.xbmc.kodi android.permission.$p 2>/dev/null; done
+  adb shell appops set org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow 2>/dev/null
   open_url -p org.xbmc.kodi; sleep 120
   adb exec-out screencap -p > $R/kodi-premier-lancement.png
   leave
