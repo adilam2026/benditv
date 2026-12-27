@@ -1,0 +1,7 @@
+BENDITV COMPARATIF TVPlayer_One premiere_image 3137 ms cpu_moyen 45 % memoire_pss 92 Mo
+BENDITV LECTURE comparatif COMPARATIF_DEPART 1798384363385
+BENDITV LECTURE comparatif COMPARATIF_PREMIERE_IMAGE 412 ms
+BENDITV LECTURE comparatif COMPARATIF_FIN hauteur 720 images_perdues 193 coupures 1
+BENDITV COMPARATIF VLC premiere_image -1 ms cpu_moyen 0 % memoire_pss  Mo
+Kodi installé
+BENDITV COMPARATIF Kodi premiere_image 5778 ms cpu_moyen 118 % memoire_pss 216 Mo
