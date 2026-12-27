@@ -200,6 +200,9 @@ object UltraQuality {
     ) {
         private val stalls = ArrayDeque<Long>()
 
+        /** Serveur lent (segments téléchargés presque aussi lentement qu'ils se lisent) : marge accrue. */
+        @Volatile var serverSlow = false
+
         /** À appeler à chaque coupure en cours de lecture. */
         @Synchronized fun onStall() {
             val now = SystemClock.elapsedRealtime()
@@ -208,7 +211,7 @@ object UltraQuality {
         }
 
         /** Nouveau flux : on repart sur un démarrage rapide. */
-        @Synchronized fun resetStalls() = stalls.clear()
+        @Synchronized fun resetStalls() { stalls.clear(); serverSlow = false }
 
         @Synchronized private fun recentStalls(): Int {
             val now = SystemClock.elapsedRealtime()
@@ -219,12 +222,103 @@ object UltraQuality {
         override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
             if (!parameters.rebuffering) return super.shouldStartPlayback(parameters)
             val n = recentStalls().coerceAtLeast(1)
-            val needMs = (profile.bufferForPlaybackAfterRebufferMs.toLong() * n).coerceAtMost(8_000L)
+            val needMs = (profile.bufferForPlaybackAfterRebufferMs.toLong() * n + if (serverSlow) 2_000L else 0L)
+                .coerceAtMost(8_000L)
             val buffered = Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed) / 1000
             if (buffered >= needMs) return true
             // Mémoire tampon pleine (flux à très haut débit) : elle ne grandira plus, on reprend.
             val full = allocator.totalBytesAllocated >= profile.targetBufferBytes * 9 / 10
             return full && super.shouldStartPlayback(parameters)
         }
+    }
+
+    /**
+     * Surveillance pendant la lecture, propre à chaque moteur :
+     * - images perdues : au-delà de 40 en 10 s (l'appareil ne suit pas), la qualité maximale est
+     *   abaissée d'un cran pour ce flux, jamais en dessous de 480 lignes ; remise à zéro au flux suivant ;
+     * - serveur : rapport temps de téléchargement / durée de chaque segment (moyenne glissante) ;
+     *   au-delà de 80 %, le serveur est jugé lent et la marge de reprise augmente de 2 s.
+     */
+    class Monitor(
+        private val selector: DefaultTrackSelector,
+        private val load: SmartLoadControl,
+        private val active: () -> Boolean,
+    ) : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        private val drops = ArrayDeque<Pair<Long, Int>>()
+        private var height = 0
+        private var lowered = 0L
+        private var ratio = -1.0
+        private val defaults = selector.parameters
+
+        fun reset() {
+            drops.clear(); height = 0; lowered = 0; ratio = -1.0
+            if (selector.parameters != defaults) selector.setParameters(defaults)
+        }
+
+        override fun onVideoInputFormatChanged(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            format: androidx.media3.common.Format,
+            decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+        ) { if (format.height > 0) height = format.height }
+
+        override fun onDroppedVideoFrames(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long,
+        ) {
+            val now = SystemClock.elapsedRealtime()
+            drops.addLast(now to droppedFrames)
+            while (drops.isNotEmpty() && now - drops.first().first > 10_000) drops.removeFirst()
+            val total = drops.sumOf { it.second }
+            if (total < 40 || height <= 480 || now - lowered < 30_000) return
+            lowered = now
+            drops.clear()
+            val cap = height - 1
+            selector.setParameters(selector.buildUponParameters().setMaxVideoSize(Int.MAX_VALUE, cap))
+            if (active()) VideoDiag.adjusted = "Qualité abaissée sous ${height} lignes : l'appareil perdait des images"
+        }
+
+        override fun onLoadCompleted(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+            if (mediaLoadData.dataType != androidx.media3.common.C.DATA_TYPE_MEDIA) return
+            val start = mediaLoadData.mediaStartTimeMs; val end = mediaLoadData.mediaEndTimeMs
+            if (start == androidx.media3.common.C.TIME_UNSET || end == androidx.media3.common.C.TIME_UNSET || end - start < 500) return
+            val r = loadEventInfo.loadDurationMs.toDouble() / (end - start)
+            ratio = if (ratio < 0) r else ratio * 0.7 + r * 0.3
+            load.serverSlow = ratio > 0.8
+            if (active()) VideoDiag.serverRatio = ratio
+        }
+    }
+
+    /**
+     * Fréquence d'affichage alignée sur le flux (TV uniquement) : un flux à 25 ou 50 i/s sur un écran
+     * réglé à 60 Hz saccade (cadence irrégulière). On choisit, à résolution d'écran identique, le mode
+     * dont la fréquence est un multiple exact de celle du flux. Rien n'est fait si l'écran convient déjà,
+     * si la fréquence du flux est inconnue, ou si l'appareil ne propose pas de mode adapté.
+     * Le changement de mode peut faire clignoter l'écran une fois : il n'a lieu qu'au changement de
+     * famille de fréquence (50 / 60 / 24 Hz), pas à chaque chaîne.
+     */
+    fun matchFrameRate(activity: android.app.Activity, fps: Float?) {
+        if (fps == null || fps < 10f || Build.VERSION.SDK_INT < 23) return
+        if (!ma.laplateforme.benditv.util.Device.isTv(activity)) return
+        @Suppress("DEPRECATION")
+        val display = (if (Build.VERSION.SDK_INT >= 30) activity.display else activity.windowManager.defaultDisplay) ?: return
+        val current = display.mode
+        fun fits(hz: Float): Boolean {
+            val k = Math.round(hz / fps)
+            return k >= 1 && Math.abs(hz / fps - k) < 0.012
+        }
+        if (fits(current.refreshRate)) return
+        val target = display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && fits(it.refreshRate) }
+            .filter { it.refreshRate <= 61f }
+            .maxByOrNull { it.refreshRate } ?: return
+        val lp = activity.window.attributes
+        if (lp.preferredDisplayModeId == target.modeId) return
+        lp.preferredDisplayModeId = target.modeId
+        activity.window.attributes = lp
+        VideoDiag.adjusted = String.format(java.util.Locale.FRANCE, "Écran passé de %.0f à %.0f Hz pour un flux à %.2f i/s",
+            current.refreshRate, target.refreshRate, fps).replace(",00", "")
     }
 }

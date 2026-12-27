@@ -82,6 +82,8 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
 
     /** Ultra Quality : tampon intelligent (marge accrue après des coupures répétées). */
     private val loadControl = UltraQuality.loadControl(profile)
+    private val trackSelector = UltraQuality.trackSelector(appContext)
+    private val monitor = UltraQuality.Monitor(trackSelector, loadControl) { metrics }
 
     init {
         // Ultra Quality : décodage matériel avec repli, meilleure résolution affichable par l'écran,
@@ -93,7 +95,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             .build()
         player = ExoPlayer.Builder(appContext, renderers)
             .setLoadControl(loadControl)
-            .setTrackSelector(UltraQuality.trackSelector(appContext))
+            .setTrackSelector(trackSelector)
             .setBandwidthMeter(UltraQuality.bandwidthMeter(appContext))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -101,6 +103,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
         player.addListener(playerListener())
         player.addAnalyticsListener(analyticsListener())
         player.addAnalyticsListener(VideoDiag.listener(appContext) { metrics })
+        player.addAnalyticsListener(monitor)
     }
 
     /** Lance une nouvelle tentative. Toute tentative précédente est abandonnée. */
@@ -112,6 +115,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
         forceHls = false
         firstFrameShown = false
         loadControl.resetStalls()
+        monitor.reset()
         if (metrics) VideoDiag.reset("ExoPlayer", null)
         if (metrics) {
             ZapMetrics.profile = profile

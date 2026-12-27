@@ -37,13 +37,17 @@ object VideoDiag {
     @Volatile private var stallMsDone = 0L
     @Volatile private var stallStart = 0L
     @Volatile var startedAt = 0L
+    /** Dernière adaptation automatique (qualité abaissée, fréquence d'écran), pour le diagnostic. */
+    @Volatile var adjusted: String? = null
+    /** Temps de téléchargement d'un segment rapporté à sa durée (moyenne), -1 si inconnu. */
+    @Volatile var serverRatio = -1.0
 
     @Synchronized
     fun reset(engineName: String, what: String?) {
         engine = engineName; title = what
         width = 0; height = 0; frameRate = 0f; codec = null; bitrate = 0; measuredBitrate = 0
-        hdr = null; decoder = null; hardware = null; droppedFrames = 0
-        stalls = 0; stallMsDone = 0; stallStart = 0
+        hdr = null; decoder = null; hardware = null; droppedFrames = 0; adjusted = null
+        stalls = 0; stallMsDone = 0; stallStart = 0; serverRatio = -1.0
         startedAt = SystemClock.elapsedRealtime()
     }
 
@@ -131,12 +135,36 @@ object VideoDiag {
         else -> "—"
     }
 
+    /**
+     * Qualité réelle, mesurée sur l'image décodée (jamais sur le nom de la chaîne) :
+     * « 4K Native » si le flux a au moins 2000 lignes ; sinon « HD » (≥ 700) ou « Full HD » (≥ 1000),
+     * complété de « 4K Upscaled » seulement sur un écran 4K ; « HDR » si le flux est PQ ou HLG et que
+     * l'écran le gère. Rien en SD ni avant la première image. Règle commune Android, Samsung et LG.
+     */
+    fun badges(context: Context): List<String> {
+        val h = height
+        if (h < 700) return emptyList()
+        val c = UltraQuality.caps(context)
+        val out = ArrayList<String>()
+        when {
+            h >= 2000 -> out += "4K Native"
+            else -> {
+                out += if (h >= 1000) "Full HD" else "HD"
+                if (c.displayH >= 2000) out += "4K Upscaled"
+            }
+        }
+        val streamHdr = hdr
+        if (streamHdr != null && c.hdr.any { it.contains(if (streamHdr == "HLG") "HLG" else "HDR10") }) out += "HDR"
+        return out
+    }
+
     /** Lignes « libellé · valeur » du diagnostic, dans l'ordre du format commun. */
     fun lines(context: Context): List<Pair<String, String>> {
         val c = UltraQuality.caps(context)
         val out = ArrayList<Pair<String, String>>()
         out += "Moteur" to engine
         out += "Résolution du flux" to if (height > 0) "${width}×${height} (${qualityName(height)})" else "—"
+        out += "Qualité détectée" to badges(context).joinToString(" · ").ifEmpty { if (height > 0) "SD" else "—" }
         out += "Résolution d'affichage" to "${c.displayW}×${c.displayH} · ${c.refreshHz.toInt()} Hz"
         out += "Mise à l'échelle" to when {
             height <= 0 -> "—"
@@ -157,6 +185,12 @@ object VideoDiag {
             null -> decoder ?: "—"
         }
         out += "Images perdues" to droppedFrames.toString()
+        out += "Serveur" to when {
+            serverRatio < 0 -> "—"
+            serverRatio > 0.8 -> String.format(Locale.FRANCE, "Lent : un segment met %.0f %% de sa durée à arriver", serverRatio * 100)
+            else -> String.format(Locale.FRANCE, "Réactif : un segment arrive en %.0f %% de sa durée", serverRatio * 100)
+        }
+        adjusted?.let { out += "Adaptation automatique" to it }
         out += "Interruptions" to if (stalls == 0) "Aucune" else "$stalls · " + String.format(Locale.FRANCE, "%.1f s au total", stallMs / 1000.0)
         return out
     }

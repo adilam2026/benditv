@@ -80,6 +80,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private lateinit var engine: ZapEngine
     private lateinit var root: FrameLayout
     private lateinit var playerView: PlayerView
+    private lateinit var frameHold: ma.laplateforme.benditv.ui.common.FrameHold
     private val handler = Handler(Looper.getMainLooper())
 
     private var items: List<Item> = emptyList()
@@ -168,6 +169,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         engine = ZapEngine(this, PlaybackProfile.FAST, this)
         playerView.player = engine.player
         playerView.setKeepContentOnPlayerReset(false)
+        frameHold = ma.laplateforme.benditv.ui.common.FrameHold(playerView)
         buildOverlays()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -286,6 +288,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         zapStartedAt = SystemClock.elapsedRealtime()
         currentIssue = null
         hideMessage()
+        if (::frameHold.isInitialized) frameHold.hold()
         handler.removeCallbacks(retryRunnable)
         handler.removeCallbacks(showLoadingRunnable)
         handler.postDelayed(showLoadingRunnable, 700)
@@ -333,6 +336,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     override fun onFirstFrame() {
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
+        frameHold.shown()
+        ma.laplateforme.benditv.player.UltraQuality.matchFrameRate(this, engine.player.videoFormat?.frameRate)
         hideMessage()
         currentIssue = null
         retryStep = 0
@@ -363,6 +368,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     override fun onTracksChanged() {}
 
     private fun showIssue(kind: PlaybackIssue.Kind) {
+        if (::frameHold.isInitialized) frameHold.release()
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
         currentIssue = kind

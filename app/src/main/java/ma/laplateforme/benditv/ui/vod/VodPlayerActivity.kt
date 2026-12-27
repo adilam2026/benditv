@@ -87,7 +87,10 @@ class VodPlayerActivity : AppCompatActivity() {
             private var started = false
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) onEnded()
-                if (state == Player.STATE_READY) { started = true; ma.laplateforme.benditv.player.VideoDiag.stallEnd() }
+                if (state == Player.STATE_READY) {
+                    if (!started) ma.laplateforme.benditv.player.UltraQuality.matchFrameRate(this@VodPlayerActivity, player.videoFormat?.frameRate)
+                    started = true; ma.laplateforme.benditv.player.VideoDiag.stallEnd()
+                }
                 if (state == Player.STATE_BUFFERING && started) ma.laplateforme.benditv.player.VideoDiag.stallBegin()
             }
 

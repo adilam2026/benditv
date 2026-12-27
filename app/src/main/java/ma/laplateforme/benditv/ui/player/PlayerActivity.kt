@@ -99,6 +99,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     private var preloadEnabled = false
     private lateinit var profile: PlaybackProfile
     private lateinit var playerView: PlayerView
+    private lateinit var frameHold: ma.laplateforme.benditv.ui.common.FrameHold
+    private lateinit var qualityBadge: TextView
     private lateinit var loading: ProgressBar
     private lateinit var overlay: LinearLayout
     private lateinit var controls: View
@@ -161,6 +163,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         engine = ZapEngine(this, profile, this)
         playerView.player = engine.player
         playerView.setKeepContentOnPlayerReset(false)
+        frameHold = ma.laplateforme.benditv.ui.common.FrameHold(playerView)
 
         filter = ChannelFilter.decode(intent.getStringExtra(EXTRA_FILTER))
         val sourceId = intent.getLongExtra(EXTRA_SOURCE, 0)
@@ -198,6 +201,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     private fun bindViews() {
         playerView = findViewById(R.id.playerView)
+        qualityBadge = findViewById(R.id.qualityBadge)
         loading = findViewById(R.id.loading)
         overlay = findViewById(R.id.overlay)
         controls = findViewById(R.id.controls)
@@ -372,6 +376,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         ZapMetrics.begin(id, selectedAt, kind, local = false)
 
         hideError()
+        frameHold.hold()
         showBanner(row)
         scheduleLoadingIndicator()
         cancelPendingLoad()
@@ -475,6 +480,13 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     // ------------------------------------------------------------------ Bandeau et commandes
 
+    /** Qualité réelle de l'image décodée (règle commune), affichée dans le bandeau. */
+    private fun updateQualityBadge() {
+        val b = ma.laplateforme.benditv.player.VideoDiag.badges(this)
+        qualityBadge.text = b.joinToString("  ·  ")
+        qualityBadge.visibility = if (b.isEmpty() || currentIssue != null) View.GONE else View.VISIBLE
+    }
+
     private fun showBanner(row: ChannelRow) {
         channelNumber.text = "${index + 1}"
         channelName.text = row.name
@@ -497,6 +509,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
             }
         }
         btnGuide.visibility = if ((source?.epgGeneration ?: 0) > 0) View.VISIBLE else View.GONE
+        updateQualityBadge()
         overlay.visibility = View.VISIBLE
         if (!isTv && controls.visibility != View.VISIBLE) controls.visibility = View.VISIBLE
         updateFavoriteButton(row)
@@ -562,6 +575,10 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
     override fun onFirstFrame() {
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
+        frameHold.shown()
+        ma.laplateforme.benditv.player.UltraQuality.matchFrameRate(this, engine.player.videoFormat?.frameRate)
+        updateQualityBadge()
+        handler.postDelayed({ updateQualityBadge() }, 1_500)
         if (preloadEnabled) {
             handler.removeCallbacks(preloadRunnable)
             handler.postDelayed(preloadRunnable, PRELOAD_DELAY_MS)
@@ -582,6 +599,8 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
 
     override fun onIssue(issue: PlaybackIssue) {
         currentIssue = issue
+        frameHold.release()
+        qualityBadge.visibility = View.GONE
         handler.removeCallbacks(showLoadingRunnable)
         loading.visibility = View.GONE
         errorTitle.text = issue.title
