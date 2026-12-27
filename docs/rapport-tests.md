@@ -105,7 +105,7 @@ contre les autres lecteurs du téléviseur (voir `ultra-quality-tv.md`).
 
 ## 4. Captures
 
-39 captures de parcours et 12 captures de mise en page (720p, 1080p, 4K), toutes marquées « Capture : navigateur Chromium sans écran, simulation 1920×1080 – pas un téléviseur ».
+40 captures de parcours et 12 captures de mise en page (720p, 1080p, 4K), toutes marquées « Capture : navigateur Chromium sans écran, simulation 1920×1080 – pas un téléviseur ».
 Elles couvrent chaque écran des trois modes, les réglages, le diagnostic, la reconnexion, l'erreur de flux et l'écran d'expiration (français et arabe).
 
 ## 5. Paquets livrés
