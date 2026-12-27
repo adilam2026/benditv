@@ -106,6 +106,18 @@ class LectureTest {
     /** Seconde séance, nouveau processus : démarrage, qualité, images perdues, zapping, mémoire. */
     @Test fun seconde() = seance()
 
+    /** Comparatif : lecture simple de la chaîne a pendant 40 s (mesures CPU et mémoire prises par l'hôte). */
+    @Test fun lecture40() {
+        val (engine, probe, stats) = setup()
+        val t0 = SystemClock.elapsedRealtime()
+        instr.runOnMainSync { engine.load(req("a"), 1) }
+        val ok = probe.first.await(30, TimeUnit.SECONDS)
+        log("COMPARATIF_PREMIERE_IMAGE ${if (ok) SystemClock.elapsedRealtime() - t0 else -1} ms")
+        SystemClock.sleep(40_000)
+        log("COMPARATIF_FIN hauteur ${stats.height} images_perdues ${stats.dropped} coupures ${probe.stalls}")
+        instr.runOnMainSync { engine.release() }
+    }
+
     private fun seance() {
         val (engine, probe, stats) = setup()
         val t0 = SystemClock.elapsedRealtime()
