@@ -44,7 +44,7 @@ jobs:
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
           # Version 16 = le code exact de la 3.6.0 (branche publication, commit f611c84).
-          git fetch --no-tags --depth=1 origin f611c84
+          git fetch --no-tags --depth=1 origin f611c84c2028796c1f5a0c176a35bb4a5bf233b2
           git worktree add "$RUNNER_TEMP/v6" FETCH_HEAD
           (cd "$RUNNER_TEMP/v6" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=16 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v6"/app/build/outputs/apk/release/app-release.apk out/v6.apk
