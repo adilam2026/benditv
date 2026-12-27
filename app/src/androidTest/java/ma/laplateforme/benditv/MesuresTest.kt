@@ -35,7 +35,13 @@ class MesuresTest {
     private val app: ZapApp = ApplicationProvider.getApplicationContext()
 
     // TVPlayer One 4.0 : interface Avancée déjà choisie (sinon le choix des trois modes s'ouvre au lancement).
-    init { ma.laplateforme.benditv.simple.AppMode.set(ApplicationProvider.getApplicationContext(), ma.laplateforme.benditv.simple.AppMode.Mode.ADVANCED) }
+    // Mode Avancé choisi d'avance en 4.0 (sans effet sur la 3.6.0, qui ne connaît pas ce réglage) :
+    // les deux versions mesurent le même écran. Écrit directement pour compiler aussi contre la 3.6.0.
+    init {
+        (ApplicationProvider.getApplicationContext() as android.content.Context)
+            .getSharedPreferences("tvplayerone_mode", android.content.Context.MODE_PRIVATE)
+            .edit().putString("mode", "ADVANCED").commit()
+    }
 
     private fun version() = app.packageManager.getPackageInfo(app.packageName, 0).versionName
 

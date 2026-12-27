@@ -1,6 +1,6 @@
 name: Mesures avant/après (émulateur Android TV)
 
-# Même test de mesures compilé contre la 3.3.1 (2ba03e3) et contre la version en cours.
+# Même test de mesures compilé contre la 3.6.0 (f611c84) et contre la version en cours.
 # Playlist locale fictive : temps de l'application seule, sans réseau. Résultats d'émulateur,
 # jamais présentés comme des mesures sur une Mi Box. APK signés avec une clé jetable.
 
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
-      - name: APK avant (3.3.1) et après, x86, clé jetable
+      - name: APK avant (3.6.0) et après, x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -35,7 +35,8 @@ jobs:
           ./gradlew --no-daemon -PupgradeTest -PabiX86 assemblePlayRelease assemblePlayReleaseAndroidTest
           cp app/build/outputs/apk/play/release/app-play-release.apk out/apres.apk
           cp app/build/outputs/apk/androidTest/play/release/*.apk out/apres-test.apk
-          git worktree add "$RUNNER_TEMP/avant" 2ba03e3
+          git fetch -q origin f611c84c2028796c1f5a0c176a35bb4a5bf233b2 || true
+          git worktree add "$RUNNER_TEMP/avant" f611c84c2028796c1f5a0c176a35bb4a5bf233b2
           cp app/src/androidTest/java/ma/laplateforme/benditv/MesuresTest.kt "$RUNNER_TEMP/avant/app/src/androidTest/java/ma/laplateforme/benditv/"
           ( cd "$RUNNER_TEMP/avant" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest )
           cp "$RUNNER_TEMP/avant/app/build/outputs/apk/release/app-release.apk" out/avant.apk
