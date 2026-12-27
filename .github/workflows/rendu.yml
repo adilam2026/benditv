@@ -9,5 +9,16 @@ jobs:
           H=$(( 900 * 30 ))
           google-chrome --headless=new --disable-gpu --hide-scrollbars --virtual-time-budget=8000 --window-size=1300,$H --screenshot=page.png "file://$PWD/index.html"
           ls -la page.png
-      - uses: actions/upload-artifact@v4
-        with: { name: rendu, path: page.png }
+      - run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          from PIL import Image
+          import base64,io
+          Image.MAX_IMAGE_PIXELS=None
+          im=Image.open('page.png').convert('RGB');w,h=im.size
+          print('TAILLE',w,h)
+          k=0
+          for y in range(0,h,2600):
+              c=im.crop((0,y,w,min(h,y+2600)));c=c.resize((800,round(c.height*800/w)))
+              b=io.BytesIO();c.save(b,'JPEG',quality=72);print('IMG%02d '%k+base64.b64encode(b.getvalue()).decode());k+=1
+          PY
