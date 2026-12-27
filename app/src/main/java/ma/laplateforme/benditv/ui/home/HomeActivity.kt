@@ -597,7 +597,7 @@ class HomeActivity : AppCompatActivity() {
         })
         if (isTv) rows.addView(Ui.button(this, "Ajouter depuis mon téléphone") {
             startActivity(Intent(this, PairingActivity::class.java))
-        })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         add.post { Nav.focusContent(this) { (rows.findViewWithTag<View>("transfer_import") ?: add).requestFocus() } }
     }
 

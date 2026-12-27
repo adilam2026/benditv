@@ -299,7 +299,15 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             val app = ZapApp.get(activity)
             val sources = app.catalog.allSources()
             val active = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.firstOrNull()
-            if (active == null) { chip.visibility = View.GONE; return@launch }
+            if (active == null) {
+                chip.visibility = View.GONE
+                // Version privée sans playlist : l'état de l'essai reste visible en bas du menu.
+                val licence = ma.laplateforme.benditv.edition.Edition.statusLine(activity)
+                licenceLine.text = licence.orEmpty()
+                licenceLine.visibility = if (licence != null) View.VISIBLE else View.GONE
+                premiumBlock.visibility = if (licence != null && rail) View.VISIBLE else View.GONE
+                return@launch
+            }
             chipLabel.text = active.name
             premium.visibility = if (active.privateAccess && !rail) View.VISIBLE else View.GONE
             val licence = ma.laplateforme.benditv.edition.Edition.statusLine(activity)
