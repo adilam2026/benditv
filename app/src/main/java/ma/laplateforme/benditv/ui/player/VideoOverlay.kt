@@ -23,10 +23,12 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.util.Device
 
 /**
- * Commandes vidéo communes (films, épisodes, direct) : la vidéo occupe tout l'écran, les commandes
- * apparaissent au toucher ou à la télécommande puis se masquent seules après 4 secondes.
- * Haut : retour et titre. Centre : −10 s, lecture/pause, +30 s. Bas : temps, barre, Audio,
- * Sous-titres, Ajuster/Remplir et Plein écran (téléphone).
+ * Commandes vidéo communes (films, épisodes, direct en VLC), style TVPlayer One 4.0 : la vidéo occupe
+ * tout l'écran, une barre compacte apparaît en bas au toucher ou à la télécommande, puis se masque seule
+ * après 4 secondes sans couper le flux.
+ * Bas : titre, temps et barre de progression, puis précédent / −10 s / lecture / +30 s / suivant à gauche
+ * et Audio, Sous-titres, Format, Revenir au direct à droite. Seules les commandes réellement disponibles
+ * sont affichées (pas d'Audio s'il n'y a qu'une piste, pas de Sous-titres s'il n'y en a aucun).
  */
 class VideoOverlay(
     private val activity: Activity,
@@ -47,23 +49,35 @@ class VideoOverlay(
         fun toggleFit(): Boolean
         /** Direct seulement : retour à l'instant présent, si le flux permet le différé. */
         fun goLive() {}
+        /** Plusieurs pistes audio au choix. */
+        val hasAudioChoice: Boolean get() = true
+        /** Au moins une piste de sous-titres. */
+        val hasSubtitles: Boolean get() = true
+        val hasPrevious: Boolean get() = false
+        val hasNext: Boolean get() = false
+        fun previous() {}
+        fun next() {}
     }
 
     private val tv = Device.isTv(activity)
+    private val d = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
     private val panel = FrameLayout(activity)
-    private val titleView = text(if (tv) 22f else 18f, bold = true)
-    private val subtitleView = text(14f, dim = true)
-    private val timeLeft = text(14f)
-    private val timeRight = text(14f)
+    private val titleView = text(if (tv) 20f else 17f, bold = true)
+    private val subtitleView = text(13f, dim = true)
+    private val timeLeft = text(13f)
+    private val timeRight = text(13f)
     private val seek = SeekBar(activity)
-    private val playPause = round(R.drawable.ic_play, if (tv) 76 else 68, "Lecture ou pause") { controls.playPause(); refresh(); poke() }
-    private val back10 = roundText("−10", if (tv) 60 else 54) { jump(-10_000) }
-    private val fwd30 = roundText("+30", if (tv) 60 else 54) { jump(30_000) }
-    private val fitButton = pill("Remplir") { val fill = controls.toggleFit(); (it as TextView).text = if (fill) "Ajuster" else "Remplir"; poke() }
-    private val fullButton = pill("Plein écran") { toggleFullscreen(); poke() }
-    private val liveButton = pill("Revenir au direct") { controls.goLive(); poke() }
-    private val bottomRow = LinearLayout(activity)
+    private val playPause = iconButton(R.drawable.ic_play, if (tv) 52 else 48, "Lecture ou pause", main = true) { controls.playPause(); refresh(); poke() }
+    private val prev = iconButton(R.drawable.ic_skip_previous, if (tv) 42 else 40, "Précédent") { controls.previous(); poke() }
+    private val next = iconButton(R.drawable.ic_skip_next, if (tv) 42 else 40, "Suivant") { controls.next(); poke() }
+    private val back10 = textButton("−10", if (tv) 42 else 40) { jump(-10_000) }
+    private val fwd30 = textButton("+30", if (tv) 42 else 40) { jump(30_000) }
+    private val audioButton = pill("Audio", R.drawable.ic_audio) { controls.audio(); poke() }
+    private val subsButton = pill("Sous-titres", R.drawable.ic_subtitles) { controls.subtitles(); poke() }
+    private val fitButton = pill("Remplir", R.drawable.ic_aspect) { val fill = controls.toggleFit(); label(it, if (fill) "Ajuster" else "Remplir"); poke() }
+    private val fullButton = pill("Plein écran", null) { toggleFullscreen(); poke() }
+    private val liveButton = pill("Revenir au direct", R.drawable.ic_live) { controls.goLive(); poke() }
     private var userSeeking = false
     var live = false
         set(value) { field = value; applyMode() }
@@ -82,51 +96,31 @@ class VideoOverlay(
     init {
         isClickable = true
         setOnClickListener { if (panel.visibility == View.VISIBLE) setShown(false) else show() }
-        val d = resources.displayMetrics.density
-        val dark = Color.argb(170, 0, 0, 0)
 
-        // Haut : retour + titre, sur un dégradé.
-        val top = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(dark, Color.TRANSPARENT))
-            val p = (14 * d).toInt()
-            setPadding(p, p, p, (28 * d).toInt())
+        // Téléphone : petit retour en haut à gauche (la télécommande a sa touche Retour).
+        if (!tv) {
+            val back = iconButton(R.drawable.ic_back, 40, "Retour") { onBack() }
+            panel.addView(back, LayoutParams((40 * d).toInt(), (40 * d).toInt(), Gravity.TOP or Gravity.START).apply {
+                setMargins((12 * d).toInt(), (12 * d).toInt(), 0, 0)
+            })
         }
-        val backButton = round(R.drawable.ic_back, 44, "Retour") { onBack() }
-        top.addView(backButton)
-        val titles = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((12 * d).toInt(), 0, 0, 0)
-            addView(titleView)
-            addView(subtitleView)
-        }
-        top.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        panel.addView(top, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        // Centre : −10 s, lecture/pause, +30 s.
-        val centre = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            val gap = ((if (tv) 40 else 32) * d).toInt()
-            (back10.layoutParams as LinearLayout.LayoutParams).marginEnd = gap
-            (fwd30.layoutParams as LinearLayout.LayoutParams).marginStart = gap
-            addView(back10)
-            addView(playPause)
-            addView(fwd30)
-        }
-        panel.addView(centre, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-
-        // Bas : temps, barre, puis les options.
         val bottom = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(dark, Color.TRANSPARENT))
-            val p = (16 * d).toInt()
-            setPadding(p, (28 * d).toInt(), p, p)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.argb(235, 5, 10, 17), Color.argb(150, 5, 10, 17), Color.TRANSPARENT),
+            )
+            val side = ((if (tv) 48 else 16) * d).toInt()
+            setPadding(side, ((if (tv) 72 else 48) * d).toInt(), side, ((if (tv) 28 else 14) * d).toInt())
         }
+        bottom.addView(titleView)
+        bottom.addView(subtitleView)
+
         seek.max = 1000
         seek.progressTintList = android.content.res.ColorStateList.valueOf(color(R.color.video_accent))
         seek.thumbTintList = android.content.res.ColorStateList.valueOf(color(R.color.video_accent))
+        seek.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(90, 255, 255, 255))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -152,17 +146,29 @@ class VideoOverlay(
             addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(timeRight)
         }
-        bottom.addView(timeRow)
-        bottomRow.orientation = LinearLayout.HORIZONTAL
-        bottomRow.gravity = Gravity.CENTER_VERTICAL
-        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() } }
-        bottomRow.addView(pill("Audio") { controls.audio(); poke() }, lp())
-        bottomRow.addView(pill("Sous-titres") { controls.subtitles(); poke() }, lp())
-        bottomRow.addView(fitButton, lp())
-        bottomRow.addView(liveButton, lp())
-        bottomRow.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        if (!tv) bottomRow.addView(fullButton)
-        bottom.addView(bottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * d).toInt() })
+        bottom.addView(timeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = (8 * d).toInt()
+        })
+
+        val gap = ((if (tv) 10 else 6) * d).toInt()
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun add(v: View, end: Int = gap) = row.addView(v, LinearLayout.LayoutParams(v.layoutParams?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT,
+            v.layoutParams?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = end })
+        add(prev); add(back10); add(playPause); add(fwd30); add(next, gap * 3)
+        row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        add(audioButton); add(subsButton); add(fitButton); add(liveButton)
+        if (!tv) add(fullButton, 0)
+        val scroller = android.widget.HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        bottom.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = (10 * d).toInt()
+        })
         panel.addView(bottom, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         addView(panel, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -200,12 +206,24 @@ class VideoOverlay(
 
     fun refresh() {
         playPause.setImageResource(if (controls.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        // Commandes disponibles seulement (les pistes arrivent après le début de la lecture).
+        showIf(audioButton, controls.hasAudioChoice)
+        showIf(subsButton, controls.hasSubtitles)
+        showIf(prev, controls.hasPrevious)
+        showIf(next, controls.hasNext)
         val dur = controls.durationMs
         val pos = controls.positionMs
         val canSeek = dur > 0 && (!live || timeshift)
         if (!userSeeking && canSeek) seek.progress = (pos.coerceIn(0, dur) * 1000 / dur).toInt()
         if (!userSeeking) timeLeft.text = if (canSeek) format(pos) else if (live) "En direct" else "--:--"
         timeRight.text = if (canSeek) (if (live) "−" + format((dur - pos).coerceAtLeast(0)) else format(dur)) else ""
+    }
+
+    private fun showIf(v: View, on: Boolean) {
+        val want = if (on) View.VISIBLE else View.GONE
+        if (v.visibility == want) return
+        if (!on && v.hasFocus()) playPause.requestFocus()
+        v.visibility = want
     }
 
     private fun applyMode() {
@@ -263,7 +281,7 @@ class VideoOverlay(
 
     private fun updateFullLabel() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        fullButton.text = if (landscape) "Quitter le plein écran" else "Plein écran"
+        label(fullButton, if (landscape) "Quitter le plein écran" else "Plein écran")
     }
 
     // ------------------------------------------------------------------ Petits éléments
@@ -281,12 +299,18 @@ class VideoOverlay(
         setPadding(p, 0, p, 0)
     }
 
-    private fun focusBg(fill: Int, oval: Boolean): StateListDrawable {
-        val d = resources.displayMetrics.density
-        fun shape(stroke: Boolean) = GradientDrawable().apply {
-            if (oval) shape = GradientDrawable.OVAL else cornerRadius = 22 * d
-            setColor(fill)
-            if (stroke) setStroke((3 * d).toInt(), Color.WHITE)
+    /** Fond d'une commande : discret au repos, bleu électrique au focus, anneau clair. */
+    private fun focusBg(oval: Boolean, main: Boolean = false): StateListDrawable {
+        fun shape(focused: Boolean) = GradientDrawable().apply {
+            if (oval) shape = GradientDrawable.OVAL else cornerRadius = 10 * d
+            setColor(
+                when {
+                    focused -> color(R.color.accent)
+                    main -> Color.argb(70, 255, 255, 255)
+                    else -> Color.argb(36, 255, 255, 255)
+                },
+            )
+            if (focused) setStroke((2 * d).toInt(), color(R.color.accent_2))
         }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), shape(true))
@@ -295,53 +319,61 @@ class VideoOverlay(
         }
     }
 
-    private fun round(icon: Int, sizeDp: Int, desc: String, onClick: () -> Unit): ImageView {
-        val d = resources.displayMetrics.density
-        return ImageView(activity).apply {
+    private fun iconButton(icon: Int, sizeDp: Int, desc: String, main: Boolean = false, onClick: () -> Unit): ImageView =
+        ImageView(activity).apply {
             setImageResource(icon)
             setColorFilter(Color.WHITE)
             contentDescription = desc
-            background = focusBg(Color.argb(110, 0, 0, 0), oval = true)
-            val p = (sizeDp * d / 4.5f).toInt()
+            background = focusBg(oval = true, main = main)
+            val p = (sizeDp * d / (if (main) 4.2f else 4.6f)).toInt()
             setPadding(p, p, p, p)
             isFocusable = true
             isClickable = true
             layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt())
             setOnClickListener { onClick() }
         }
+
+    private fun textButton(label: String, sizeDp: Int, onClick: () -> Unit): TextView = TextView(activity).apply {
+        text = label
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTypeface(typeface, Typeface.BOLD)
+        contentDescription = if (label.startsWith("−")) "Reculer de 10 secondes" else "Avancer de 30 secondes"
+        background = focusBg(oval = true)
+        isFocusable = true
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt())
+        setOnClickListener { onClick() }
     }
 
-    private fun roundText(label: String, sizeDp: Int, onClick: () -> Unit): TextView {
-        val d = resources.displayMetrics.density
-        return TextView(activity).apply {
+    /** Puce compacte : petit pictogramme et libellé. */
+    private fun pill(label: String, icon: Int?, onClick: (View) -> Unit): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = focusBg(oval = false)
+        val h = (12 * d).toInt()
+        val v = ((if (tv) 8 else 7) * d).toInt()
+        setPadding(h, v, h, v)
+        isFocusable = true
+        isClickable = true
+        contentDescription = label
+        if (icon != null) addView(ImageView(activity).apply {
+            setImageResource(icon)
+            setColorFilter(Color.WHITE)
+        }, LinearLayout.LayoutParams((16 * d).toInt(), (16 * d).toInt()).apply { marginEnd = (6 * d).toInt() })
+        addView(TextView(activity).apply {
             text = label
-            gravity = Gravity.CENTER
+            tag = "label"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTypeface(typeface, Typeface.BOLD)
-            contentDescription = if (label.startsWith("−")) "Reculer de 10 secondes" else "Avancer de 30 secondes"
-            background = focusBg(Color.argb(110, 0, 0, 0), oval = true)
-            isFocusable = true
-            isClickable = true
-            layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt())
-            setOnClickListener { onClick() }
-        }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 14f else 13f)
+        })
+        setOnClickListener(onClick)
     }
 
-    private fun pill(label: String, onClick: (View) -> Unit): TextView {
-        val d = resources.displayMetrics.density
-        return TextView(activity).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 16f else 14f)
-            background = focusBg(Color.argb(90, 255, 255, 255), oval = false)
-            val h = (14 * d).toInt()
-            val v = (8 * d).toInt()
-            setPadding(h, v, h, v)
-            isFocusable = true
-            isClickable = true
-            setOnClickListener(onClick)
-        }
+    private fun label(v: View, text: String) {
+        (v.findViewWithTag<TextView>("label"))?.text = text
+        v.contentDescription = text
     }
 
     companion object {

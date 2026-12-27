@@ -101,6 +101,12 @@ class VodPlayerActivity : AppCompatActivity() {
             override fun seekTo(ms: Long) = player.seekTo(ms)
             override fun audio() = tracks(C.TRACK_TYPE_AUDIO, "Langue audio")
             override fun subtitles() = tracks(C.TRACK_TYPE_TEXT, "Sous-titres")
+            override val hasAudioChoice: Boolean get() = player.currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO } > 1
+            override val hasSubtitles: Boolean get() = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
+            override val hasPrevious: Boolean get() = queue.size > 1 && queue.index > 0
+            override val hasNext: Boolean get() = queue.hasNext
+            override fun previous() = step(-1)
+            override fun next() = step(1)
             override fun toggleFit(): Boolean {
                 fill = !fill
                 playerView.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -142,6 +148,15 @@ class VodPlayerActivity : AppCompatActivity() {
             player.playWhenReady = true
             overlay.show()
         }
+    }
+
+    /** Épisode précédent ou suivant : la reprise du titre quitté est enregistrée. */
+    private fun step(delta: Int) {
+        val target = queue.index + delta
+        if (target < 0 || target >= queue.size) return
+        saveProgress(ended = false)
+        queue.index = target
+        playCurrent(0)
     }
 
     private fun onEnded() {

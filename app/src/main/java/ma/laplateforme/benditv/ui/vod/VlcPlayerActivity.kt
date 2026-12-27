@@ -117,6 +117,12 @@ class VlcPlayerActivity : AppCompatActivity() {
             override fun seekTo(ms: Long) { if (!queue.live && mp.length > 0) mp.setTime(ms.coerceIn(0L, mp.length)) }
             override fun audio() = pickTrack(true)
             override fun subtitles() = pickTrack(false)
+            override val hasAudioChoice: Boolean get() = mp.audioTracksCount > 2
+            override val hasSubtitles: Boolean get() = mp.spuTracksCount > 1
+            override val hasPrevious: Boolean get() = !queue.live && queue.size > 1 && queue.index > 0
+            override val hasNext: Boolean get() = !queue.live && queue.hasNext
+            override fun previous() = step(-1)
+            override fun next() = step(1)
             override fun toggleFit(): Boolean {
                 fill = !fill
                 mp.setVideoScale(if (fill) MediaPlayer.ScaleType.SURFACE_FILL else MediaPlayer.ScaleType.SURFACE_BEST_FIT)
@@ -157,6 +163,14 @@ class VlcPlayerActivity : AppCompatActivity() {
             pendingSeek = positionMs
             mp.play()
         }
+    }
+
+    private fun step(delta: Int) {
+        val target = queue.index + delta
+        if (target < 0 || target >= queue.size) return
+        saveProgress(ended = false)
+        queue.index = target
+        playCurrent(0)
     }
 
     private fun onEnded() {
