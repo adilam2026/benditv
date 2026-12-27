@@ -44,14 +44,28 @@ for c in "ModeTest#choixPuisSimplifie" "ModeTest#changementVersAvance" "Ressourc
   if t "$c"; then ok "$c"; else ko "$c"; fi
 done
 
-# Variante privée : identifiant distinct, s'installe à côté de la version Google Play sans la remplacer.
-adb install out/direct.apk >/dev/null && ok "variante privée installée à côté (ma.laplateforme.tvplayerone)" || ko "installation de la variante privée"
+# Variante privée : identifiant distinct, s'installe à côté de la version Google Play sans la remplacer,
+# puis reprend ses données (même clé de signature) : playlist, favori, reprise, identifiants chiffrés.
+DIRECT=ma.laplateforme.tvplayerone
+DRUNNER=ma.laplateforme.tvplayerone.upgradetest/androidx.test.runner.AndroidJUnitRunner
+td() {
+  local out
+  out="$(adb shell am instrument -w -e class "ma.laplateforme.benditv.$1" "$DRUNNER" | tr -d '\r')"
+  echo "$out" | grep -v "^INSTRUMENTATION_STATUS" | grep -E "TVP1|BENDITV|OK \(|FAIL|Error|at ma\.|Assertion|expected" | head -60
+  echo "$out" | grep -q "OK (1 test)"
+}
+adb install out/direct.apk >/dev/null && ok "variante privée installée à côté ($DIRECT)" || ko "installation de la variante privée"
+adb install out/testdirect.apk >/dev/null || ko "installation du test de la variante privée"
 adb shell pm list packages | tr -d '\r' | grep -E "ma.laplateforme.(benditv|tvplayerone)$" || true
 [ "$(vcode)" = "17" ] && ok "version Google Play intacte après l'installation de la variante privée" || ko "version Google Play modifiée"
-adb shell am start -W -n "ma.laplateforme.tvplayerone/ma.laplateforme.benditv.ui.home.HomeActivity" | tr -d '\r' | grep -E "TotalTime|Status" || true
+adb shell am start -W -n "$DIRECT/ma.laplateforme.benditv.ui.home.HomeActivity" | tr -d '\r' | grep -E "TotalTime|Status" || true
 sleep 5
-adb shell screencap -p /data/local/tmp/shots/20-variante-privee-premier-lancement.png
-adb shell am force-stop ma.laplateforme.tvplayerone
+adb shell screencap -p /data/local/tmp/shots/20-variante-privee-proposition-reprise.png
+adb shell am force-stop "$DIRECT"
+if td "TransferTest#stage"; then ok "variante privée : reprise des données préparée"; else ko "reprise des données (préparation)"; fi
+adb shell am force-stop "$DIRECT"
+if td "UpgradeTest#verify"; then ok "variante privée : playlist, favori, reprise et identifiants chiffrés repris"; else ko "données reprises dans la variante privée"; fi
+adb logcat -d | tr -d '\r' | grep -E "BendiTransfer" | head -10 || true
 
 adb logcat -d -t 400 | tr -d '\r' | grep -E "FATAL|AndroidRuntime" | head -20 || true
 adb pull /data/local/tmp/shots out/shots >/dev/null 2>&1 || true

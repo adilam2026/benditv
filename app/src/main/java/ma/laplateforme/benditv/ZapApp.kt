@@ -40,6 +40,8 @@ class ZapApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Passage depuis la version Google Play : fichiers mis en place avant toute lecture de la base ou des réglages.
+        ma.laplateforme.benditv.data.transfer.Transfer.applyStaged(this)
         ma.laplateforme.benditv.util.CrashLog.install(this)
         ma.laplateforme.benditv.ui.common.SystemBars.install(this)
         ma.laplateforme.benditv.data.source.Background.install(this)

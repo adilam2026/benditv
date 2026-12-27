@@ -106,4 +106,23 @@ object Crypto {
             null
         }
     }
+
+    /**
+     * Transfert vers la version privée (même développeur, même clé de signature) : la clé de données
+     * en clair n'est remise qu'au fournisseur de transfert, après vérification de la signature de l'appelant.
+     */
+    internal fun exportDataKey(): ByteArray = dataKey().encoded
+
+    /** Côté version privée : la clé reçue est rechiffrée par la clé maîtresse de CETTE application. */
+    internal fun wrapForThisApp(raw: ByteArray): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, masterKey())
+        return Base64.encodeToString(c.iv + c.doFinal(raw), Base64.NO_WRAP)
+    }
+
+    /** Installe une clé déjà rechiffrée (au démarrage, avant tout accès aux données). */
+    internal fun installWrappedKey(context: Context, wrapped: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_DEK, wrapped).commit()
+        dek = null
+    }
 }

@@ -17,6 +17,12 @@
 
     <!-- enableOnBackInvokedCallback="false" : avec la cible Android 16, la touche Retour reste livrée
          aux écrans comme avant (Mode Récepteur : Retour = quitter, lecteurs, formulaires). -->
+    <!-- La version privée retrouve la version Google Play installée sur le même appareil (Android 11 et plus). -->
+    <queries>
+        <provider android:authorities="ma.laplateforme.benditv.transfer" />
+        <provider android:authorities="ma.laplateforme.benditv.test.transfer" />
+    </queries>
+
     <application
         android:name=".ZapApp"
         android:allowBackup="false"
@@ -129,5 +135,10 @@
         <activity
             android:name=".ui.settings.JournalActivity"
             android:exported="false" />
+        <!-- Passage vers la version privée : n'accepte que la même signature (vérifiée à chaque appel). -->
+        <provider
+            android:name=".data.transfer.TransferProvider"
+            android:authorities="${applicationId}.transfer"
+            android:exported="true" />
     </application>
 </manifest>

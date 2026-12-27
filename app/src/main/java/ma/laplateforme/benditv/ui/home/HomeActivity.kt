@@ -576,7 +576,20 @@ class HomeActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@HomeActivity, 18), 0, Ui.dp(this@HomeActivity, 22))
         })
-        val add = Ui.button(this, "Ajouter ma première playlist", primary = true) {
+        // Version privée installée à côté de la version Google Play : reprise de toutes les données en un geste.
+        val transfer = ma.laplateforme.benditv.data.transfer.Transfer.canOffer(this)
+        if (transfer) {
+            val get = Ui.button(this, "Récupérer mes playlists et réglages", primary = true) { importFromPlay() }
+            get.tag = "transfer_import"
+            rows.addView(Ui.text(this, "TVPlayer One (version Google Play) est installée sur cet appareil : ses playlists, favoris, réglages et le mode Récepteur peuvent être repris ici. Elle n'est pas modifiée.", 14f, R.color.text_dim).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 14))
+            })
+            rows.addView(get, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@HomeActivity, 10)
+            })
+        }
+        val add = Ui.button(this, "Ajouter ma première playlist", primary = !transfer) {
             startActivity(Intent(this, AddPlaylistActivity::class.java))
         }
         rows.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -585,7 +598,27 @@ class HomeActivity : AppCompatActivity() {
         if (isTv) rows.addView(Ui.button(this, "Ajouter depuis mon téléphone") {
             startActivity(Intent(this, PairingActivity::class.java))
         })
-        add.post { Nav.focusContent(this) { add.requestFocus() } }
+        add.post { Nav.focusContent(this) { (rows.findViewWithTag<View>("transfer_import") ?: add).requestFocus() } }
+    }
+
+    private fun importFromPlay() {
+        val wait = android.app.AlertDialog.Builder(this)
+            .setTitle("Récupération en cours")
+            .setMessage("Copie des playlists, favoris et réglages…")
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch {
+            val r = ma.laplateforme.benditv.data.transfer.Transfer.stage(this@HomeActivity)
+            wait.dismiss()
+            r.onSuccess { ma.laplateforme.benditv.data.transfer.Transfer.restart(this@HomeActivity) }
+                .onFailure {
+                    android.app.AlertDialog.Builder(this@HomeActivity)
+                        .setTitle("Récupération impossible")
+                        .setMessage("Les données de la version Google Play n'ont pas pu être reprises. Vous pouvez ajouter vos playlists normalement.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+        }
     }
 
     companion object {

@@ -49,10 +49,11 @@ jobs:
           (cd "$RUNNER_TEMP/v6" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=16 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/v6"/app/build/outputs/apk/release/app-release.apk out/v6.apk
           cp "$RUNNER_TEMP/v6"/app/build/outputs/apk/androidTest/release/*.apk out/test6.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=17 assemblePlayRelease assemblePlayReleaseAndroidTest assembleDirectRelease
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=17 assemblePlayRelease assemblePlayReleaseAndroidTest assembleDirectRelease assembleDirectReleaseAndroidTest
           cp app/build/outputs/apk/play/release/app-play-release.apk out/v7.apk
           cp app/build/outputs/apk/androidTest/play/release/*.apk out/test7.apk
           cp app/build/outputs/apk/direct/release/app-direct-release.apk out/direct.apk
+          cp app/build/outputs/apk/androidTest/direct/release/*.apk out/testdirect.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
           ls -la out
 
