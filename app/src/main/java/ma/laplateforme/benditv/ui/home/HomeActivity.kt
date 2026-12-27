@@ -113,6 +113,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (ma.laplateforme.benditv.edition.Edition.gate(this)) return
         load()
     }
 

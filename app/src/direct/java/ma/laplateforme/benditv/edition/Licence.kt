@@ -31,6 +31,9 @@ object Licence {
         return (TRIAL_DAYS - used).toInt().coerceAtLeast(0)
     }
 
+    /** Navigation et lecture bloquées (données conservées). Jamais tant que [ENFORCED] est faux. */
+    fun isBlocked(c: Context): Boolean = ENFORCED && trialDaysLeft(c) == 0
+
     fun statusLine(c: Context): String {
         val left = trialDaysLeft(c)
         return if (left > 0) "Essai · $left j restants" else "Essai terminé"

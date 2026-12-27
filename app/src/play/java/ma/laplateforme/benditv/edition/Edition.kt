@@ -16,4 +16,10 @@ object Edition {
 
     /** Écran de licence : n'existe pas dans la version Google Play. */
     fun openLicence(c: Context) {}
+
+    /** Aucune licence dans la version Google Play : jamais de blocage. */
+    fun gate(a: android.app.Activity): Boolean = false
+
+    /** Aucune entrée commerciale dans la version Google Play. */
+    fun advancedEntries(): List<Pair<String, (android.app.Activity) -> Unit>> = emptyList()
 }

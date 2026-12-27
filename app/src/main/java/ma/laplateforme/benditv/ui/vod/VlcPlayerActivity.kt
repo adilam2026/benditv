@@ -61,6 +61,12 @@ class VlcPlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Version privée : licence expirée → écran d'expiration (données conservées). Jamais sur Google Play.
+        ma.laplateforme.benditv.edition.Edition.gate(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
