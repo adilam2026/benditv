@@ -155,8 +155,32 @@ object Nav {
                 }
             }
             activity.onBackPressedDispatcher.addCallback(activity, cb)
+            rememberContentFocus(header, content)
         }
         return header
+    }
+
+    /**
+     * DROITE depuis le menu latéral : retour sur le dernier élément du contenu qui avait le focus
+     * (même rangée, même carte), au lieu de l'élément le plus proche à l'écran.
+     */
+    private fun rememberContentFocus(header: Header, content: View) {
+        var last: java.lang.ref.WeakReference<View>? = null
+        content.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now != null && inside(content, now)) last = java.lang.ref.WeakReference(now)
+        }
+        val right = View.OnKeyListener { _, code, ev ->
+            if (code != android.view.KeyEvent.KEYCODE_DPAD_RIGHT || ev.action != android.view.KeyEvent.ACTION_DOWN) return@OnKeyListener false
+            val v = last?.get() ?: return@OnKeyListener false
+            v.isAttachedToWindow && v.isShown && inside(content, v) && v.requestFocus()
+        }
+        header.tabs.forEach { it.setOnKeyListener(right) }
+    }
+
+    private fun inside(root: View, v: View): Boolean {
+        var p: View? = v
+        while (p != null) { if (p === root) return true; p = p.parent as? View }
+        return false
     }
 
     /** Accès administrateur temporaire au mode complet : bouton de retour toujours visible en haut. */
