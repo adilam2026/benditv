@@ -143,6 +143,19 @@ object Nav {
             if (cb !is KeyStamp) activity.window.callback = KeyStamp(cb)
         }
         header.load()
+        if (header.rail && activity is androidx.activity.ComponentActivity) {
+            // RETOUR depuis le contenu d'une rubrique (ligne 20 d'un catalogue…) : d'abord le menu latéral,
+            // sans remonter les rangées. Les retours propres à l'écran (bouquet → liste) passent avant.
+            val cb = object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (header.focusRailFromContent()) return
+                    isEnabled = false
+                    activity.onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+            activity.onBackPressedDispatcher.addCallback(activity, cb)
+        }
         return header
     }
 

@@ -206,6 +206,19 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
     /** Vue de l'entrée de cet écran dans le menu (ou Réglages), si elle existe. */
     private fun currentTabView(): View? = tabViews[current]
 
+    /** Retour contextuel (menu latéral) : place le focus sur la rubrique en cours. Faux si le focus y est déjà. */
+    fun focusRailFromContent(): Boolean {
+        if (!rail) return false
+        val focused = activity.currentFocus
+        var v: View? = focused
+        while (v != null) {
+            if (v === view) return false
+            v = v.parent as? View
+        }
+        val target = currentTabView() ?: return false
+        return target.requestFocus()
+    }
+
     /**
      * Après un changement d'onglet depuis l'en-tête, le focus reste sur l'onglet choisi (jamais renvoyé
      * sur Accueil). Un écran ramené au premier plan qui avait gardé le focus sur un autre onglet est corrigé.
