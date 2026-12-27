@@ -156,6 +156,16 @@ class SimpleMode private constructor(context: Context) {
         get() = sp.getBoolean(K_ARROWS, true)
         set(v) { sp.edit().putBoolean(K_ARROWS, v).commit() }
 
+    /** Protéger la sortie (cahier § 6.4) : désactivé par défaut ; Retour ne quitte plus, quitter demande le PIN. */
+    var protectExit: Boolean
+        get() = sp.getBoolean(K_PROTECT_EXIT, false)
+        set(v) { sp.edit().putBoolean(K_PROTECT_EXIT, v).apply(); if (!v) systemLock = false }
+
+    /** Verrouillage système (lock task), seulement sur un appareil administré qui l'autorise ; exige [protectExit]. */
+    var systemLock: Boolean
+        get() = sp.getBoolean(K_SYSTEM_LOCK, false)
+        set(v) { sp.edit().putBoolean(K_SYSTEM_LOCK, v).apply() }
+
     /** Après la dernière chaîne, on repart de la première (et inversement). */
     var wrap: Boolean
         get() = sp.getBoolean(K_WRAP, true)
@@ -185,6 +195,8 @@ class SimpleMode private constructor(context: Context) {
         private const val K_BANNER = "zap_banner"
         private const val K_ARROWS = "arrow_zap"
         private const val K_WRAP = "wrap"
+        private const val K_PROTECT_EXIT = "protect_exit"
+        private const val K_SYSTEM_LOCK = "system_lock"
         private const val K_BANNER_SEC = "banner_sec"
         private const val K_NUMBERS = "direct_numbers"
         private const val K_CH = "ch_zap"

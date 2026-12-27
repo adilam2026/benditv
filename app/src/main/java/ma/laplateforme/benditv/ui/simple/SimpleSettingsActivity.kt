@@ -23,6 +23,7 @@ import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.data.source.Session
 import ma.laplateforme.benditv.security.AdminLock
 import ma.laplateforme.benditv.simple.AutoStart
+import ma.laplateforme.benditv.simple.LockTask
 import ma.laplateforme.benditv.simple.SimpleMode
 import ma.laplateforme.benditv.ui.common.PinDialog
 import ma.laplateforme.benditv.ui.common.Ui
@@ -158,13 +159,23 @@ class SimpleSettingsActivity : AppCompatActivity() {
             setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 8))
         })
 
-        header("Démarrage")
+        // Quatre blocs (cahier § 6.3) : Démarrage, Mes chaînes, Télécommande, Protection et sortie.
+        header("1. Démarrage")
         row("act", "Mode Récepteur : " + if (mode.enabled) "activé" else "désactivé") { toggleEnabled() }
         if (!Device.isTv(c)) note("Le mode Récepteur est prévu pour la télévision (Mi Box). Il peut être préparé ici.")
         if (list.isEmpty() || !AdminLock.hasPin(c)) {
-            note("Pour l'activer : au moins une chaîne autorisée et un PIN administrateur.")
+            note("Pour l'activer : au moins une chaîne et un PIN administrateur.")
         }
-        row("autostart", "Lancer TVPlayer One au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
+        val fixedName = list.firstOrNull { it.id == mode.fixedId }?.let { "${SimpleTvActivity.numLabel(it.num)} ${it.name}" }
+        option("start_last", "Ouvrir sur la dernière chaîne regardée", "Par défaut : comme un récepteur", mode.start == SimpleMode.Start.LAST) {
+            mode.start = SimpleMode.Start.LAST; render()
+        }
+        option("start_first", "Ouvrir sur la première chaîne de la liste", null, mode.start == SimpleMode.Start.FIRST) {
+            mode.start = SimpleMode.Start.FIRST; render()
+        }
+        option("start_fixed", "Ouvrir toujours sur la même chaîne" + (fixedName?.let { " : $it" } ?: ""), null,
+            mode.start == SimpleMode.Start.FIXED) { chooseFixed() }
+        row("autostart", "Démarrer TVPlayer One au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
         autoStartNote()
         row("resume", "Reprendre la lecture à la sortie de veille : " + yes(mode.resumeAfterSleep)) {
             if (mode.resumeAfterSleep) { mode.resumeAfterSleep = false; render() }
@@ -172,20 +183,19 @@ class SimpleSettingsActivity : AppCompatActivity() {
         }
         note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte TVPlayer One ou revient à l'accueil, " +
             "TVPlayer One ne se relance pas.")
-        if (mode.enabled) row("launch", "Lancer le mode Récepteur maintenant") { launchSimple() }
 
-        header("Chaîne au démarrage")
-        val fixedName = list.firstOrNull { it.id == mode.fixedId }?.let { "${SimpleTvActivity.numLabel(it.num)} ${it.name}" }
-        option("start_last", "Dernière chaîne regardée", "Par défaut : comme un récepteur", mode.start == SimpleMode.Start.LAST) {
-            mode.start = SimpleMode.Start.LAST; render()
-        }
-        option("start_first", "Première chaîne de la sélection", null, mode.start == SimpleMode.Start.FIRST) {
-            mode.start = SimpleMode.Start.FIRST; render()
-        }
-        option("start_fixed", "Chaîne fixe" + (fixedName?.let { " : $it" } ?: ""), "Toujours la même chaîne à l'ouverture",
-            mode.start == SimpleMode.Start.FIXED) { chooseFixed() }
+        header("2. Mes chaînes (${list.size})")
+        row("add", "Ajouter des chaînes") { ChannelPicker(this) { refresh() }.show() }
+        row("import", "Importer mes favoris") { importFavorites() }
+        row("renumber", "Numéroter automatiquement (1, 2, 3… dans l'ordre ci-dessous)", enabled = list.isNotEmpty()) { confirmRenumber() }
+        if (list.isEmpty()) note("Aucune chaîne pour l'instant. La personne verra : « Aucune chaîne disponible. Contactez votre administrateur. »")
+        else note("Choisis une chaîne pour changer son numéro, la déplacer, la choisir pour l'ouverture ou la retirer. Ces chaînes sont " +
+            "propres au mode Récepteur : les retirer ne touche ni la playlist ni tes favoris habituels.")
+        list.forEachIndexed { i, e -> channelRow(i, e) }
 
-        header("Télécommande")
+        header("3. Télécommande")
+        note("OK : liste des chaînes (OK sur la chaîne regardée la referme).  ▲ ▼ : chaîne précédente ou suivante.  " +
+            "Chiffres : accès direct.  ◀ : administration.  ▶ ou Retour : ferme la liste.")
         row("numbers", "Accès direct par numéro de chaîne (touches 0 à 9) : " + yes(mode.directNumbers)) {
             mode.directNumbers = !mode.directNumbers; render()
         }
@@ -197,30 +207,16 @@ class SimpleSettingsActivity : AppCompatActivity() {
             mode.bannerSec = all[(all.indexOf(mode.bannerSec) + 1) % all.size]; render()
         }
         row("wrap", "Navigation circulaire (après la dernière, la première) : " + yes(mode.wrap)) { mode.wrap = !mode.wrap; render() }
-
-        header("Gestion des chaînes (${list.size})")
-        row("add", "Ajouter des chaînes") { ChannelPicker(this) { refresh() }.show() }
-        row("import", "Importer mes favoris") { importFavorites() }
-        row("renumber", "Numéroter automatiquement (1, 2, 3… dans l'ordre ci-dessous)", enabled = list.isNotEmpty()) { confirmRenumber() }
-        row("preview", "Prévisualiser le menu latéral (Retour pour revenir ici)", enabled = list.isNotEmpty()) {
-            startActivity(Intent(c, SimpleTvActivity::class.java).putExtra(SimpleTvActivity.EXTRA_PREVIEW, true))
-        }
-        if (list.isEmpty()) note("Aucune chaîne pour l'instant. La personne verra : « Aucune chaîne disponible. Contactez votre administrateur. »")
-        else note("Choisis une chaîne pour changer son numéro, la déplacer ou la retirer. Un numéro attribué ne change pas " +
-            "quand tu ajoutes une chaîne ou que la playlist est actualisée. Retirer une chaîne ne touche ni la playlist ni tes favoris.")
-        list.forEachIndexed { i, e -> channelRow(i, e) }
-
-        header("Comportement du menu")
-        row("timeout", "Fermeture automatique du menu : " + SimpleMode.timeoutLabel(mode.menuTimeoutSec)) {
+        row("timeout", "Fermeture automatique de la liste : " + SimpleMode.timeoutLabel(mode.menuTimeoutSec)) {
             val all = SimpleMode.TIMEOUTS
             mode.menuTimeoutSec = all[(all.indexOf(mode.menuTimeoutSec) + 1) % all.size]; render()
         }
-        row("look", "Fond du menu : " + mode.menuLook.label) {
+        row("look", "Fond de la liste : " + mode.menuLook.label) {
             val all = SimpleMode.MenuLook.entries
             mode.menuLook = all[(mode.menuLook.ordinal + 1) % all.size]; render()
         }
 
-        header("Sécurité")
+        header("4. Protection et sortie")
         val hasPin = AdminLock.hasPin(c)
         row("pin", if (hasPin) "Changer le PIN administrateur" else "Créer le PIN administrateur") { if (hasPin) changePin() else createPin {} }
         if (hasPin) {
@@ -231,8 +227,27 @@ class SimpleSettingsActivity : AppCompatActivity() {
                 }.show()
             }
         }
+        row("protect_exit", "Protéger la sortie du mode Récepteur : " + yes(mode.protectExit)) {
+            if (mode.protectExit) withAdminPin { mode.protectExit = false; render() }
+            else withAdminPin { mode.protectExit = true; render() }
+        }
+        note(if (mode.protectExit) "Retour ne quitte plus TVPlayer One : quitter demande le PIN administrateur."
+            else "Désactivé : Retour quitte TVPlayer One, qui revient en mode Récepteur à la prochaine ouverture.")
+        val lockOk = LockTask.permitted(c)
+        row("system_lock", "Rester dans l'application (verrouillage système) : " +
+            if (!lockOk) "non disponible" else yes(mode.systemLock), enabled = lockOk && mode.protectExit) {
+            withAdminPin { mode.systemLock = !mode.systemLock; render() }
+        }
+        note(if (!lockOk) "Sur une box grand public, le bouton Accueil appartient à Android : aucune application ordinaire ne peut le bloquer. " +
+            "Cette option n'est possible que sur un appareil administré (terminal dédié). La protection de la sortie reste active."
+            else if (!mode.protectExit) "Active d'abord la protection de la sortie."
+            else "Appareil administré : TVPlayer One peut rester au premier plan. La sortie se fait par l'administration, avec le PIN.")
+        if (list.isNotEmpty()) row("preview", "Tester le mode Récepteur (Retour pour revenir ici)") {
+            startActivity(Intent(c, SimpleTvActivity::class.java).putExtra(SimpleTvActivity.EXTRA_PREVIEW, true))
+        }
+        if (mode.enabled) row("launch", "Lancer le mode Récepteur maintenant") { launchSimple() }
         note(ACCESS_HELP)
-        note("Le PIN administrateur est distinct des PIN Premium et du code parental. Il n'est jamais enregistré en clair. " +
+        note("Le PIN administrateur est distinct des PIN Premium, du code parental et du code d'association. Il n'est jamais enregistré en clair. " +
             "Après 5 erreurs, une attente progressive s'applique, même après un redémarrage.")
 
         root.post {
@@ -497,7 +512,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
                 .setMessage("TVPlayer One s'ouvrira en mode complet et ne se lancera plus au démarrage de la box. Les chaînes, leur ordre et leurs numéros sont conservés.")
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Désactiver") { _, _ ->
-                    mode.enabled = false
+                    ma.laplateforme.benditv.simple.AppMode.leaveReceiver(this)
                     mode.autoStart = false
                     SimpleMode.adminSession = false
                     render()

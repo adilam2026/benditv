@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.simple.AppMode
+import ma.laplateforme.benditv.simple.SimpleMode
 import ma.laplateforme.benditv.ui.brand.LogoView
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.home.HomeActivity
@@ -102,12 +103,14 @@ class ModeChoiceActivity : AppCompatActivity() {
     private fun choose(mode: AppMode.Mode) {
         when (mode) {
             AppMode.Mode.SIMPLE -> {
-                AppMode.set(this, mode)
+                if (SimpleMode.get(this).enabled) AppMode.leaveReceiver(this, mode) else AppMode.set(this, mode)
+                SimpleMode.adminSession = false
                 startActivity(Intent(this, SimpleMenuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
             AppMode.Mode.ADVANCED -> {
-                AppMode.set(this, mode)
+                if (SimpleMode.get(this).enabled) AppMode.leaveReceiver(this, mode) else AppMode.set(this, mode)
+                SimpleMode.adminSession = false
                 startActivity(Intent(this, HomeActivity::class.java)
                     .putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

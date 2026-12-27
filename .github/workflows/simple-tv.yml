@@ -40,9 +40,9 @@ jobs:
           (cd "$RUNNER_TEMP/prev" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=10 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/release/app-release.apk out/prev.apk
           cp "$RUNNER_TEMP/prev"/app/build/outputs/apk/androidTest/release/*.apk out/test-prev.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/cur.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assemblePlayRelease assemblePlayReleaseAndroidTest
+          cp app/build/outputs/apk/play/release/app-play-release.apk out/cur.apk
+          cp app/build/outputs/apk/androidTest/play/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
           ls -la out
 
@@ -111,9 +111,9 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/cur.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/test-cur.apk
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=11 assemblePlayRelease assemblePlayReleaseAndroidTest
+          cp app/build/outputs/apk/play/release/app-play-release.apk out/cur.apk
+          cp app/build/outputs/apk/androidTest/play/release/*.apk out/test-cur.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
       - name: Vidéos de test
         run: |

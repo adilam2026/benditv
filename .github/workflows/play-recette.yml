@@ -90,9 +90,9 @@ jobs:
           (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=15 assembleRelease assembleReleaseAndroidTest)
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/release/app-release.apk out/old.apk
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/androidTest/release/*.apk out/test-old.apk
-          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=16 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/new.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/test-new.apk
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=16 assemblePlayRelease assemblePlayReleaseAndroidTest
+          cp app/build/outputs/apk/play/release/app-play-release.apk out/new.apk
+          cp app/build/outputs/apk/androidTest/play/release/*.apk out/test-new.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
           ls -la out
 

@@ -38,6 +38,19 @@ object AppMode {
         sp(c).edit().putString(K_MODE, mode.name).commit()
     }
 
+    /**
+     * Sortie du mode Récepteur : l'interface choisie devient [to] (Avancé par défaut, comme en 3.x).
+     * Le démarrage automatique et la protection de sortie sont coupés avec lui.
+     */
+    fun leaveReceiver(c: Context, to: Mode = sp(c).getString(K_MODE, null)?.let { runCatching { Mode.valueOf(it) }.getOrNull() }
+        ?.takeIf { it != Mode.RECEIVER } ?: Mode.ADVANCED) {
+        val m = SimpleMode.get(c)
+        m.enabled = false
+        m.autoStart = false
+        m.protectExit = false
+        set(c, to)
+    }
+
     /** Vrai si l'écran de choix doit s'afficher (aucun mode choisi et pas de Récepteur actif). */
     fun needsChoice(c: Context) = current(c) == null
 }

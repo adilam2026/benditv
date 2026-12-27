@@ -44,6 +44,15 @@ for c in "ModeTest#choixPuisSimplifie" "ModeTest#changementVersAvance" "Ressourc
   if t "$c"; then ok "$c"; else ko "$c"; fi
 done
 
+# Variante privée : identifiant distinct, s'installe à côté de la version Google Play sans la remplacer.
+adb install out/direct.apk >/dev/null && ok "variante privée installée à côté (ma.laplateforme.tvplayerone)" || ko "installation de la variante privée"
+adb shell pm list packages | tr -d '\r' | grep -E "ma.laplateforme.(benditv|tvplayerone)$" || true
+[ "$(vcode)" = "17" ] && ok "version Google Play intacte après l'installation de la variante privée" || ko "version Google Play modifiée"
+adb shell am start -W -n "ma.laplateforme.tvplayerone/ma.laplateforme.benditv.ui.home.HomeActivity" | tr -d '\r' | grep -E "TotalTime|Status" || true
+sleep 5
+adb shell screencap -p /data/local/tmp/shots/20-variante-privee-premier-lancement.png
+adb shell am force-stop ma.laplateforme.tvplayerone
+
 adb logcat -d -t 400 | tr -d '\r' | grep -E "FATAL|AndroidRuntime" | head -20 || true
 adb pull /data/local/tmp/shots out/shots >/dev/null 2>&1 || true
 echo "BILAN : $PASS réussis, $FAIL échoués"

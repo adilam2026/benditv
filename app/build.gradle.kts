@@ -43,6 +43,30 @@ android {
         testApplicationId = "ma.laplateforme.benditv.upgradetest"
     }
 
+    // Deux variantes d'un même code source (validé par Adil le 27/12/2026) :
+    // - play   : version Google Play, identifiant et signature actuels (les appareils en 3.x se mettent à jour
+    //            sans perte de données) ; aucune licence, aucun prix, aucune mise à jour hors Play, aucun revendeur.
+    // - direct : version privée distribuée hors Play, identifiant distinct (pas de conflit de mise à jour avec Play),
+    //            licences, essai, circuit revendeur et mise à jour par l'installateur Android.
+    // Les trois modes d'interface sont dans les deux variantes.
+    flavorDimensions += "canal"
+    productFlavors {
+        create("play") {
+            dimension = "canal"
+            applicationId = "ma.laplateforme.benditv"
+            testApplicationId = "ma.laplateforme.benditv.upgradetest"
+            buildConfigField("boolean", "DIRECT", "false")
+            buildConfigField("String", "CANAL", "\"play\"")
+        }
+        create("direct") {
+            dimension = "canal"
+            applicationId = "ma.laplateforme.tvplayerone"
+            testApplicationId = "ma.laplateforme.tvplayerone.upgradetest"
+            buildConfigField("boolean", "DIRECT", "true")
+            buildConfigField("String", "CANAL", "\"direct\"")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

@@ -46,9 +46,9 @@ jobs:
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
           X86=""; [ "${{ matrix.arch }}" = "x86" ] && X86="-PabiX86"
-          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=6 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/v3.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/test.apk
+          ./gradlew --no-daemon -PupgradeTest $X86 -PbenditvVersionCode=6 assemblePlayRelease assemblePlayReleaseAndroidTest
+          cp app/build/outputs/apk/play/release/app-play-release.apk out/v3.apk
+          cp app/build/outputs/apk/androidTest/play/release/*.apk out/test.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
 
       - name: Vraies affiches, vraies images horizontales et vidéo de test

@@ -186,6 +186,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             return
         }
         visible = true
+        if (!preview) ma.laplateforme.benditv.simple.LockTask.enterIfWanted(this)
         // Retour à l'écran TV (par « Revenir au mode Récepteur » ou en quittant les réglages) : fin de la session administrateur.
         if (!preview) SimpleMode.adminSession = false
         if (!preview && mode.interruptedBySleep) mode.interruptedBySleep = false
@@ -526,8 +527,9 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         when (ui) {
             UiState.CHOICE -> choiceBack()
             UiState.MENU -> closeMenu("back")
-            // Retour : on quitte BendiTV. Au prochain lancement, le mode Récepteur revient.
-            UiState.TV -> finish()
+            // Retour : on quitte TVPlayer One (au prochain lancement, le mode Récepteur revient),
+            // sauf si la sortie est protégée : la fenêtre d'administration s'ouvre alors.
+            UiState.TV -> if (mode.protectExit && !preview) openConfirm("back") else finish()
             UiState.DIALOG -> {}
         }
     }
@@ -547,7 +549,10 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         digitsView.text = digits
         digitsView.visibility = View.VISIBLE
         handler.removeCallbacks(digitsRunnable)
-        if (digits.length >= MAX_DIGITS) commitDigits() else handler.postDelayed(digitsRunnable, DIGIT_WAIT_MS)
+        // Aucun numéro plus long ne peut commencer ainsi : lancement immédiat, sans attendre.
+        val typed = digits.toString()
+        val longer = items.any { val n = it.entry.num.toString(); n.length > typed.length && n.startsWith(typed) }
+        if (digits.length >= MAX_DIGITS || !longer) commitDigits() else handler.postDelayed(digitsRunnable, DIGIT_WAIT_MS)
     }
 
     private fun commitDigits() {
@@ -560,7 +565,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         if (target < 0) {
             // Numéro inconnu : la chaîne actuelle continue, le numéro saisi s'efface.
             if (n != null) {
-                digitsView.text = "$typed  —"
+                digitsView.text = "$typed  Chaîne introuvable"
                 handler.postDelayed(hideDigitsRunnable, 1500)
             } else digitsView.visibility = View.GONE
             return
@@ -933,7 +938,11 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         Log.i(PERF, "admin_ui open=confirm from=$from")
         showChoice(
             "confirm", "Mode Récepteur", "Souhaitez-vous accéder à l'administration ?",
-            listOf("Continuer la TV" to { backToTv("continue") }, "Administrer" to { askPin() }),
+            listOf(
+                "Continuer la TV" to { backToTv("continue") },
+                "Administrer" to { askPin() },
+                "Quitter" to { if (mode.protectExit && !preview) askPin { exitReceiver() } else exitReceiver() },
+            ),
             focus = 0, horizontal = true, timeoutMs = CONFIRM_TIMEOUT_MS,
         ) { backToTv("back") }
     }
@@ -1036,7 +1045,15 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     }
 
     /** PIN administrateur : fenêtre à part, les chiffres n'y changent jamais de chaîne. Retour : la TV. */
-    private fun askPin() {
+    /** Quitter TVPlayer One (sortie protégée : après le PIN). Au prochain lancement, le mode Récepteur revient. */
+    private fun exitReceiver() {
+        hideChoice()
+        Log.i(PERF, "receiver_exit protected=${mode.protectExit}")
+        ma.laplateforme.benditv.simple.LockTask.leave(this)
+        finish()
+    }
+
+    private fun askPin(then: () -> Unit = { showAdminMenu() }) {
         if (preview) {
             // Aperçu lancé depuis la configuration : l'accès administrateur ramène à la configuration.
             finish()
@@ -1050,7 +1067,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
             this, PinDialog.Mode.AdminVerify, "",
             onCancel = { if (!recovering) backToTv("pin_cancel") },
             onForgot = { recovering = true; recover() },
-        ) { showAdminMenu() }.show()
+        ) { then() }.show()
     }
 
     /** « PIN oublié ? » : seul le code de récupération remis à l'administrateur permet d'en choisir un nouveau. */
@@ -1112,13 +1129,23 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         showChoice(
             "admin", "Administration", "La télévision continue derrière cette fenêtre.",
             listOf(
+                "Changer de mode" to { changeMode() },
                 "Configurer le mode Récepteur" to { openSettings() },
                 "Accéder au mode complet" to { openFullMode() },
                 "Désactiver le mode Récepteur" to { confirmDisable() },
                 "Revenir à la télévision" to { backToTv("admin_back") },
             ),
-            focus = 3, horizontal = false, timeoutMs = ADMIN_TIMEOUT_MS,
+            focus = 4, horizontal = false, timeoutMs = ADMIN_TIMEOUT_MS,
         ) { backToTv("back") }
+    }
+
+    /** Choix d'une autre interface (Simplifié ou Avancé), dans la session administrateur. */
+    private fun changeMode() {
+        hideChoice()
+        ui = UiState.TV
+        SimpleMode.adminSession = true
+        ma.laplateforme.benditv.simple.LockTask.leave(this)
+        ma.laplateforme.benditv.ui.mode.ModeChoiceActivity.open(this, change = true)
     }
 
     /** Réglages du mode Récepteur, dans une session administrateur (aucun retour automatique à la TV). */
@@ -1132,6 +1159,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     /** Mode complet temporaire : le mode Récepteur reste activé et revient avec « Revenir au mode Récepteur ». */
     private fun openFullMode() {
         hideChoice()
+        ma.laplateforme.benditv.simple.LockTask.leave(this)
         ui = UiState.TV
         SimpleMode.adminSession = true
         startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PLAYLIST_CHOSEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -1152,7 +1180,8 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
     /** Désactivation définitive : le lancement au démarrage est coupé aussi. Les chaînes restent enregistrées. */
     private fun disable() {
         hideChoice()
-        mode.enabled = false
+        ma.laplateforme.benditv.simple.LockTask.leave(this)
+        ma.laplateforme.benditv.simple.AppMode.leaveReceiver(this)
         mode.autoStart = false
         mode.interruptedBySleep = false
         SimpleMode.adminSession = false

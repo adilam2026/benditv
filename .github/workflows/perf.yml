@@ -31,9 +31,9 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest
-          cp app/build/outputs/apk/release/app-release.apk out/apres.apk
-          cp app/build/outputs/apk/androidTest/release/*.apk out/apres-test.apk
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 assemblePlayRelease assemblePlayReleaseAndroidTest
+          cp app/build/outputs/apk/play/release/app-play-release.apk out/apres.apk
+          cp app/build/outputs/apk/androidTest/play/release/*.apk out/apres-test.apk
           git worktree add "$RUNNER_TEMP/avant" 61cc98f
           cp app/src/androidTest/java/ma/laplateforme/benditv/PerfTest.kt "$RUNNER_TEMP/avant/app/src/androidTest/java/ma/laplateforme/benditv/"
           ( cd "$RUNNER_TEMP/avant" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 assembleRelease assembleReleaseAndroidTest )
