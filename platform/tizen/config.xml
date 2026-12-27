@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://laplateforme.ma/tvplayerone" version="@VERSION@" viewmodes="maximized">
+    <tizen:application id="TVPOneLpMa.TVPlayerOne" package="TVPOneLpMa" required_version="5.5"/>
+    <tizen:profile name="tv-samsung"/>
+    <name>TVPlayer One</name>
+    <description>Lecteur multimédia pour vos playlists autorisées (M3U, Xtream, portail MAC). Aucun contenu fourni.</description>
+    <author href="https://laplateforme.ma" email="contact@laplateforme.ma">LaPlateforme.ma</author>
+    <icon src="icon.png"/>
+    <content src="index.html"/>
+    <access origin="*" subdomains="true"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable" pointing-device-support="enable"/>
+    <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="false"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+</widget>

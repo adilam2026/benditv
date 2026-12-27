@@ -1,0 +1,25 @@
+{
+  "name": "tvplayerone-tv",
+  "version": "4.0.0",
+  "private": true,
+  "description": "TVPlayer One pour Samsung Smart TV (Tizen) et LG Smart TV (webOS) : socle commun HTML/CSS/JS",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "package": "node tools/package.mjs",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "test": "npm run test:unit && npm run build && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@fontsource/roboto": "^5.3.1",
+    "@playwright/test": "1.49.1",
+    "esbuild": "0.24.2"
+  },
+  "dependencies": {
+    "hls.js": "1.5.18",
+    "mpegts.js": "1.8.0",
+    "pako": "^2.1.0",
+    "qrcode-generator": "^1.4.4"
+  },
+  "type": "module"
+}

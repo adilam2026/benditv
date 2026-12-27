@@ -1,0 +1,17 @@
+{
+  "id": "ma.laplateforme.tvplayerone",
+  "version": "@VERSION@",
+  "vendor": "LaPlateforme.ma",
+  "type": "web",
+  "main": "index.html",
+  "title": "TVPlayer One",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "splashBackground": "splash.png",
+  "bgColor": "#080F18",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredMemory": 200,
+  "requiredACG": []
+}

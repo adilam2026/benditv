@@ -1,0 +1,100 @@
+// Serveur de test local : sert l'application construite (dist/web) et simule un fournisseur Xtream / M3U
+// avec des mires générées par make-media.sh. Limite volontairement les connexions simultanées à 1 par
+// compte, comme beaucoup de fournisseurs, pour vérifier que l'application n'en ouvre jamais deux.
+import http from 'node:http';
+import { createReadStream, readFileSync, statSync, existsSync } from 'node:fs';
+import { join, extname } from 'node:path';
+
+const FX = process.env.FX || '/tmp/tvp-fx';
+const WEB = process.env.WEB || new URL('../../dist/web', import.meta.url).pathname;
+const PORT = +(process.env.PORT || 8099);
+const USER = 'demo', PASS = 'essai';
+const CH = [
+  { id: 101, name: 'Mire SD', file: 'sd576', cat: '1', num: 1, dur: 30 },
+  { id: 102, name: 'Mire HD 720', file: 'hd720', cat: '1', num: 2, dur: 30 },
+  { id: 103, name: 'Mire Full HD 50 i/s', file: 'fhd1080p50', cat: '2', num: 3, dur: 30 },
+  { id: 104, name: 'Mire Full HD entrelacée', file: 'fhd1080i', cat: '2', num: 4, dur: 30 },
+  { id: 105, name: 'Mire 4K UHD', file: 'uhd2160', cat: '3', num: 5, dur: 20 },
+  { id: 106, name: 'Serveur lent (4 s)', file: 'hd720', cat: '4', num: 6, dur: 30, delay: 4000 },
+  { id: 107, name: 'Coupure toutes les 6 s', file: 'hd720', cat: '4', num: 7, dur: 30, cut: 6000 },
+  { id: 108, name: 'Chaîne hors service', file: null, cat: '4', num: 8 },
+];
+for (let i = 0; i < 1200; i++) CH.push({ id: 1000 + i, name: 'Chaîne de charge ' + (i + 1), file: 'sd576', cat: '5', num: 100 + i, dur: 30 });
+const CATS = [{ category_id: '1', category_name: 'Mires SD et HD' }, { category_id: '2', category_name: 'Mires Full HD' }, { category_id: '3', category_name: 'Mires 4K' }, { category_id: '4', category_name: 'Cas difficiles' }, { category_id: '5', category_name: 'Charge (1 200 chaînes)' }];
+const MOVIES = []; for (let i = 0; i < 300; i++) MOVIES.push({ stream_id: 5000 + i, name: 'Film de test ' + (i + 1), category_id: String(1 + (i % 6)), container_extension: 'mp4', added: String(1735000000 + i * 3600), rating: '7', stream_icon: '' });
+const VCATS = ['Action', 'Comédie', 'Documentaire', 'Famille', 'Drame', 'Science-fiction'].map((n, i) => ({ category_id: String(i + 1), category_name: n }));
+const SERIES = []; for (let i = 0; i < 40; i++) SERIES.push({ series_id: 7000 + i, name: 'Série de test ' + (i + 1), category_id: String(1 + (i % 3)), cover: '', rating: '8', last_modified: String(1735000000 + i) });
+const SCATS = ['Policier', 'Animation', 'Découverte'].map((n, i) => ({ category_id: String(i + 1), category_name: n }));
+
+export const stats = { open: 0, maxOpen: 0, refused: 0, opened: [], requests: 0 };
+const live = new Set();
+
+function json(res, o) { const b = JSON.stringify(o); res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(b); }
+function epg(id) { const now = Math.floor(Date.now() / 1000); const s = now - (now % 1800); const b64 = (t) => Buffer.from(t).toString('base64'); return { epg_listings: [0, 1, 2, 3, 4, 5].map((k) => ({ id: String(k), title: b64('Programme ' + (k + 1) + ' de la chaîne ' + id), description: b64('Description de test.'), start_timestamp: String(s + k * 1800), stop_timestamp: String(s + (k + 1) * 1800) })) }; }
+
+function api(q, res) {
+  if (q.get('username') !== USER || q.get('password') !== PASS) return json(res, { user_info: { auth: 0 } });
+  const a = q.get('action');
+  if (!a) return json(res, { user_info: { auth: 1, username: USER, status: 'Active', exp_date: String(Math.floor(Date.now() / 1000) + 90 * 86400), max_connections: '1', active_cons: String(stats.open) }, server_info: { url: 'localhost', port: String(PORT), server_protocol: 'http', timezone: 'Africa/Casablanca' } });
+  if (a === 'get_live_categories') return json(res, CATS);
+  if (a === 'get_live_streams') return json(res, CH.map((c) => ({ num: c.num, name: c.name, stream_id: c.id, category_id: c.cat, stream_icon: '', epg_channel_id: 'ch' + c.id, tv_archive: 0 })));
+  if (a === 'get_vod_categories') return json(res, VCATS);
+  if (a === 'get_vod_streams') { const c = q.get('category_id'); return json(res, c ? MOVIES.filter((m) => m.category_id === c) : MOVIES); }
+  if (a === 'get_series_categories') return json(res, SCATS);
+  if (a === 'get_series') { const c = q.get('category_id'); return json(res, c ? SERIES.filter((m) => m.category_id === c) : SERIES); }
+  if (a === 'get_vod_info') return json(res, { info: { plot: 'Mire de test de 60 secondes, 1920×1080, 24 i/s.', genre: 'Test', duration_secs: 60, releasedate: '2026-12-27' }, movie_data: { stream_id: q.get('vod_id'), container_extension: 'mp4' } });
+  if (a === 'get_series_info') { const eps = {}; [1, 2].forEach((s) => { eps[s] = [1, 2, 3, 4].map((e) => ({ id: String(s * 100 + e), episode_num: e, season: s, title: 'Épisode ' + e, container_extension: 'mp4', info: { plot: 'Épisode de test.', duration_secs: 60 } })); }); return json(res, { info: { name: 'Série', plot: 'Série de test.' }, episodes: eps }); }
+  if (a === 'get_short_epg') return json(res, epg(q.get('stream_id')));
+  return json(res, []);
+}
+
+/** Flux du direct : la mire en boucle, envoyée au rythme de son débit (comme un vrai direct). */
+function streamLive(req, res, ch) {
+  if (live.size >= 1) { stats.refused++; res.writeHead(403); return res.end('Max connections reached'); }
+  const token = {}; live.add(token); stats.open = live.size; stats.maxOpen = Math.max(stats.maxOpen, live.size); stats.opened.push({ id: ch.id, at: Date.now() });
+  const done = () => { if (live.delete(token)) stats.open = live.size; };
+  req.on('close', done); res.on('close', done);
+  const go = () => {
+    if (res.destroyed) return done();
+    const f = join(FX, ch.file + '.ts'); const size = statSync(f).size; const bps = size / ch.dur; const t0 = Date.now(); let sent = 0; const burst = bps * 2;
+    res.writeHead(200, { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*', 'cache-control': 'no-cache' });
+    const pump = () => {
+      if (res.destroyed) return done();
+      const allowed = burst + bps * (Date.now() - t0) / 1000;
+      if (ch.cut && Date.now() - t0 > ch.cut) { res.destroy(); return done(); }
+      if (sent >= allowed) return setTimeout(pump, 40);
+      const s = createReadStream(f, { start: sent % size, end: Math.min(size - 1, (sent % size) + 188 * 700 - 1) });
+      s.on('data', (d) => { sent += d.length; res.write(d); }); s.on('end', () => setImmediate(pump)); s.on('error', () => { res.destroy(); done(); });
+    };
+    pump();
+  };
+  ch.delay ? setTimeout(go, ch.delay) : go();
+}
+function serveFile(req, res, f, type) {
+  if (!existsSync(f)) { res.writeHead(404); return res.end(); }
+  const size = statSync(f).size; const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
+  const h = { 'content-type': type, 'accept-ranges': 'bytes', 'access-control-allow-origin': '*' };
+  if (range) { const a = +range[1], b = range[2] ? +range[2] : size - 1; res.writeHead(206, Object.assign(h, { 'content-range': 'bytes ' + a + '-' + b + '/' + size, 'content-length': b - a + 1 })); return createReadStream(f, { start: a, end: b }).pipe(res); }
+  res.writeHead(200, Object.assign(h, { 'content-length': size })); createReadStream(f).pipe(res);
+}
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
+
+export function start(port) {
+  const srv = http.createServer((req, res) => {
+    stats.requests++;
+    const u = new URL(req.url, 'http://x'); const p = u.pathname;
+    if (p === '/player_api.php') return api(u.searchParams, res);
+    let m = /^\/live\/([^/]+)\/([^/]+)\/(\d+)\.(ts|m3u8)$/.exec(p);
+    if (m) { if (m[1] !== USER || m[2] !== PASS) { res.writeHead(401); return res.end(); } const ch = CH.find((c) => c.id === +m[3]); if (!ch || !ch.file) { res.writeHead(404); return res.end(); } return streamLive(req, res, ch); }
+    m = /^\/(movie|series)\/[^/]+\/[^/]+\/(\d+)\.mp4$/.exec(p);
+    if (m) return serveFile(req, res, join(FX, 'film.mp4'), 'video/mp4');
+    if (p === '/playlist.m3u') { const base = 'http://' + (req.headers.host || ('localhost:' + (port || PORT))); res.writeHead(200, { 'content-type': 'audio/x-mpegurl', 'access-control-allow-origin': '*' }); return res.end('#EXTM3U\n' + CH.slice(0, 8).map((c) => '#EXTINF:-1 tvg-id="ch' + c.id + '" tvg-chno="' + c.num + '" group-title="' + CATS.find((k) => k.category_id === c.cat).category_name + '",' + c.name + '\n' + base + '/live/' + USER + '/' + PASS + '/' + c.id + '.ts').join('\n') + '\n'); }
+    if (p === '/__stats') return json(res, stats);
+    if (p === '/__reset') { stats.maxOpen = stats.open; stats.refused = 0; stats.opened = []; return json(res, stats); }
+    const f = join(WEB, p === '/' ? 'index.html' : decodeURIComponent(p));
+    if (!f.startsWith(WEB)) { res.writeHead(403); return res.end(); }
+    return serveFile(req, res, f, TYPES[extname(f)] || 'application/octet-stream');
+  });
+  return new Promise((r) => srv.listen(port || PORT, process.env.HOST || '127.0.0.1', () => r(srv)));
+}
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')) start().then(() => console.log('Serveur de test sur le port ' + PORT + (process.env.HOST ? ' (adresse ' + process.env.HOST + ')' : ' (cet ordinateur seulement ; HOST=0.0.0.0 pour un téléviseur)')));

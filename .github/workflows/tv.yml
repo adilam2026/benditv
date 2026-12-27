@@ -1,0 +1,41 @@
+# TVPlayer One Samsung / LG : tests, construction des deux versions, paquets IPK (LG) et WGT non signés (Samsung).
+# Aucune publication dans un store. Le WGT doit être signé localement avec le certificat Samsung du développeur
+# (tools/sign-tizen.sh) : aucun certificat ni mot de passe n'est stocké ici.
+name: TVPlayer One TV
+on:
+  push:
+    branches: [tv-web]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Tests unitaires
+        run: npm run test:unit
+      - name: Outils LG (ares-package)
+        run: npm install -g @webos-tools/cli
+      - name: Paquets version hors store
+        run: LICENSED=1 npm run build && ARES_PACKAGE=ares-package node tools/package.mjs
+      - name: Paquets version Store
+        run: npm run build && ARES_PACKAGE=ares-package node tools/package.mjs
+      - name: Parcours complet et captures (navigateur, pas un téléviseur)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sh tests/fixtures/make-media.sh /tmp/tvp-fx
+          PLAYWRIGHT_CHROMIUM=$(command -v google-chrome) sh tests/e2e/all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TVPlayerOne-TV-paquets
+          path: out/pkg/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TVPlayerOne-TV-tests
+          path: out/e2e/

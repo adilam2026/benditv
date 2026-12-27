@@ -1,0 +1,6 @@
+node_modules/
+dist/
+out/
+*.p12
+*.wgt
+*.ipk
