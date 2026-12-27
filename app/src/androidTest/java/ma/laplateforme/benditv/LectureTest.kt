@@ -109,6 +109,8 @@ class LectureTest {
     /** Comparatif : lecture simple de la chaîne a pendant 40 s (mesures CPU et mémoire prises par l'hôte). */
     @Test fun lecture40() {
         val (engine, probe, stats) = setup()
+        SystemClock.sleep(8_000)
+        log("COMPARATIF_DEPART ${System.currentTimeMillis()}")
         val t0 = SystemClock.elapsedRealtime()
         instr.runOnMainSync { engine.load(req("a"), 1) }
         val ok = probe.first.await(30, TimeUnit.SECONDS)
