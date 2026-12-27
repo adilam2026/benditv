@@ -100,7 +100,7 @@ class ModeTest {
     /** TV : focus attendu puis OK. Téléphone (mode tactile, pas de focus visible) : appui direct sur l'élément. */
     private fun press(tag: String, settle: Long = 600) {
         if (tv) { key(KeyEvent.KEYCODE_DPAD_CENTER, settle); return }
-        instr.runOnMainSync { top()?.window?.decorView?.findViewWithTag<View>(tag)?.performClick() }
+        instr.runOnMainSync { topOnMain()?.window?.decorView?.findViewWithTag<View>(tag)?.performClick() }
         if (settle > 0) Thread.sleep(settle)
     }
 
