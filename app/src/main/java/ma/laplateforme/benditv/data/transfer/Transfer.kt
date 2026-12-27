@@ -33,6 +33,7 @@ object Transfer {
     const val K_PREFS = "prefs"
     const val K_STORE = "datastore"
     const val K_VERSION = "version"
+    const val K_ERROR = "error"
     private const val TAG = "BendiTransfer"
     private const val STAGE = "transfert-entrant"
     private const val ASKED_PREFS = "tvplayerone_transfer"
@@ -69,7 +70,8 @@ object Transfer {
             val cr = c.contentResolver
             val base = Uri.parse("content://${playAuthority()}")
             val b: Bundle = cr.call(base, M_EXPORT, null, null) ?: error("La version Google Play n'a rien remis.")
-            val key = b.getByteArray(K_KEY) ?: error("clé absente")
+            b.getString(K_ERROR)?.let { error("version Google Play : $it") }
+            val key = b.getByteArray(K_KEY) ?: error("clé absente (reçu : ${b.keySet().joinToString()})")
             val dir = File(c.filesDir, STAGE).apply { deleteRecursively(); mkdirs() }
             var n = 0
             for ((kind, names) in listOf(

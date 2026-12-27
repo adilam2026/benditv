@@ -59,9 +59,11 @@ class ModeTest {
         log("capture $name")
     }
 
+    private fun topOnMain(): Activity? = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+
     private fun top(): Activity? {
         var a: Activity? = null
-        instr.runOnMainSync { a = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull() }
+        instr.runOnMainSync { a = topOnMain() }
         return a
     }
 
@@ -77,7 +79,7 @@ class ModeTest {
 
     private fun focusTag(): String? {
         var t: String? = null
-        instr.runOnMainSync { t = top()?.currentFocus?.tag as? String }
+        instr.runOnMainSync { t = topOnMain()?.currentFocus?.tag as? String }
         return t
     }
 

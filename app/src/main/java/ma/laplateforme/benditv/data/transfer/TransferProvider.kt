@@ -43,7 +43,7 @@ class TransferProvider : ContentProvider() {
         if (!allowed()) return null
         val app = context!!.applicationContext as ZapApp
         return when (method) {
-            Transfer.M_EXPORT -> {
+            Transfer.M_EXPORT -> try {
                 // Base à jour sur disque (journal WAL reversé), puis liste des fichiers remis.
                 runCatching { app.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() } }
                 Bundle().apply {
@@ -53,6 +53,9 @@ class TransferProvider : ContentProvider() {
                     putStringArrayList(Transfer.K_STORE, ArrayList(storeFiles().map { it.name }))
                     putInt(Transfer.K_VERSION, BuildConfig.VERSION_CODE)
                 }.also { Log.i(TAG, "export db=${dbFiles().size} prefs=${prefsFiles().size}") }
+            } catch (e: Exception) {
+                Log.e(TAG, "export_failed ${e.javaClass.simpleName}")
+                Bundle().apply { putString(Transfer.K_ERROR, e.javaClass.simpleName + ": " + (e.message ?: "")) }
             }
             else -> null
         }
