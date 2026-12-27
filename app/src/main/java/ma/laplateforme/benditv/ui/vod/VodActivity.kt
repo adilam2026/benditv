@@ -498,9 +498,12 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             addView(stateButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL; topMargin = gap
             })
+            // TV : la grille reste dans sa colonne (pas de marge négative, sinon la 1re affiche est rognée).
             addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                marginStart = -dp(5); marginEnd = -dp(5)
+                if (!isTv) { marginStart = -dp(5); marginEnd = -dp(5) }
             })
+            clipChildren = false
+            clipToPadding = false
         }
         if (!isTv) return LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
