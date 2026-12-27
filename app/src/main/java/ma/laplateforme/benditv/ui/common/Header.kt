@@ -66,18 +66,28 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         visibility = View.GONE
     }
     /** État Premium en bas du menu latéral (accès privé de la playlist active). */
+    /** Version privée : état de la licence (essai, date d'échéance). Rien dans la version Google Play. */
+    private val licenceLine = TextView(activity).apply {
+        setTextColor(Ui.color(activity, R.color.text_faint))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        visibility = View.GONE
+    }
     private val premiumBlock = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         visibility = View.GONE
         setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 8), 0)
         addView(ImageView(activity).apply { setImageResource(R.drawable.ic_crown) }, LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)))
-        addView(TextView(activity).apply {
-            text = "Premium"
-            setTextColor(Ui.color(activity, R.color.premium))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTypeface(typeface, Typeface.BOLD)
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(activity, 8), 0, 0, 0)
+            addView(TextView(activity).apply {
+                text = "Premium"
+                setTextColor(Ui.color(activity, R.color.premium))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            addView(licenceLine)
         })
     }
     private val settings: View
@@ -292,7 +302,10 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             if (active == null) { chip.visibility = View.GONE; return@launch }
             chipLabel.text = active.name
             premium.visibility = if (active.privateAccess && !rail) View.VISIBLE else View.GONE
-            premiumBlock.visibility = if (active.privateAccess && rail) View.VISIBLE else View.GONE
+            val licence = ma.laplateforme.benditv.edition.Edition.statusLine(activity)
+            licenceLine.text = licence.orEmpty()
+            licenceLine.visibility = if (licence != null) View.VISIBLE else View.GONE
+            premiumBlock.visibility = if ((active.privateAccess || licence != null) && rail) View.VISIBLE else View.GONE
             chip.contentDescription = "Playlist active : ${active.name}" + (if (active.privateAccess) ", accès privé Premium" else "") +
                 ". Changer ou ajouter une playlist"
             chip.visibility = View.VISIBLE
