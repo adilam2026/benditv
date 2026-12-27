@@ -153,6 +153,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         isTv = Device.isTv(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
+        ma.laplateforme.benditv.ui.common.DiagOverlay.attach(this)
         bindViews()
         enterImmersive()
 

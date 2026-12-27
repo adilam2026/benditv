@@ -56,6 +56,7 @@ class VlcPlayerActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             updateTime()
+            updateDiag()
             handler.postDelayed(this, 1000)
         }
     }
@@ -69,12 +70,20 @@ class VlcPlayerActivity : AppCompatActivity() {
         immersive()
 
         val caching = if (queue.live) "1000" else "2000"
-        libVlc = LibVLC(this, arrayListOf("--network-caching=$caching", "--http-reconnect", "--no-stats", "--audio-time-stretch"))
+        // Ultra Quality : désentrelacement automatique (seulement si le flux est entrelacé),
+        // filtre léger sur les appareils modestes ; statistiques actives pour le diagnostic.
+        val lowMem = ma.laplateforme.benditv.player.UltraQuality.caps(this).lowMemory
+        libVlc = LibVLC(this, arrayListOf(
+            "--network-caching=$caching", "--http-reconnect", "--audio-time-stretch",
+            "--deinterlace=-1", "--deinterlace-mode=" + if (lowMem) "blend" else "yadif",
+        ))
         mp = MediaPlayer(libVlc)
         mp.setEventListener(object : MediaPlayer.EventListener {
             override fun onEvent(event: MediaPlayer.Event) {
                 when (event.type) {
                     MediaPlayer.Event.Playing -> {
+                        diagStarted = true
+                        ma.laplateforme.benditv.player.VideoDiag.stallEnd()
                         loading.visibility = View.GONE
                         message.visibility = View.GONE
                         overlay.refresh()
@@ -84,7 +93,13 @@ class VlcPlayerActivity : AppCompatActivity() {
                         }
                     }
                     MediaPlayer.Event.Paused -> { overlay.refresh(); overlay.show(focus = false) }
-                    MediaPlayer.Event.Buffering -> loading.visibility = if (event.buffering < 100f) View.VISIBLE else View.GONE
+                    MediaPlayer.Event.Buffering -> {
+                        loading.visibility = if (event.buffering < 100f) View.VISIBLE else View.GONE
+                        if (diagStarted) {
+                            if (event.buffering < 100f) ma.laplateforme.benditv.player.VideoDiag.stallBegin()
+                            else ma.laplateforme.benditv.player.VideoDiag.stallEnd()
+                        }
+                    }
                     MediaPlayer.Event.EndReached -> onEnded()
                     MediaPlayer.Event.EncounteredError -> showMessage("VLC ne parvient pas à lire ce flux. Vérifiez votre abonnement ou réessayez plus tard.")
                 }
@@ -138,6 +153,7 @@ class VlcPlayerActivity : AppCompatActivity() {
             addView(this@VlcPlayerActivity.overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
+        ma.laplateforme.benditv.ui.common.DiagOverlay.attach(this)
     }
 
     private fun playCurrent(positionMs: Long) {
@@ -160,9 +176,36 @@ class VlcPlayerActivity : AppCompatActivity() {
             queue.referrer?.takeIf { it.isNotBlank() }?.let { media.addOption(":http-referrer=$it") }
             mp.media = media
             media.release()
+            diagStarted = false
+            ma.laplateforme.benditv.player.VideoDiag.reset("VLC", item.title)
+            ma.laplateforme.benditv.player.VideoDiag.decoder = "VLC (matériel si compatible)"
             pendingSeek = positionMs
             mp.play()
         }
+    }
+
+    private var diagStarted = false
+
+    /** Diagnostic Ultra Quality pour le lecteur VLC (piste vidéo et statistiques de lecture). */
+    private fun updateDiag() {
+        if (!::mp.isInitialized) return
+        val d = ma.laplateforme.benditv.player.VideoDiag
+        try {
+            mp.currentVideoTrack?.let { t ->
+                if (t.width > 0) d.width = t.width
+                if (t.height > 0) d.height = t.height
+                if (t.frameRateNum > 0 && t.frameRateDen > 0) d.frameRate = t.frameRateNum.toFloat() / t.frameRateDen
+                d.codecLabel(t.codec)?.let { d.codec = it }
+                if (t.bitrate > 0) d.bitrate = t.bitrate.toLong()
+            }
+            mp.media?.let { m ->
+                m.stats?.let { st ->
+                    d.droppedFrames = st.lostPictures.toLong()
+                    if (st.inputBitrate > 0f) d.measuredBitrate = (st.inputBitrate * 8_000_000f).toLong()
+                }
+                m.release()
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun step(delta: Int) {

@@ -16,15 +16,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -83,31 +80,27 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     val attempt: Long get() = attemptId
     private val metrics get() = active && recordMetrics
 
+    /** Ultra Quality : tampon intelligent (marge accrue après des coupures répétées). */
+    private val loadControl = UltraQuality.loadControl(profile)
+
     init {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                profile.minBufferMs, profile.maxBufferMs,
-                profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs,
-            )
-            .setTargetBufferBytes(profile.targetBufferBytes)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
-        // Décodage matériel (MediaCodec) par défaut ; repli sur un autre décodeur si l'init échoue.
-        val renderers = DefaultRenderersFactory(appContext)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        // Ultra Quality : décodage matériel avec repli, meilleure résolution affichable par l'écran,
+        // débit de la séance précédente réutilisé pour démarrer directement dans la bonne qualité.
+        val renderers = UltraQuality.renderers(appContext)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
         player = ExoPlayer.Builder(appContext, renderers)
             .setLoadControl(loadControl)
-            .setTrackSelector(DefaultTrackSelector(appContext))
+            .setTrackSelector(UltraQuality.trackSelector(appContext))
+            .setBandwidthMeter(UltraQuality.bandwidthMeter(appContext))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.addListener(playerListener())
         player.addAnalyticsListener(analyticsListener())
+        player.addAnalyticsListener(VideoDiag.listener(appContext) { metrics })
     }
 
     /** Lance une nouvelle tentative. Toute tentative précédente est abandonnée. */
@@ -118,6 +111,8 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
         retries = 0
         forceHls = false
         firstFrameShown = false
+        loadControl.resetStalls()
+        if (metrics) VideoDiag.reset("ExoPlayer", null)
         if (metrics) {
             ZapMetrics.profile = profile
             ZapMetrics.markLocal(id, isLocal(req.url))
@@ -139,6 +134,16 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     fun activate() {
         active = true
         preloadedFor = -1
+        if (recordMetrics) {
+            // Le flux préchargé n'alimentait pas le diagnostic : on reprend son état actuel.
+            VideoDiag.reset("ExoPlayer", null)
+            player.videoFormat?.let { f ->
+                VideoDiag.width = f.width; VideoDiag.height = f.height
+                if (f.frameRate > 0) VideoDiag.frameRate = f.frameRate
+                VideoDiag.codec = VideoDiag.codecLabel(f.codecs ?: f.sampleMimeType)
+                VideoDiag.bitrate = maxOf(f.averageBitrate, f.bitrate).toLong().coerceAtLeast(0)
+            }
+        }
         ZapMetrics.profile = profile
         request?.let { ZapMetrics.markLocal(attemptId, isLocal(it.url)) }
         player.playWhenReady = true
@@ -223,7 +228,7 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
     }
 
     private fun handleIssue(issue: PlaybackIssue) {
-        if (issue.autoRetry && retries < profile.autoRetries) {
+        if (issue.autoRetry && retries < maxOf(profile.autoRetries, UltraQuality.LIVE_AUTO_RETRIES)) {
             retries++
             if (active) callbacks.onBufferingChanged(true)
             handler.postDelayed(retryRunnable, 800L * retries)
@@ -243,11 +248,13 @@ class ZapEngine(context: Context, val profile: PlaybackProfile, private val call
             if (!isCurrent()) return
             when (state) {
                 Player.STATE_BUFFERING -> {
-                    if (firstFrameShown && metrics) ZapMetrics.rebuffer()
+                    if (firstFrameShown) loadControl.onStall()
+                    if (firstFrameShown && metrics) { ZapMetrics.rebuffer(); VideoDiag.stallBegin() }
                     if (active) callbacks.onBufferingChanged(true)
                 }
                 Player.STATE_READY -> {
                     retries = 0
+                    if (metrics) VideoDiag.stallEnd()
                     if (active) callbacks.onBufferingChanged(false)
                     if (!hasVideo()) markFirstFrame() // flux radio / audio seul
                 }

@@ -115,6 +115,8 @@ class SettingsActivity : AppCompatActivity() {
 
         section(PAGE_ADVANCED)
         header("Réglages avancés")
+        button("Diagnostic vidéo (Ultra Quality)") { startActivity(Intent(this, VideoDiagActivity::class.java)) }
+        note("Résolution réelle du flux et de l'écran, débit, images par seconde, codec, décodage matériel, images perdues et coupures.")
         if (ma.laplateforme.benditv.util.Device.isTv(this)) {
             button("Mode Récepteur (expérience récepteur TV)") {
                 startActivity(Intent(this, ma.laplateforme.benditv.ui.simple.SimpleSettingsActivity::class.java))

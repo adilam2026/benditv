@@ -72,17 +72,26 @@ class VodPlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val http = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.DEFAULT_UA)
-        player = ExoPlayer.Builder(this)
+        // Ultra Quality : décodage matériel avec repli, meilleure résolution affichable, débit mémorisé.
+        player = ExoPlayer.Builder(this, ma.laplateforme.benditv.player.UltraQuality.renderers(this))
+            .setTrackSelector(ma.laplateforme.benditv.player.UltraQuality.trackSelector(this))
+            .setBandwidthMeter(ma.laplateforme.benditv.player.UltraQuality.bandwidthMeter(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
             .build()
+        player.addAnalyticsListener(ma.laplateforme.benditv.player.VideoDiag.listener(this) { true })
         player.addListener(object : Player.Listener {
+            private var started = false
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) onEnded()
+                if (state == Player.STATE_READY) { started = true; ma.laplateforme.benditv.player.VideoDiag.stallEnd() }
+                if (state == Player.STATE_BUFFERING && started) ma.laplateforme.benditv.player.VideoDiag.stallBegin()
             }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { started = false }
 
             override fun onPlayerError(error: PlaybackException) = onError(PlaybackIssue.from(error).message)
         })
@@ -122,6 +131,7 @@ class VodPlayerActivity : AppCompatActivity() {
             addView(this@VodPlayerActivity.overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
+        ma.laplateforme.benditv.ui.common.DiagOverlay.attach(this)
         immersive()
 
         lifecycleScope.launch {
@@ -143,6 +153,7 @@ class VodPlayerActivity : AppCompatActivity() {
                 onError(CatalogRepository.userMessage(e)); return@launch
             }
             currentRef = item.ref
+            ma.laplateforme.benditv.player.VideoDiag.reset("ExoPlayer", item.title)
             player.setMediaItem(MediaItem.fromUri(url), positionMs.coerceAtLeast(0))
             player.prepare()
             player.playWhenReady = true

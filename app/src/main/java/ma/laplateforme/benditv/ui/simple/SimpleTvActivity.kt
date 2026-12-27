@@ -160,6 +160,7 @@ class SimpleTvActivity : AppCompatActivity(), ZapEngine.Callbacks {
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_simple_tv)
+        ma.laplateforme.benditv.ui.common.DiagOverlay.attach(this)
         root = findViewById(R.id.simpleRoot)
         playerView = findViewById(R.id.simplePlayer)
         enterImmersive()

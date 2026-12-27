@@ -135,6 +135,9 @@
         <activity
             android:name=".ui.settings.JournalActivity"
             android:exported="false" />
+        <activity
+            android:name=".ui.settings.VideoDiagActivity"
+            android:exported="false" />
         <!-- Passage vers la version privée : n'accepte que la même signature (vérifiée à chaque appel). -->
         <provider
             android:name=".data.transfer.TransferProvider"
