@@ -1,0 +1,13 @@
+name: Rendu des maquettes
+on: { push: { branches: [maquettes-rendu] } }
+jobs:
+  rendu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          H=$(( 900 * 30 ))
+          google-chrome --headless=new --disable-gpu --hide-scrollbars --virtual-time-budget=8000 --window-size=1300,$H --screenshot=page.png "file://$PWD/index.html"
+          ls -la page.png
+      - uses: actions/upload-artifact@v4
+        with: { name: rendu, path: page.png }
