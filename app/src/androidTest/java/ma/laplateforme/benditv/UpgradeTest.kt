@@ -62,6 +62,23 @@ class UpgradeTest {
         println("BENDITV verify ok: playlist, favori et reprise conservés")
     }
 
+    /**
+     * Version privée après reprise des données de la version Google Play : même playlist, favori, reprise et
+     * adresse chiffrée lisible ; la playlist active est celle qui l'était dans la version Google Play.
+     */
+    @Test
+    fun verifyTransferred() = runBlocking {
+        delay(1500)
+        val sources = app.catalog.allSources()
+        val src = sources.single { it.name == NAME }
+        assertTrue("playlist active reprise", sources.any { it.id == app.prefs.current().activeSourceId })
+        assertTrue(src.channelCount >= 2)
+        assertEquals(listOf("Chaine Test 2"), app.catalog.rows(src, ChannelFilter.FAVORITES).map { it.name })
+        assertEquals(POS, app.vod.progressOf(src, KEY)!!.positionMs)
+        assertTrue(app.catalog.formOf(src.id)!!.url.endsWith("playlist-test.m3u"))
+        println("BENDITV transfert ok: ${sources.size} playlists, favori, reprise et adresse chiffrée repris")
+    }
+
     /** 2.1.1 : on protège la playlist conservée par un PIN, puis 5 PIN faux déclenchent l'attente de 30 s. */
     @Test
     fun privateAfterUpdate() = runBlocking {

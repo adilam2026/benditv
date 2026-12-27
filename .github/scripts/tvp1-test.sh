@@ -64,7 +64,7 @@ adb shell screencap -p /data/local/tmp/shots/20-variante-privee-proposition-repr
 adb shell am force-stop "$DIRECT"
 if td "TransferTest#stage"; then ok "variante privée : reprise des données préparée"; else ko "reprise des données (préparation)"; fi
 adb shell am force-stop "$DIRECT"
-if td "UpgradeTest#verify"; then ok "variante privée : playlist, favori, reprise et identifiants chiffrés repris"; else ko "données reprises dans la variante privée"; fi
+if td "UpgradeTest#verifyTransferred"; then ok "variante privée : playlist, favori, reprise et identifiants chiffrés repris"; else ko "données reprises dans la variante privée"; fi
 adb logcat -d | tr -d '\r' | grep -E "BendiTransfer" | head -10 || true
 
 adb logcat -d -t 400 | tr -d '\r' | grep -E "FATAL|AndroidRuntime" | head -20 || true
