@@ -42,10 +42,11 @@ adb shell am instrument -w -e tag warmup -e class ma.laplateforme.benditv.Lectur
 adb logcat -c
 t0=$(date +%s%3N)
 adb shell am instrument -w -e tag comparatif -e class ma.laplateforme.benditv.LectureTest#lecture40 $APP.upgradetest/androidx.test.runner.AndroidJUnitRunner >/tmp/tvp1.txt 2>&1 &
+INS=$!
 ff=$(first_frame "$t0"); sleep 4
 adb exec-out screencap -p > out/comparatif/tvplayerone.png
 cpu=$(sample "$APP"); m=$(mem "$APP")
-wait
+wait $INS
 report "TVPlayer_One" "$ff" "$cpu" "$m"
 adb logcat -d -s System.out:I | grep "BENDITV" | sed 's/^.*BENDITV/BENDITV/'
 
