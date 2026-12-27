@@ -101,6 +101,8 @@ export class VirtualGrid {
     this.el = document.createElement('div'); this.el.className = 'vgrid ' + (this.o.cls || '');
     this.el.dataset.zone = this.o.zone || 'vgrid'; this.el.__ctrl = this;
     this.inner = document.createElement('div'); this.inner.className = 'vgrid-in'; this.el.appendChild(this.inner);
+    // Marge intérieure : le contour de focus n'est jamais rogné par le bord de la colonne.
+    if (this.o.pad) this.el.style.padding = this.o.pad + 'px';
     this.items = []; this.sel = 0; this.top = 0; this.pool = {}; this.el.addEventListener('wheel', (e) => { e.preventDefault(); this.scrollBy(e.deltaY > 0 ? 3 : -3); }, { passive: false });
   }
   setItems(items, keepSel) {
@@ -112,7 +114,7 @@ export class VirtualGrid {
     this.layout(); this.render();
     if (nav.cur && this.el.contains(nav.cur)) this.focusSel();
   }
-  rowsVisible() { const h = this.el.clientHeight || this.o.height || 400; return Math.max(1, Math.floor((h + this.o.gap) / (this.o.rowH + this.o.gap))); }
+  rowsVisible() { const h = (this.el.clientHeight ? this.el.clientHeight - 2 * (this.o.pad || 0) : 0) || this.o.height || 400; return Math.max(1, Math.floor((h + this.o.gap) / (this.o.rowH + this.o.gap))); }
   layout() { const rows = Math.ceil(this.items.length / this.o.cols); this.inner.style.height = Math.max(0, rows * (this.o.rowH + this.o.gap) - this.o.gap) + 'px'; }
   ensureVisible() {
     const row = Math.floor(this.sel / this.o.cols), vis = this.rowsVisible();

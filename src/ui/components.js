@@ -74,11 +74,17 @@ export function resumeCard(r) {
   c.appendChild(b); return c;
 }
 /** Ligne de chaîne : numéro, logo, nom, étoile des favoris. */
+function initials(n) {
+  const w = String(n || '').replace(/[^0-9A-Za-zÀ-ÿ\u0600-\u06FF ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '').slice(0, 2)).toUpperCase();
+}
 export function channelRow(ch, opts) {
   opts = opts || {};
   const r = el('div', { class: 'lrow' + (opts.playing ? ' playing' : '') + (opts.sel ? ' sel' : '') });
   r.appendChild(el('span', { class: 'num', text: ch.num != null ? String(ch.num) : '' }));
-  const logo = el('span', { class: 'logo' }); if (ch.logo) setBg(logo, ch.logo); r.appendChild(logo);
+  // Emplacement du logo toujours présent (initiales si la playlist n'en fournit pas) : les noms restent alignés.
+  const hasLogo = /^https?:\/\//i.test(ch.logo || '');
+  const logo = el('span', { class: 'logo' + (hasLogo ? '' : ' ph') }); if (hasLogo) setBg(logo, ch.logo); else logo.textContent = initials(ch.n); r.appendChild(logo);
   r.appendChild(el('span', { class: 'nm', text: ch.n }));
   if (opts.fav != null) r.insertAdjacentHTML('beforeend', icon('star', 'fav' + (opts.fav ? ' on' : '')));
   if (opts.src) r.appendChild(el('span', { class: 'ct', text: opts.src }));

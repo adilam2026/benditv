@@ -16,9 +16,9 @@ export function livePane(ctx) {
   const root = el('div', { class: 'pane' });
   root.appendChild(pageTitle('tv', 'TV en direct'));
   const top = el('div', { class: 'topbar' }); const clk = clock(); top.appendChild(clk); root.appendChild(top);
-  const cols = el('div', { class: 'cols' }); root.appendChild(cols);
-  const c1 = el('div', { class: 'col', style: { width: ctx.full ? '230px' : '200px' } });
-  const c2 = el('div', { class: 'col', style: { width: ctx.full ? '330px' : '280px' } });
+  const cols = el('div', { class: 'cols live' }); root.appendChild(cols);
+  const c1 = el('div', { class: 'col c-groups' });
+  const c2 = el('div', { class: 'col c-channels' });
   const c3 = el('div', { class: 'col preview' });
   cols.appendChild(c1); cols.appendChild(c2); cols.appendChild(c3);
   c1.appendChild(el('div', { class: 'col-h', html: icon('bouquet') + 'Bouquets' }));
@@ -28,9 +28,9 @@ export function livePane(ctx) {
   const src = app.source; const cat = app.catalog(src);
   let groups = [], group = null, channels = [], focusedCh = null, previewT = 0, epgToken = 0;
 
-  const gList = new VirtualGrid({ zone: 'groups', rowH: 34, gap: 5, render: (g) => listRow(g.name, g.count, { sel: group && g.id === group.id, ic: g.id === 'fav' ? 'star' : g.id === '*' ? 'list' : null }),
+  const gList = new VirtualGrid({ zone: 'groups', rowH: 30, gap: 5, pad: 3, render: (g) => listRow(g.name, g.count, { sel: group && g.id === group.id, ic: g.id === 'fav' ? 'star' : g.id === '*' ? 'list' : null }),
     key: (g) => g.id, onFocus: (g) => pickGroupSoon(g), onOk: (g) => { pickGroup(g); chList.enter(); } });
-  const chList = new VirtualGrid({ zone: 'channels', rowH: 38, gap: 5, key: (c) => c.k,
+  const chList = new VirtualGrid({ zone: 'channels', rowH: 32, gap: 5, pad: 3, key: (c) => c.k,
     render: (c) => channelRow(c, { fav: isFav(src.id, c.k), playing: now.ch && now.ch.k === c.k && now.src && now.src.id === src.id }),
     onFocus: (c) => focusChannel(c), onOk: (c) => watch(c) });
   c1.appendChild(gList.el); c2.appendChild(chList.el);
@@ -38,7 +38,8 @@ export function livePane(ctx) {
   // Aperçu et informations
   const pv = el('div', { class: 'pv' }); const pvMsg = el('div', { class: 'msg' }); const pvLive = el('span', { class: 'chip live', text: 'EN DIRECT' }); const pvLogo = el('div', { class: 'plogo' });
   const spin = el('div', { class: 'spinner hidden' });
-  pv.appendChild(pvMsg); pv.appendChild(spin); pv.appendChild(pvLive); pv.appendChild(pvLogo); c3.appendChild(pv);
+  pv.appendChild(pvMsg); pv.appendChild(spin); pv.appendChild(pvLive); pv.appendChild(pvLogo);
+  const pvBox = el('div', { class: 'pvbox' }); pvBox.appendChild(pv); c3.appendChild(pvBox);
   const info = el('div', { class: 'pinfo' }); c3.appendChild(info);
   pvLive.style.display = 'none';
 
@@ -75,7 +76,7 @@ export function livePane(ctx) {
       const bar = el('div', { class: 'bar' }); bar.appendChild(el('i', { style: { width: Math.round(p * 100) + '%' } })); row.appendChild(bar);
       row.appendChild(el('span', { text: fmtTime(nn.now.end) })); info.appendChild(row);
       info.appendChild(el('div', { class: 'ttl', text: nn.now.title }));
-      if (nn.now.desc) info.appendChild(el('div', { class: 'small sec', style: { marginTop: '4px', maxHeight: '34px', overflow: 'hidden' }, text: nn.now.desc }));
+      if (nn.now.desc) info.appendChild(el('div', { class: 'desc', text: nn.now.desc }));
     }
     if (nn.next) { const n = el('div', { class: 'next', html: '<b>Suivant : </b>' }); n.appendChild(document.createTextNode(fmtTime(nn.next.start) + '  ' + nn.next.title)); info.appendChild(n); }
     if (!nn.now && !nn.next) info.appendChild(el('div', { class: 'small muted', style: { marginTop: '10px' }, text: 'Programme non communiqué par le fournisseur.' }));

@@ -30,6 +30,8 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           sh tests/fixtures/make-media.sh /tmp/tvp-fx
           PLAYWRIGHT_CHROMIUM=$(command -v google-chrome) sh tests/e2e/all.sh
+      - name: Mise en page TV en direct en 720p, 1080p et 4K (navigateur, pas un téléviseur)
+        run: npm run build && PLAYWRIGHT_CHROMIUM=$(command -v google-chrome) node tests/e2e/layout.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: TVPlayerOne-TV-paquets
@@ -38,4 +40,6 @@ jobs:
         if: always()
         with:
           name: TVPlayerOne-TV-tests
-          path: out/e2e/
+          path: |
+            out/e2e/
+            out/layout/

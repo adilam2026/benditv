@@ -1,4 +1,4 @@
-# Installer TVPlayer One 4.0.0 sur un vrai téléviseur (mode développeur)
+# Installer TVPlayer One 4.0.1 sur un vrai téléviseur (mode développeur)
 
 Cette procédure sert à la recette, sans passer par un store. Rien n'est publié.
 
@@ -9,10 +9,10 @@ Samsung et LG n'offrent aucune méthode officielle depuis un téléphone ou une 
 
 | Fichier | Téléviseur | Version |
 |---|---|---|
-| `ma.laplateforme.tvplayerone_4.0.0_all.ipk` | LG | Store (sans licence ni prix) |
-| `ma.laplateforme.tvplayerone.direct_4.0.0_all.ipk` | LG | Hors store (licence, écran d'expiration) |
-| `TVPlayerOne-4.0.0-store-NON-SIGNE.wgt` | Samsung | Store, **à signer** |
-| `TVPlayerOne-4.0.0-hors-store-NON-SIGNE.wgt` | Samsung | Hors store, **à signer** |
+| `ma.laplateforme.tvplayerone_4.0.1_all.ipk` | LG | Store (sans licence ni prix) |
+| `ma.laplateforme.tvplayerone.direct_4.0.1_all.ipk` | LG | Hors store (licence, écran d'expiration) |
+| `TVPlayerOne-4.0.1-store-NON-SIGNE.wgt` | Samsung | Store, **à signer** |
+| `TVPlayerOne-4.0.1-hors-store-NON-SIGNE.wgt` | Samsung | Hors store, **à signer** |
 
 Les deux versions ont des identifiants différents : elles peuvent être installées côte à côte sur le même téléviseur.
 
@@ -38,10 +38,10 @@ Les deux versions ont des identifiants différents : elles peuvent être install
 
 ### À chaque version
 ```
-ares-install --device tv ma.laplateforme.tvplayerone_4.0.0_all.ipk
+ares-install --device tv ma.laplateforme.tvplayerone_4.0.1_all.ipk
 ares-launch  --device tv ma.laplateforme.tvplayerone
 ```
-Version hors store : remplacer par `ma.laplateforme.tvplayerone.direct_4.0.0_all.ipk` et `ma.laplateforme.tvplayerone.direct`.
+Version hors store : remplacer par `ma.laplateforme.tvplayerone.direct_4.0.1_all.ipk` et `ma.laplateforme.tvplayerone.direct`.
 
 ### À savoir
 - La session du mode développeur est limitée dans le temps. Avant chaque recette, vérifier le compteur

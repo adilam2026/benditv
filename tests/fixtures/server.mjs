@@ -26,11 +26,18 @@ const VCATS = ['Action', 'Comédie', 'Documentaire', 'Famille', 'Drame', 'Scienc
 const SERIES = []; for (let i = 0; i < 40; i++) SERIES.push({ series_id: 7000 + i, name: 'Série de test ' + (i + 1), category_id: String(1 + (i % 3)), cover: '', rating: '8', last_modified: String(1735000000 + i) });
 const SCATS = ['Policier', 'Animation', 'Découverte'].map((n, i) => ({ category_id: String(i + 1), category_name: n }));
 
+/** Libellés longs (test de mise en page) : nom de chaîne, bouquet et programme qui ne tiennent pas sur une ligne. */
+let LONG = false;
+export function longNames() {
+  LONG = true;
+  CH[1].name = 'Chaîne Internationale d\'Information Continue Édition Spéciale HD';
+  CATS[1].category_name = 'Documentaires, Découverte et Grands Reportages du Monde';
+}
 export const stats = { open: 0, maxOpen: 0, refused: 0, opened: [], requests: 0 };
 const live = new Set();
 
 function json(res, o) { const b = JSON.stringify(o); res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(b); }
-function epg(id) { const now = Math.floor(Date.now() / 1000); const s = now - (now % 1800); const b64 = (t) => Buffer.from(t).toString('base64'); return { epg_listings: [0, 1, 2, 3, 4, 5].map((k) => ({ id: String(k), title: b64('Programme ' + (k + 1) + ' de la chaîne ' + id), description: b64('Description de test.'), start_timestamp: String(s + k * 1800), stop_timestamp: String(s + (k + 1) * 1800) })) }; }
+function epg(id) { const now = Math.floor(Date.now() / 1000); const s = now - (now % 1800); const b64 = (t) => Buffer.from(t).toString('base64'); return { epg_listings: [0, 1, 2, 3, 4, 5].map((k) => ({ id: String(k), title: b64(LONG ? 'Le grand magazine de l\'actualité internationale, en direct et en public — partie ' + (k + 1) : 'Programme ' + (k + 1) + ' de la chaîne ' + id), description: b64(LONG ? 'Un long résumé de programme pour vérifier que le texte reste lisible : il passe à la ligne entre les mots, jamais au milieu d\'un mot, et il est coupé proprement au bout de deux lignes avec des points de suspension.' : 'Description de test.'), start_timestamp: String(s + k * 1800), stop_timestamp: String(s + (k + 1) * 1800) })) }; }
 
 function api(q, res) {
   if (q.get('username') !== USER || q.get('password') !== PASS) return json(res, { user_info: { auth: 0 } });

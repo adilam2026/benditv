@@ -224,7 +224,8 @@ export const app = {
 
 /** Agrandit la scène 960×540 à la taille de l'écran : le texte reste net à toutes les définitions. */
 function fitStage() {
-  const z = Math.max(0.5, window.innerWidth / 960);
+  // Rapport le plus contraignant : rien ne déborde, même sur un écran qui n'est pas en 16:9.
+  const z = Math.max(0.5, Math.min(window.innerWidth / 960, (window.innerHeight || 540) / 540));
   document.documentElement.style.zoom = String(z);
 }
 /** Magic Remote LG et pointeur Samsung : le survol donne le focus, le clic valide. */

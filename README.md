@@ -1,4 +1,4 @@
-# TVPlayer One 4.0.0 pour Samsung Smart TV (Tizen) et LG Smart TV (webOS)
+# TVPlayer One 4.0.1 pour Samsung Smart TV (Tizen) et LG Smart TV (webOS)
 
 Socle commun HTML/CSS/JS, même identité et mêmes maquettes que TVPlayer One 4.0.0 Android.
 La version Android est dans les autres branches de ce dépôt et n'est pas touchée par cette branche.

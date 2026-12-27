@@ -1,4 +1,4 @@
-# Rapport de tests : TVPlayer One 4.0.0 Samsung et LG
+# Rapport de tests : TVPlayer One 4.0.1 Samsung et LG
 
 Date : 27/12/2026.
 
@@ -14,7 +14,31 @@ la lecture AVPlay (Samsung) ni le lecteur natif LG, ni les performances réelles
 | Tests unitaires (playlists M3U, libellés de qualité, liens autorisés, écran d'expiration, version Store sans licence, compatibilité CSS) | **6/6** |
 | Parcours complet, version Store | **32/32** |
 | Parcours complet, version hors store (écran d'expiration) | **5/5** |
+| Mise en page TV en direct en 720p, 1080p et 4K (correctif 4.0.1) | **39/39** |
 | Erreurs JavaScript pendant les parcours | **0** |
+
+## 1 bis. Correctif 4.0.1 : écran TV en direct (retour de recette du 27/12 à 19:10)
+
+Contrôle automatique `tests/e2e/layout.mjs`, rejoué à 1280×720, 1920×1080 et 3840×2160, avec des libellés volontairement longs
+(nom de chaîne, bouquet, titre et résumé du programme). Toujours dans un navigateur, pas sur un téléviseur.
+
+| Contrôle | 720p | 1080p | 4K |
+|---|---|---|---|
+| Menu / bouquets / chaînes / aperçu (demandé 15 / 23 / 30 / 32 %) | 15 / 23,4 / 29,6 / 31,9 % | 15 / 23,4 / 29,7 / 31,9 % | 15 / 23,4 / 29,7 / 31,9 % |
+| Aperçu vidéo | 16:9 (1,778) | 16:9 (1,778) | 16:9 (1,778) |
+| Vidéo calée au pixel près sur le cadre d'aperçu | oui | oui | oui |
+| Libellés sur une ligne, rien ne déborde des colonnes | oui | oui | oui |
+| Numéros, logos et noms alignés (écart) | 0 px | 0 px | 0 px |
+| Nom, titre du programme, « Suivant » sur une ligne ; résumé ≤ 2 lignes | oui | oui | oui |
+| Rubrique active distincte de l'élément au focus | oui | oui | oui |
+| Plus petit texte à l'écran | 15 px | 23 px | 46 px |
+| Mode Simplifié (sans menu) : rapport 23:30:32 et aperçu 16:9 | oui | oui | oui |
+
+Autres changements : menu ramené à 15 % (144 px de maquette au lieu de 176), lignes plus basses (chaînes 32 au lieu de 38,
+bouquets 30 au lieu de 34), logo toujours présent (initiales si la playlist n'en donne pas), séparateurs fins entre colonnes,
+largeurs minimales par colonne (150 / 200 / 230), mise à l'échelle par le côté le plus contraignant de l'écran.
+Correction associée : la propriété CSS `inset`, ignorée par les téléviseurs 2020-2021 (Chromium 68 à 79), est remplacée
+partout (fenêtres, fiches, affiches, message de l'aperçu).
 
 ## 2. Ce que vérifie le parcours Store
 
@@ -60,10 +84,10 @@ Elles couvrent chaque écran des trois modes, les réglages, le diagnostic, la r
 
 | Fichier | SHA-256 |
 |---|---|
-| ma.laplateforme.tvplayerone_4.0.0_all.ipk | 058f8951e4d7344c6a13fa7e319c80ab1d655cd52336d4dd09fa89946b755a05 |
-| ma.laplateforme.tvplayerone.direct_4.0.0_all.ipk | 128a6e54ee414b784863cdb05d40c0ef82ff267427d0fb8bd1fc7b11b6646a5e |
-| TVPlayerOne-4.0.0-store-NON-SIGNE.wgt | 25a89cec980e3d8412bc97d9f9e95dbac2974743b9a67df9bd0fc725da6e38e8 |
-| TVPlayerOne-4.0.0-hors-store-NON-SIGNE.wgt | 588692a96e76d29fa25a887699d6f6fbecd2e5596417d6ec22d8875af1591d7c |
+| ma.laplateforme.tvplayerone_4.0.1_all.ipk | 7ec19d45b56186d35de2c14791c588cb4b433d4b66ba232e78edf004d43a944f |
+| ma.laplateforme.tvplayerone.direct_4.0.1_all.ipk | 5348dccdda9dbc66ab7b76fe48edad6f77d805c2c3b21072d54138634194ccaa |
+| TVPlayerOne-4.0.1-store-NON-SIGNE.wgt | 2ea49ce062ca3e62d8c3a7910a9b1258b808523efa5df4ac6c28e53b7d448b48 |
+| TVPlayerOne-4.0.1-hors-store-NON-SIGNE.wgt | 4be4c4827d636803377b0942eb95e44fe0e4dbb5f25e94c48e22beaa25e5d6dc |
 
 ## 6. Ce qui reste à tester sur de vrais téléviseurs
 
@@ -73,5 +97,6 @@ Elles couvrent chaque écran des trois modes, les réglages, le diagnostic, la r
 4. Télécommande classique, Samsung Smart Remote, LG Magic Remote (pointeur et molette).
 5. Démarrage à froid et mémoire sur un modèle 2020 d'entrée de gamme.
 6. Libellés de qualité et diagnostic sur un écran 4K et un écran Full HD.
+7. Écran TV en direct à distance de canapé : lisibilité, répartition des colonnes et aperçu 16:9 sur l'écran réel.
 7. Économiseur d'écran coupé pendant la vidéo (Samsung).
 8. Configuration par QR code et portail : dépend de l'ouverture du portail tvplayerone.laplateforme.ma.
