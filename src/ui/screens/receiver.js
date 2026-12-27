@@ -3,18 +3,19 @@ import { el, clear, fmtTime } from '../../core/util.js';
 import { app, registerScreen } from '../app.js';
 import { nav, VirtualGrid } from '../nav.js';
 import { icon } from '../icons.js';
-import { brand, channelRow, hints, settingRow, button, pageTitle, setBg } from '../components.js';
+import { brand, channelRow, hints, settingRow, button, pageTitle, setBg, shead, clock, clog, logoTopLeft } from '../components.js';
 import { prefs } from '../../core/storage.js';
 import { player } from '../../player/index.js';
 import { receiverFavs, setReceiverFavs, lastChannel, isFav, toggleFav } from '../../data/library.js';
 import { hasPin, closeAdminSession } from '../../core/security.js';
 import { exitApp } from '../../platform/index.js';
-import { LiveView } from '../live-overlay.js';
+import { LiveView, ChannelPanel } from '../live-overlay.js';
 import { playChannel, stopPlayback, now } from '../playback.js';
 import { requireAdmin, definePin } from '../panes/settings.js';
 import { programmes, warmEpg } from '../../data/media.js';
 import { expiryTexts, refreshLicense, isExpired } from '../../data/license.js';
 import { platformInfo } from '../../data/remote.js';
+import { displayId } from '../../core/device.js';
 // Mode Récepteur : la dernière chaîne en plein écran dès l'ouverture, zapping haut/bas, numéros,
 // OK = liste des chaînes du récepteur, Gauche = administration (confirmation puis PIN), Retour = quitter
 // (protégé par PIN si demandé). Mêmes règles que la version Android 4.0.
@@ -31,14 +32,14 @@ registerScreen('receiver', () => {
   if (isExpired()) { setTimeout(() => app.reset('expired'), 0); return { el: el('div', { class: 'screen' }) }; }
   const root = el('div', { class: 'screen see-through receiver' });
   document.body.classList.add('transparent');
-  let lv = null, all = [], panel = null, grid = null;
+  let lv = null, all = [];
   const src = app.source;
   async function start() {
     if (!src) return app.reset('welcome');
     let r; try { r = await channelsFor(src); } catch (e) { root.appendChild(el('div', { class: 'state', text: (e.message || 'Playlist injoignable.') + ' Appuyez sur OK pour réessayer.' })); root.__retry = true; return; }
     all = r.all; const list = r.list;
     const last = lastChannel(src.id); let idx = Math.max(0, list.findIndex((c) => c.k === last));
-    lv = new LiveView(root, src, list, idx);
+    lv = new LiveView(root, src, list, idx, { card: true });
     player.setRect(null);
     playChannel(src, list[idx]);
     warmEpg(src, list);
@@ -46,20 +47,12 @@ registerScreen('receiver', () => {
   start();
   function openPanel() {
     if (!lv) return;
-    panel = el('div', { class: 'rpanel', 'data-zone': 'rp' });
-    const head = el('div', { class: 'rhead' }); head.appendChild(brand());
-    const lock = el('div', { class: 'ctlb f small', html: icon('lock'), title: 'Administration' }); lock.__ok = () => { closePanel(); admin(); }; head.appendChild(lock);
-    panel.appendChild(head);
-    grid = new VirtualGrid({ zone: 'rlist', rowH: 40, gap: 4, key: (c) => c.k, render: (c) => channelRow(c, { fav: isFav(src.id, c.k), playing: now.ch && now.ch.k === c.k }), onOk: (c) => { closePanel(); lv.goTo(lv.list.indexOf(c)); } });
-    panel.appendChild(grid.el);
-    panel.appendChild(hints([['OK', 'regarder'], ['back', 'fermer']]));
-    root.appendChild(panel);
-    nav.pushLayer(panel);
-    grid.setItems(lv.list); grid.select(lv.index, true);
+    const n = receiverFavs(src.id).length;
+    new ChannelPanel(lv, { title: 'Mes chaînes', sub: n ? n + ' favorites' : lv.list.length + ' chaînes', lock: admin });
   }
-  function closePanel() { if (!panel) return; nav.popLayer(); panel.remove(); panel = null; grid = null; nav.cur = null; }
   async function admin() {
-    const go = await app.confirm('Administration du récepteur', 'Voulez-vous ouvrir l’administration ?', 'Ouvrir', { cancel: 'Continuer la TV' });
+    // Maquette « Sortie protégée » : Continuer la TV a le focus, l'accès administrateur demande le PIN.
+    const go = await app.confirm('Quitter le mode Récepteur ?', 'L’accès est réservé à l’administrateur.', 'Accès administrateur', { cancel: 'Continuer la TV', center: true, lock: true, okIc: 'lock' });
     if (!go) return;
     if (!(await requireAdmin('Saisissez le PIN administrateur pour ouvrir l’administration.'))) return;
     const c = await app.choose('Administration', [
@@ -75,7 +68,7 @@ registerScreen('receiver', () => {
   }
   async function quit() {
     if (prefs.get('recvProtect', false) && hasPin()) { if (!(await requireAdmin('Le PIN est demandé pour quitter le récepteur.'))) return; closeAdminSession(); }
-    else if (!(await app.confirm('Quitter TVPlayer One ?', null, 'Quitter', { cancel: 'Continuer la TV' }))) return;
+    else if (!(await app.confirm('Quitter TVPlayer One ?', 'La télévision s’arrête.', 'Quitter', { cancel: 'Continuer la TV', center: true }))) return;
     exitApp();
   }
   return {
@@ -88,12 +81,7 @@ registerScreen('receiver', () => {
     destroy() { if (lv) lv.destroy(); document.body.classList.remove('transparent'); stopPlayback(); },
     visibility(v) { if (v && lv && !player.cur) lv.go(); },
     key(a, k) {
-      if (panel) {
-        if (a === 'BACK' || a === 'LEFT') { closePanel(); return true; }
-        if (a === 'UP' || a === 'DOWN') { grid.move(a); return true; }
-        if (a === 'CH_UP' || a === 'CH_DOWN') { grid.page(a === 'CH_UP' ? -1 : 1); return true; }
-        return false;
-      }
+      if (lv && lv.panel) return lv.panel.key(a, k, all);
       if (!lv) { if (a === 'OK' && root.__retry) { clear(root); root.__retry = false; start(); return true; } if (a === 'BACK') { quit(); return true; } return a !== 'EXIT' ? true : false; }
       if (a === 'UP' || a === 'CH_UP') { lv.zap(1); return true; }
       if (a === 'DOWN' || a === 'CH_DOWN') { lv.zap(-1); return true; }
@@ -112,7 +100,7 @@ registerScreen('receiver', () => {
 /** Choix des chaînes du récepteur (ordre de la playlist conservé). */
 registerScreen('recvChannels', () => {
   const root = el('div', { class: 'screen' });
-  root.appendChild(pageTitle('tv', 'Chaînes du récepteur'));
+  root.appendChild(shead('Chaînes du récepteur', '', () => app.back()));
   const info = el('div', { class: 'small sec', style: { position: 'absolute', left: '24px', top: '62px' } }); root.appendChild(info);
   const box = el('div', { style: { position: 'absolute', left: '24px', right: '24px', top: '88px', bottom: '48px' } }); root.appendChild(box);
   root.appendChild(hints([['OK', 'ajouter ou retirer'], ['YELLOW', 'tout retirer'], ['back', 'enregistrer et revenir']]));
@@ -137,7 +125,7 @@ registerScreen('recvChannels', () => {
 /** Préparation du mode Récepteur en quatre blocs. */
 registerScreen('receiverSetup', (p) => {
   const root = el('div', { class: 'screen' });
-  root.appendChild(pageTitle('remote', 'Préparer le mode Récepteur'));
+  root.appendChild(shead('Préparer le mode Récepteur', '', () => app.back()));
   const list = el('div', { class: 'setlist', 'data-zone': 'rs', 'data-scroll': 'y', 'data-pad': '40' }); root.appendChild(list);
   function build() {
     clear(list);
@@ -160,29 +148,37 @@ registerScreen('receiverSetup', (p) => {
   return { el: root, enter(back, last) { build(); if (last && root.contains(last)) nav.focus(last); else nav.enterZone(list); } };
 });
 
-/** Guide des programmes : chaînes à gauche, programmes sur 3 heures. */
+/** Guide des programmes (maquette « Guide TV ») : chaînes à gauche, programmes sur 2 heures,
+ *  trait rouge à l'heure actuelle, programme en cours en bleu sur la ligne choisie. */
 registerScreen('guide', (p) => {
   const root = el('div', { class: 'screen guide-screen' });
-  root.appendChild(pageTitle('guide', 'Guide TV'));
-  const WIN = 3 * 3600e3, PX = 740 / WIN, X0 = 194; const start = Math.floor(Date.now() / 1800e3) * 1800e3;
-  const times = el('div', { class: 'gtime' }); for (let t = start; t < start + WIN; t += 1800e3) { const s = el('span', { text: fmtTime(t) }); s.style.left = (X0 + (t - start) * PX) + 'px'; times.appendChild(s); } root.appendChild(times);
-  const line = el('div', { class: 'gline' }); line.style.left = (X0 + (Date.now() - start) * PX) + 'px'; root.appendChild(line);
+  const d = new Date(); const day = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'][d.getDay()] + ' ' + d.getDate() + ' ' + ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][d.getMonth()];
+  root.appendChild(shead('Guide TV', day, () => app.back()));
+  root.appendChild(clock());
+  const WIN = 2 * 3600e3, W = 735, PX = W / WIN; const start = Math.floor(Date.now() / 1800e3) * 1800e3;
+  const hours = el('div', { class: 'ghours' }); for (let t = start; t < start + WIN; t += 1800e3) { const s = el('span', { text: fmtTime(t) }); s.style.left = ((t - start) * PX) + 'px'; hours.appendChild(s); } root.appendChild(hours);
+  const line = el('div', { class: 'gline' }); line.style.left = (203 + (Date.now() - start) * PX) + 'px'; root.appendChild(line);
   const src = p.src; const chans = p.channels || [];
-  const grid = new VirtualGrid({ zone: 'guide', rowH: 40, gap: 4, key: (c) => c.k,
+  const grid = new VirtualGrid({ zone: 'guide', rowH: 54, gap: 6, key: (c) => c.k,
     render: (c) => {
       const r = el('div', { class: 'grow' });
-      const h = el('div', { class: 'gch f' }); const lg = el('div', { class: 'logo' }); setBg(lg, c.logo); h.appendChild(lg); h.appendChild(el('span', { text: (c.num != null ? c.num + '  ' : '') + c.n })); r.appendChild(h);
+      const h = el('div', { class: 'gch' }); h.appendChild(clog(c, 'lg2')); h.appendChild(el('span', { text: (c.num != null ? c.num + '  ' : '') + c.n })); r.appendChild(h);
       const pr = el('div', { class: 'gprogs' }); r.appendChild(pr); fill(pr, c); return r;
     },
-    onOk: (c) => { playChannel(src, c); app.replace('player', { kind: 'live', src, list: chans, index: chans.indexOf(c) }); } });
+    onOk: (c) => { playChannel(src, c); app.replace('player', { kind: 'live', src, list: chans, index: chans.indexOf(c), title: 'Guide TV' }); } });
   async function fill(box, c) {
     const list = await programmes(src, c); if (!box.isConnected && !list) return;
-    clear(box); const vis = list.filter((x) => x.end > start && x.start < start + WIN);
+    clear(box); const vis = (list || []).filter((x) => x.end > start && x.start < start + WIN);
     if (!vis.length) { box.appendChild(el('div', { class: 'gp empty', text: 'Programme non communiqué' })); return; }
-    vis.forEach((x) => { const a = Math.max(x.start, start), b = Math.min(x.end, start + WIN); const g = el('div', { class: 'gp' + (x.start <= Date.now() && x.end > Date.now() ? ' now' : ''), text: x.title || '' }); g.style.left = ((a - start) * PX) + 'px'; g.style.width = Math.max(2, (b - a) * PX - 3) + 'px'; box.appendChild(g); });
+    vis.forEach((x) => {
+      const a = Math.max(x.start, start), b = Math.min(x.end, start + WIN);
+      const g = el('div', { class: 'gp' + (x.start <= Date.now() && x.end > Date.now() ? ' now' : '') });
+      g.appendChild(el('b', { text: x.title || '' })); g.appendChild(el('span', { text: Math.round((x.end - x.start) / 60e3) + ' min' }));
+      g.style.left = ((a - start) * PX) + 'px'; g.style.width = Math.max(2, (b - a) * PX - 6) + 'px'; box.appendChild(g);
+    });
   }
-  const box = el('div', { style: { position: 'absolute', left: '20px', right: '20px', top: '96px', bottom: '44px', overflow: 'hidden' } }); box.appendChild(grid.el); root.appendChild(box);
-  root.appendChild(hints([['OK', 'regarder'], ['back', 'retour']]));
+  const box = el('div', { class: 'gbox' }); box.appendChild(grid.el); root.appendChild(box);
+  root.appendChild(hints([['▲ ▼', 'Chaînes'], ['OK', 'Regarder'], ['back', 'Retour']]));
   warmEpg(src, chans);
   return {
     el: root,
@@ -195,24 +191,28 @@ registerScreen('guide', (p) => {
 if (__LICENSED__) registerScreen('expired', () => {
   const root = el('div', { class: 'screen expired' });
   stopPlayback();
-  const box = el('div', { class: 'center-head' }); root.appendChild(box);
-  const acts = el('div', { class: 'actions', 'data-zone': 'ex', style: { justifyContent: 'center' } });
+  root.appendChild(logoTopLeft());
+  // Maquette « Licence expirée » : textes et coordonnées réglés depuis le portail, éléments d'affichage seulement.
+  const box = el('div', { class: 'lic glass' }); root.appendChild(box);
   let busy = false;
   function draw() {
-    const t = expiryTexts(); clear(box); clear(acts);
+    const t = expiryTexts(); clear(box);
     box.dir = t.rtl ? 'rtl' : 'ltr'; root.dir = box.dir;
-    box.appendChild(brand()); box.appendChild(el('h1', { text: t.title })); box.appendChild(el('p', { text: t.message }));
+    box.appendChild(el('div', { class: 'lockb', html: icon('lock') }));
+    box.appendChild(el('h1', { text: t.title })); box.appendChild(el('p', { text: t.message }));
     const c = t.contact; const ct = c ? [c.phone, c.email, c.hours].filter(Boolean).join(' · ') : '';
-    if (ct) box.appendChild(el('p', { class: 'sec', text: t.support + ' : ' + ct }));
+    const acts = el('div', { class: 'actions', 'data-zone': 'ex' });
+    acts.appendChild(button(t.check, check, { primary: true, ic: 'check' }));
+    if (ct) acts.appendChild(button(t.support, () => app.ask(t.support, ct, [{ id: 'ok', label: 'OK', primary: true, default: true }], { cls: 'center' }), { ic: 'msg' }));
+    box.appendChild(acts);
     if (t.url) {
       // Lien autorisé (https, *.laplateforme.ma) montré en QR code à scanner avec le téléphone, avec l'adresse en clair.
       const qr = el('div', { class: 'qr small' }); box.appendChild(qr);
       { const q = qrcode(0, 'M'); q.addData(t.url); q.make(); qr.innerHTML = q.createSvgTag({ cellSize: 3, margin: 2, scalable: true }); }
-      box.appendChild(el('p', { class: 'sec', text: t.link + ' : ' + t.url.replace(/^https:\/\//, '') }));
+      box.appendChild(el('div', { class: 'foot', text: t.link + ' : ' + t.url.replace(/^https:\/\//, '') }));
     }
-    acts.appendChild(button(t.check, check, { primary: true, ic: 'check' }));
-    acts.appendChild(button(({ en: 'Settings', ar: 'الإعدادات' })[(navigator.language || 'fr').slice(0, 2)] || 'Réglages', () => app.go('pane', { rubric: 'settings' }), { ic: 'gear' }));
-    box.appendChild(acts); nav.enterZone(acts);
+    box.appendChild(el('div', { class: 'foot', text: 'Identifiant de l’appareil : ' + displayId() }));
+    nav.enterZone(acts);
   }
   async function check() {
     if (busy) return; busy = true; app.toast('Vérification en cours…', 1500);

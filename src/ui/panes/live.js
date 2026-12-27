@@ -1,8 +1,9 @@
 import { el, clear, debounce, fmtTime } from '../../core/util.js';
 import { app } from '../app.js';
 import { nav, VirtualGrid } from '../nav.js';
-import { icon } from '../icons.js';
-import { pageTitle, clock, channelRow, listRow, hints, setBg, emptyState } from '../components.js';
+import { shead, clock, gbtn, channelRow, listRow, hints, clog, emptyState, pill, progressBar } from '../components.js';
+import { qualityBadges } from '../../player/diag.js';
+import { caps } from '../../player/uq.js';
 import { favorites, isFav, toggleFav, lastChannel } from '../../data/library.js';
 import { nowNextOf, warmEpg } from '../../data/media.js';
 import { player } from '../../player/index.js';
@@ -14,43 +15,47 @@ const PREVIEW_DELAY = 1000; // l'aperçu démarre quand le focus reste une secon
 
 export function livePane(ctx) {
   const root = el('div', { class: 'pane' });
-  root.appendChild(pageTitle('tv', 'TV en direct'));
-  const top = el('div', { class: 'topbar' }); const clk = clock(); top.appendChild(clk); root.appendChild(top);
+  root.appendChild(shead('TV en direct', '', ctx.full ? () => ctx.toMenu() : null));
+  const clk = clock([gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
   const cols = el('div', { class: 'cols live' }); root.appendChild(cols);
   const c1 = el('div', { class: 'col c-groups' });
   const c2 = el('div', { class: 'col c-channels' });
   const c3 = el('div', { class: 'col preview' });
   cols.appendChild(c1); cols.appendChild(c2); cols.appendChild(c3);
-  c1.appendChild(el('div', { class: 'col-h', html: icon('bouquet') + 'Bouquets' }));
-  const chHead = el('div', { class: 'col-h', html: icon('list') + '<b>Chaînes</b> <span></span>' }); c2.appendChild(chHead);
-  root.appendChild(hints([['OK', 'regarder'], ['★', 'jaune : favori'], ['Guide', 'guide TV'], ['back', ctx.full ? 'retour' : 'menu principal']]));
+  c1.appendChild(el('div', { class: 'col-h', html: '<b>Bouquets</b>' }));
+  const chHead = el('div', { class: 'col-h', html: '<b>Chaînes</b><span></span>' }); c2.appendChild(chHead);
+  root.appendChild(hints([['OK', 'Regarder'], ['▲ ▼', 'Chaînes'], ['Jaune', 'Favori'], ['Guide', 'Guide TV'], ['back', ctx.full ? 'Retour' : 'Menu']]));
 
   const src = app.source; const cat = app.catalog(src);
   let groups = [], group = null, channels = [], focusedCh = null, previewT = 0, epgToken = 0;
 
-  const gList = new VirtualGrid({ zone: 'groups', rowH: 30, gap: 5, pad: 3, render: (g) => listRow(g.name, g.count, { sel: group && g.id === group.id, ic: g.id === 'fav' ? 'star' : g.id === '*' ? 'list' : null }),
+  const gList = new VirtualGrid({ zone: 'groups', rowH: 30, gap: 3, pad: 3, render: (g) => listRow(g.name, g.count, { sel: group && g.id === group.id, ic: g.id === 'fav' ? 'heart' : null }),
     key: (g) => g.id, onFocus: (g) => pickGroupSoon(g), onOk: (g) => { pickGroup(g); chList.enter(); } });
-  const chList = new VirtualGrid({ zone: 'channels', rowH: 32, gap: 5, pad: 3, key: (c) => c.k,
+  const chList = new VirtualGrid({ zone: 'channels', rowH: 32, gap: 3, pad: 3, key: (c) => c.k,
     render: (c) => channelRow(c, { fav: isFav(src.id, c.k), playing: now.ch && now.ch.k === c.k && now.src && now.src.id === src.id }),
     onFocus: (c) => focusChannel(c), onOk: (c) => watch(c) });
   c1.appendChild(gList.el); c2.appendChild(chList.el);
 
-  // Aperçu et informations
-  const pv = el('div', { class: 'pv' }); const pvMsg = el('div', { class: 'msg' }); const pvLive = el('span', { class: 'chip live', text: 'EN DIRECT' }); const pvLogo = el('div', { class: 'plogo' });
+  // Aperçu 16:9 (pastilles EN DIRECT + qualité mesurée), puis chaîne et programme dans un encart.
+  const pv = el('div', { class: 'pv' }); const pvMsg = el('div', { class: 'msg' }); const pills = el('div', { class: 'pills' });
   const spin = el('div', { class: 'spinner hidden' });
-  pv.appendChild(pvMsg); pv.appendChild(spin); pv.appendChild(pvLive); pv.appendChild(pvLogo);
+  pv.appendChild(pvMsg); pv.appendChild(spin); pv.appendChild(pills);
   const pvBox = el('div', { class: 'pvbox' }); pvBox.appendChild(pv); c3.appendChild(pvBox);
   const info = el('div', { class: 'pinfo' }); c3.appendChild(info);
-  pvLive.style.display = 'none';
+  function drawPills(on) {
+    clear(pills); if (!on) return;
+    pills.appendChild(pill('EN DIRECT', 'live'));
+    qualityBadges(caps()).forEach((q) => pills.appendChild(pill(q, q === 'HDR' || q === '4K Native' ? 'gq' : 'q')));
+  }
 
   const pickGroupSoon = debounce((g) => pickGroup(g), 220);
   function pickGroup(g) {
     if (group && g.id === group.id && channels.length) return;
     group = g; gList.refreshAll();
     channels = g.id === 'fav' ? favorites(src.id, 'live').map((f) => cat.byKey[f.k]).filter(Boolean) : cat.channelsOf(g.id === '*' ? '*' : g.id);
-    chHead.lastChild.textContent = '(' + g.name + ')';
+    chHead.firstChild.textContent = g.name; chHead.lastChild.textContent = String(channels.length);
     chList.setItems(channels);
-    if (!channels.length) { clear(info); info.appendChild(el('div', { class: 'small sec', style: { paddingTop: '10px' }, text: g.id === 'fav' ? 'Aucun favori pour le moment. Appuyez sur la touche jaune sur une chaîne pour l’ajouter.' : 'Ce bouquet est vide.' })); }
+    if (!channels.length) { clear(info); info.appendChild(el('div', { class: 'epg glass none', text: g.id === 'fav' ? 'Aucun favori pour le moment. Appuyez sur la touche jaune sur une chaîne pour l’ajouter.' : 'Ce bouquet est vide.' })); }
   }
   function buildGroups() {
     const L = cat.live; const fav = favorites(src.id, 'live').filter((f) => cat.byKey[f.k]);
@@ -66,36 +71,37 @@ export function livePane(ctx) {
   }
   function drawInfo(c, nn) {
     clear(info);
-    info.appendChild(el('h2', { text: c.n }));
-    setBg(pvLogo, c.logo);
-    const grp = groups.find((g) => g.id === c.g); if (grp) info.appendChild(el('div', { class: 'small sec', text: grp.name }));
-    if (!nn) return;
+    const who = el('div', { class: 'who' }); who.appendChild(clog(c, 'xl'));
+    const t = el('div'); t.appendChild(el('h2', { text: c.n }));
+    const grp = groups.find((g) => g.id === c.g);
+    t.appendChild(el('div', { class: 'small', text: [c.num != null ? 'Chaîne ' + c.num : '', grp ? grp.name : ''].filter(Boolean).join(' · ') }));
+    who.appendChild(t); info.appendChild(who);
+    const box = el('div', { class: 'epg glass' }); info.appendChild(box);
+    if (!nn) { box.appendChild(el('div', { class: 'none', text: 'Programme en cours de chargement…' })); return; }
     if (nn.now) {
-      const p = Math.max(0, Math.min(1, (Date.now() - nn.now.start) / (nn.now.end - nn.now.start)));
-      const row = el('div', { class: 'now' }); row.appendChild(el('span', { text: fmtTime(nn.now.start) }));
-      const bar = el('div', { class: 'bar' }); bar.appendChild(el('i', { style: { width: Math.round(p * 100) + '%' } })); row.appendChild(bar);
-      row.appendChild(el('span', { text: fmtTime(nn.now.end) })); info.appendChild(row);
-      info.appendChild(el('div', { class: 'ttl', text: nn.now.title }));
-      if (nn.now.desc) info.appendChild(el('div', { class: 'desc', text: nn.now.desc }));
+      const hd = el('div', { class: 'hd' }); hd.appendChild(el('span', { text: 'Maintenant' })); hd.appendChild(el('span', { text: fmtTime(nn.now.start) + ' – ' + fmtTime(nn.now.end) })); box.appendChild(hd);
+      box.appendChild(el('div', { class: 'ttl', text: nn.now.title }));
+      if (nn.now.desc) box.appendChild(el('div', { class: 'desc', text: nn.now.desc }));
+      box.appendChild(progressBar((Date.now() - nn.now.start) / (nn.now.end - nn.now.start)));
     }
-    if (nn.next) { const n = el('div', { class: 'next', html: '<b>Suivant : </b>' }); n.appendChild(document.createTextNode(fmtTime(nn.next.start) + '  ' + nn.next.title)); info.appendChild(n); }
-    if (!nn.now && !nn.next) info.appendChild(el('div', { class: 'small muted', style: { marginTop: '10px' }, text: 'Programme non communiqué par le fournisseur.' }));
+    if (nn.next) { const n = el('div', { class: 'nx' }); n.appendChild(el('span', { text: 'Suivant' })); n.appendChild(el('b', { text: fmtTime(nn.next.start) + ' · ' + nn.next.title })); box.appendChild(n); }
+    if (!nn.now && !nn.next) box.appendChild(el('div', { class: 'none', text: 'Programme non communiqué par le fournisseur.' }));
   }
   function rect() { const r = pv.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
   function startPreview(c) {
     player.setRect(rect());
-    if (playChannel(src, c)) { spin.classList.remove('hidden'); pvMsg.textContent = ''; pvLive.style.display = 'none'; chList.refreshAll(); }
+    if (playChannel(src, c)) { spin.classList.remove('hidden'); pvMsg.textContent = ''; drawPills(false); chList.refreshAll(); }
   }
   function watch(c) {
     clearTimeout(previewT);
     playChannel(src, c);
     const list = channels.slice(); const idx = list.findIndex((x) => x.k === c.k);
-    app.go('player', { kind: 'live', src, list, index: idx < 0 ? 0 : idx });
+    app.go('player', { kind: 'live', src, list, index: idx < 0 ? 0 : idx, title: group ? group.name : 'Chaînes' });
   }
 
   const offs = [
-    player.on('firstframe', () => { spin.classList.add('hidden'); pvLive.style.display = ''; }),
-    player.on('error', (e) => { spin.classList.add('hidden'); pvLive.style.display = 'none'; pvMsg.textContent = (e && e.message) || 'Lecture impossible.'; }),
+    player.on('firstframe', () => { spin.classList.add('hidden'); drawPills(true); }),
+    player.on('error', (e) => { spin.classList.add('hidden'); drawPills(false); pvMsg.textContent = (e && e.message) || 'Lecture impossible.'; }),
     player.on('reconnecting', () => { spin.classList.remove('hidden'); }),
   ];
   cat.on((ev) => { if (ev.type === 'refresh-done' && cat.live && root.isConnected) { buildGroups(); if (group) { const g = group; group = null; pickGroup(groups.find((x) => x.id === g.id) || groups[1]); } } });
@@ -125,7 +131,7 @@ export function livePane(ctx) {
       let i = channels.findIndex((c) => c.k === now.ch.k);
       if (i < 0) { pickGroup(groups.find((g) => g.id === now.ch.g) || groups[1]); i = channels.findIndex((c) => c.k === now.ch.k); }
       if (i >= 0) chList.select(i, false);
-      player.setRect(rect()); spin.classList.add('hidden'); pvLive.style.display = player.cur ? '' : 'none';
+      player.setRect(rect()); spin.classList.add('hidden'); drawPills(!!player.cur);
       chList.refreshAll();
     }
     if (fromReturn !== 'menu') chList.enter();

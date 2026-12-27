@@ -140,21 +140,27 @@ export const app = {
     return m;
   },
   /** Question à boutons. Renvoie une promesse avec l'identifiant du bouton (ou null si Retour). */
-  ask(title, text, buttons) {
+  ask(title, text, buttons, opts) {
+    opts = opts || {};
     return new Promise((resolve) => {
       const m = this.modal((box, mm) => {
+        if (opts.lock) box.appendChild(el('div', { class: 'lockb', html: icon('lock') }));
         box.appendChild(el('h2', { text: title }));
         if (text) box.appendChild(el('p', { text }));
         const row = el('div', { class: 'actions' });
-        buttons.forEach((b) => { const n = el('div', { class: 'btn f' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : '') + (b.default ? ' default' : ''), text: b.label }); n.__ok = () => mm.close(b.id); row.appendChild(n); });
+        buttons.forEach((b) => { const n = el('div', { class: 'btn f' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : '') + (b.default ? ' default' : ''), html: b.ic ? icon(b.ic) : '' }); n.appendChild(document.createTextNode(b.label)); n.__ok = () => mm.close(b.id); row.appendChild(n); });
         box.appendChild(row);
-      });
+      }, { cls: opts.cls });
       m.onClose = (v) => resolve(v == null ? null : v);
     });
   },
+  /** Confirmation. opts.center : maquette « Quitter le mode Récepteur », bouton par défaut en premier, pleine largeur. */
   confirm(title, text, okLabel, opts) {
     opts = opts || {};
-    return this.ask(title, text, [{ id: 'no', label: opts.cancel || 'Annuler', default: !opts.okFirst }, { id: 'yes', label: okLabel, primary: !opts.danger, danger: !!opts.danger, default: !!opts.okFirst }]).then((v) => v === 'yes');
+    const no = { id: 'no', label: opts.cancel || 'Annuler', default: !opts.okFirst };
+    const yes = { id: 'yes', label: okLabel, primary: !opts.danger, danger: !!opts.danger, default: !!opts.okFirst, ic: opts.okIc };
+    const list = opts.center ? (opts.okFirst ? [yes, no] : [no, yes]) : [no, yes];
+    return this.ask(title, text, list, { cls: opts.center ? 'center' : null, lock: opts.lock }).then((v) => v === 'yes');
   },
   /** Liste de choix (pistes audio, sous-titres, playlists…). options : [{ id, label, on }]. */
   choose(title, options) {
@@ -181,19 +187,18 @@ export const app = {
       const draw = () => { clear(dots); const n = Math.max(min, value.length); for (let i = 0; i < n; i++) dots.appendChild(el('i', { class: i < value.length ? 'on' : '' })); };
       const m = this.modal((box, mm) => {
         box.appendChild(el('h2', { text: title }));
-        const info = el('p', { text: text || '' }); box.appendChild(info); m.info = info;
+        const info = el('p', { text: text || (min === max ? min + ' chiffres' : '') }); box.appendChild(info); m.info = info;
         draw(); box.appendChild(dots);
         const pad = el('div', { class: 'pinpad', 'data-zone': 'pad' });
         ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].forEach((d, i) => {
-          const k = el('div', { class: 'k f' + (i === 0 ? ' default' : ''), text: d });
+          const k = el('div', { class: 'k f' + (i === 0 ? ' default' : '') + (d === 'OK' ? ' ok' : ''), text: d });
           k.__ok = () => { if (d === '⌫') value = value.slice(0, -1); else if (d === 'OK') return submit(); else if (value.length < max) value += d; draw(); if (opts.autoSubmit && value.length === max) submit(); };
           pad.appendChild(k);
         });
         box.appendChild(pad);
-        const row = el('div', { class: 'actions' });
-        if (opts.extra) opts.extra.forEach((b) => { const n = el('div', { class: 'btn f', text: b.label }); n.__ok = () => mm.close({ extra: b.id }); row.appendChild(n); });
-        const c = el('div', { class: 'btn f', text: 'Annuler' }); c.__ok = () => mm.close(null); row.appendChild(c);
-        box.appendChild(row);
+        // Pas de bouton Annuler (maquette « Code administrateur ») : Retour efface puis ferme.
+        if (opts.extra) { const row = el('div', { class: 'actions' }); opts.extra.forEach((b) => { const n = el('div', { class: 'btn sm f', text: b.label }); n.__ok = () => mm.close({ extra: b.id }); row.appendChild(n); }); box.appendChild(row); }
+        if (opts.note) box.appendChild(el('div', { class: 'note', text: opts.note }));
         function submit() {
           if (value.length < min) { info.textContent = 'Le PIN compte au moins ' + min + ' chiffres.'; return; }
           if (opts.validate) { const err = opts.validate(value); if (err) { info.textContent = err; value = ''; draw(); return; } }
@@ -204,7 +209,7 @@ export const app = {
           if (a === 'BACK' && value.length) { value = value.slice(0, -1); draw(); return true; }
           return false;
         };
-      });
+      }, { cls: 'center narrow pin' });
       m.onClose = (v) => resolve(v == null ? null : v);
     });
   },

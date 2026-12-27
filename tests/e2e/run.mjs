@@ -28,7 +28,9 @@ async function shot(name, caption) {
 }
 async function focusedText() { return p.evaluate(() => { const f = document.querySelector('.focused, :focus'); return f ? (f.textContent || '').trim().slice(0, 60) : ''; }); }
 const metrics = {};
-const MENU = ['Accueil', 'TV en direct', 'Films', 'Séries', 'Recherche', 'Favoris', 'Réglages'];
+const MENU = ['Accueil', 'TV en direct', 'Films', 'Séries', 'Guide TV', 'Favoris', 'Recherche', 'Réglages'];
+/** Place le focus sur l'élément focalisable de l'écran du dessus qui contient ce texte (comme si on y était allé aux flèches). */
+async function focusText(label, sel) { return p.evaluate(([l, s2]) => { const b = [...document.querySelectorAll('.screen:last-child ' + (s2 || '.f'))].find((x) => x.textContent.includes(l)); if (b) window.__tvp1.nav.focus(b); return !!b; }, [label, sel || '']); }
 /** Revient au menu gauche avec Retour, puis descend jusqu'à la rubrique, comme avec une télécommande. */
 async function menu(label) {
   for (let i = 0; i < 4; i++) { if (await p.evaluate(() => !!document.querySelector('.side .focused'))) break; await key('Escape'); await wait(250); }
@@ -55,15 +57,15 @@ try {
     await key('Escape');
   } else {
     // 1. Ajout d'une playlist Xtream à la télécommande
-    await key('Enter'); await key('ArrowRight'); await key('Enter'); await key('ArrowDown'); await key('Enter');
-    await p.keyboard.type('http://localhost:' + PORT); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('demo'); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('essai'); await key('Enter'); await key('ArrowDown'); await key('ArrowDown');
+    await focusText('Xtream Codes', '.aopt'); await key('Enter'); await wait(500);
+    await key('Enter'); await p.keyboard.type('http://localhost:' + PORT); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('demo'); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('essai'); await key('Enter'); await key('ArrowDown'); await key('ArrowDown'); await focusText('Vérifier et ajouter', '.btn');
     await shot('ajout-playlist-xtream', 'Ajout d\'une playlist Xtream (champs remplis à la télécommande)');
     const tAdd = Date.now(); await key('Enter'); await p.waitForFunction(() => window.__tvp1.app.top().name === 'mode', null, { timeout: 20000 });
     metrics.importMs = Date.now() - tAdd; ok('Playlist Xtream vérifiée et importée', true, metrics.importMs + ' ms (1 208 chaînes, 300 films, 40 séries)');
     await shot('choix-du-mode', 'Choix du mode au premier lancement');
 
     // 2. Mode Avancé
-    await key('Enter'); await wait(1500); ok('Mode Avancé ouvert', (await top()) === 'advanced', await top()); await shot('avance-accueil', 'Mode Avancé : accueil');
+    await focusText('Avancé', '.mode'); await key('Enter'); await wait(1500); ok('Mode Avancé ouvert', (await top()) === 'advanced', await top()); await shot('avance-accueil', 'Mode Avancé : accueil');
     await menu('TV en direct'); await shot('avance-direct', 'Mode Avancé : TV en direct (bouquets, chaînes, aperçu)');
     await key('ArrowRight'); await wait(3500);
     const prev = await p.evaluate(() => ({ playing: !!document.querySelector('video') && !document.querySelector('video').paused, w: (document.querySelector('video') || {}).videoWidth || 0 }));
@@ -78,11 +80,12 @@ try {
     metrics.zap = zap; ok('Zapping haut/bas, CH-, numéro direct', zap.length >= 4, 'images en ' + zap.join(', ') + ' ms');
     ok('Une seule connexion à la fois chez le fournisseur', stats.maxOpen <= 1, 'max ' + stats.maxOpen + ', refusées ' + stats.refused);
     await shot('direct-4k', 'Chaîne 5 (mire 4K) appelée par son numéro');
-    await key('Enter'); await wait(500); await shot('direct-commandes', 'Commandes du direct (OK)');
+    await key('ArrowLeft'); await wait(500); await shot('direct-menu', 'Direct : menu (flèche gauche)'); await key('Escape'); await wait(300);
+    await key('Enter'); await wait(600); ok('Direct : OK ouvre la liste des chaînes', await p.evaluate(() => !!document.querySelector('.rpanel')), ''); await shot('direct-liste', 'Direct : liste des chaînes par-dessus l\'image (OK)'); await key('Escape'); await wait(300);
+    await key('ArrowRight'); await wait(400); await shot('direct-bandeau', 'Direct : bandeau de la chaîne');
     // Diagnostic vidéo
     const dl = await p.evaluate(() => window.__tvp1.diag && { w: window.__tvp1.diag.width, h: window.__tvp1.diag.height, eng: window.__tvp1.diag.engine, codec: window.__tvp1.diag.codec });
     ok('Diagnostic : résolution lue sur le flux', dl && dl.h >= 2000, JSON.stringify(dl));
-    await key('Escape'); await wait(300);
     // Chaîne qui coupe toutes les 6 s : reconnexion automatique, pas d'écran noir durable
     await key('7'); await wait(16000);
     const cut = await p.evaluate(() => { const v = document.querySelector('video'); return { t: v ? v.currentTime : 0, stalls: window.__tvp1.diag.stalls, err: [...document.querySelectorAll('.screen:last-child .state:not(.hidden)')].some((x) => /impossible/i.test(x.textContent)) }; });
@@ -100,7 +103,7 @@ try {
     // Chaîne interlacée et chaîne cassée
     await p.evaluate(() => window.__tvp1.app.top()); await key('4'); await wait(400);
     // Guide
-    await key('g'); await wait(1500); const isGuide = (await top()) === 'guide'; ok('Guide TV', isGuide, await top()); if (isGuide) { await shot('guide-tv', 'Guide TV sur 3 heures'); await key('Escape'); await wait(600); }
+    await key('g'); await wait(1500); const isGuide = (await top()) === 'guide'; ok('Guide TV', isGuide, await top()); if (isGuide) { await shot('guide-tv', 'Guide TV sur 2 heures'); await key('Escape'); await wait(600); }
 
     // 3. Films : fiche + lecture + reprise
     for (let i = 0; i < 3 && (await top()) !== 'advanced'; i++) { await key('Escape'); await wait(500); }
@@ -115,14 +118,15 @@ try {
     await menu('Séries'); await wait(500); await shot('avance-series', 'Séries');
     await key('ArrowRight', 2); await key('Enter'); await wait(1500); await shot('fiche-serie', 'Fiche série : saisons et épisodes'); await key('Escape'); await wait(500);
     // 5. Recherche
-    await menu('Recherche'); await key('ArrowRight'); await key('Enter'); await p.keyboard.type('Mire'); await key('Enter'); await wait(1200);
+    await menu('Recherche'); await p.evaluate(() => { const i = document.querySelector('.screen:last-child input.qin'); if (i) i.focus(); }); await p.keyboard.type('Mire'); await key('Enter'); await wait(1200);
     await shot('recherche', 'Recherche dans toutes les playlists');
-    const nres = await p.evaluate(() => document.querySelectorAll('.screen:last-child .card, .screen:last-child .row-item, .screen:last-child .chrow').length); ok('Recherche « Mire »', nres > 0, nres + ' résultats');
+    const nres = await p.evaluate(() => document.querySelectorAll('.screen:last-child .sres .lrow, .screen:last-child .sres .card').length); ok('Recherche « Mire »', nres > 0, nres + ' résultats');
     // 6. Favoris, Réglages
     await menu('Favoris'); await shot('favoris', 'Favoris');
     await menu('Réglages'); await shot('reglages', 'Réglages');
-    for (const [label, sc] of [['Diagnostic vidéo', 'diag'], ['Diagnostic du catalogue', 'catalogDiag'], ['À propos', 'about'], ['Configurer depuis mon téléphone', 'pairing'], ['Mes playlists', 'playlists']]) {
-      await p.evaluate((l) => { const b = [...document.querySelectorAll('.screen:last-child .f')].find((x) => x.textContent.includes(l)); if (b) window.__tvp1.nav.focus(b); }, label);
+    for (const [cat, label, sc] of [['Diagnostic', 'Diagnostic vidéo', 'diag'], ['Diagnostic', 'Diagnostic du catalogue', 'catalogDiag'], ['À propos', 'TVPlayer One', 'about'], ['Playlists', 'Configurer depuis mon téléphone', 'pairing'], ['Playlists', 'Démo', 'playlists']]) {
+      await focusText(cat, '.setcats .item'); await wait(200); if (cat === 'Playlists' || cat === 'Diagnostic') await shot('reglages-cat-' + sc, 'Réglages : ' + cat);
+      await p.evaluate((l) => { const b = [...document.querySelectorAll('.screen:last-child .setlist .f')].find((x) => x.textContent.includes(l)) || (l === 'Démo' && document.querySelector('.screen:last-child .setlist .f')); if (b) window.__tvp1.nav.focus(b); }, label);
       await key('Enter'); await wait(900); const tn = await top(); ok('Réglages → ' + label, tn === sc, tn); if (tn === sc) { await shot('reglages-' + sc, label); await key('Escape'); await wait(500); }
     }
     // 7. Mesures de fluidité

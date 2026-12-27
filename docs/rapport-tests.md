@@ -1,4 +1,4 @@
-# Rapport de tests : TVPlayer One 4.0.1 Samsung et LG
+# Rapport de tests : TVPlayer One 4.1.0 Samsung et LG
 
 Date : 27/12/2026.
 
@@ -12,12 +12,40 @@ la lecture AVPlay (Samsung) ni le lecteur natif LG, ni les performances réelles
 | Série | Résultat |
 |---|---|
 | Tests unitaires (playlists M3U, libellés de qualité, liens autorisés, écran d'expiration, version Store sans licence, compatibilité CSS) | **6/6** |
-| Parcours complet, version Store | **32/32** |
+| Parcours complet, version Store | **33/33** |
 | Parcours complet, version hors store (écran d'expiration) | **5/5** |
-| Mise en page TV en direct en 720p, 1080p et 4K (correctif 4.0.1) | **39/39** |
+| Mise en page TV en direct en 720p, 1080p et 4K | **39/39** |
 | Erreurs JavaScript pendant les parcours | **0** |
 
-## 1 bis. Correctif 4.0.1 : écran TV en direct (retour de recette du 27/12 à 19:10)
+## 1 bis. Version 4.1.0 : écrans premium validés (27/12 à 20:28)
+
+Tous les écrans suivent désormais les 27 maquettes premium validées (« One » en rouge du logo). Le parcours automatique
+a été adapté aux nouveaux écrans, puis rejoué en entier. Toujours dans un navigateur, pas sur un téléviseur.
+
+| Écran | Ce qui change |
+|---|---|
+| Accueil et ajout de playlist | Trois choix (Lien M3U, Xtream Codes, Portail), carte « Depuis votre téléphone », champs en verre dépoli |
+| Choix du mode | Trois cartes illustrées, « Recommandé » sur Simplifié |
+| Mode Simplifié | Quatre grandes tuiles, puis liste puis fiche, sans accueil cinéma |
+| Mode Avancé | Menu fixe à huit rubriques (Guide TV ajouté), accueil « À la une », derniers ajouts |
+| Direct plein écran | Bandeau de chaîne, pastilles de qualité mesurées, OK = liste des chaînes par-dessus l'image, ◀ = menu (favori, audio, sous-titres, guide, diagnostic) |
+| Lecteur film / série | Barre de progression rouge, ±10 s, audio et sous-titres visibles, bouton Épisodes |
+| Guide TV | Grille sur 2 heures, ligne de l'heure actuelle |
+| Récepteur | Carte de chaîne, horloge, liste « Mes chaînes » avec cadenas administrateur, confirmation centrée « Continuer la TV » |
+| Code PIN | Pavé centré, sans bouton Annuler (Retour efface puis ferme), délai après 5 erreurs rappelé |
+| Réglages | Catégories à gauche (Lecture, Playlists, Mode d'affichage, Contrôle parental, Récepteur, Diagnostic, Langue, À propos) |
+| Diagnostic vidéo | Huit tuiles mises à jour chaque seconde, aucune valeur inventée (« non communiqué » quand le navigateur ou le téléviseur ne la donne pas) |
+| Expiration (hors store) | Carte avec cadenas, « Vérifier ma licence », support facultatif, identifiant de l'appareil ; arabe de droite à gauche |
+
+Mesures du parcours 4.1.0 (navigateur) : import Xtream 230 ms (1 208 chaînes, 300 films, 40 séries) ; zapping 73 à 261 ms ;
+touches médiane 2 ms, 95 % sous 15 ms ; démarrage avec catalogue en cache 50 à 56 ms. Processeur ralenti 6 fois :
+démarrage 162 ms, touches sous 15 ms, premier zapping 1 002 ms puis 114 et 122 ms. Une seule connexion à la fois chez le
+fournisseur pendant tout le parcours, coupures comprises.
+
+Mise en page TV en direct (720p, 1080p, 4K identiques) : menu 15 %, bouquets 24,1 %, chaînes 29,5 %, aperçu 31,4 %,
+aperçu 16:9, vidéo calée au pixel, libellés sur une ligne, alignement 0 px, plus petit texte 15,3 / 23 / 46 px.
+
+## 1 ter. Correctif 4.0.1 : écran TV en direct (retour de recette du 27/12 à 19:10)
 
 Contrôle automatique `tests/e2e/layout.mjs`, rejoué à 1280×720, 1920×1080 et 3840×2160, avec des libellés volontairement longs
 (nom de chaîne, bouquet, titre et résumé du programme). Toujours dans un navigateur, pas sur un téléviseur.
@@ -77,17 +105,20 @@ contre les autres lecteurs du téléviseur (voir `ultra-quality-tv.md`).
 
 ## 4. Captures
 
-34 captures, toutes marquées « Capture : navigateur Chromium sans écran, simulation 1920×1080 – pas un téléviseur ».
+39 captures de parcours et 12 captures de mise en page (720p, 1080p, 4K), toutes marquées « Capture : navigateur Chromium sans écran, simulation 1920×1080 – pas un téléviseur ».
 Elles couvrent chaque écran des trois modes, les réglages, le diagnostic, la reconnexion, l'erreur de flux et l'écran d'expiration (français et arabe).
 
 ## 5. Paquets livrés
 
 | Fichier | SHA-256 |
 |---|---|
-| ma.laplateforme.tvplayerone_4.0.1_all.ipk | 7ec19d45b56186d35de2c14791c588cb4b433d4b66ba232e78edf004d43a944f |
-| ma.laplateforme.tvplayerone.direct_4.0.1_all.ipk | 5348dccdda9dbc66ab7b76fe48edad6f77d805c2c3b21072d54138634194ccaa |
-| TVPlayerOne-4.0.1-store-NON-SIGNE.wgt | 2ea49ce062ca3e62d8c3a7910a9b1258b808523efa5df4ac6c28e53b7d448b48 |
-| TVPlayerOne-4.0.1-hors-store-NON-SIGNE.wgt | 4be4c4827d636803377b0942eb95e44fe0e4dbb5f25e94c48e22beaa25e5d6dc |
+| ma.laplateforme.tvplayerone_4.1.0_all.ipk | e1494b5b4f161bdd0c8f988ca1a60d2d2f50aa1543e973cedca6d28b8c7a4991 |
+| ma.laplateforme.tvplayerone.direct_4.1.0_all.ipk | b55f5483cf88eb1bacb5842e1a392e9d9a64c267c3633a65c4e5c8608157a72b |
+| TVPlayerOne-4.1.0-store-NON-SIGNE.wgt | 93baa64022e61267473f2b66e96a47066699575f62cdb86f0a05d9f9d75233a5 |
+| TVPlayerOne-4.1.0-hors-store-NON-SIGNE.wgt | b5026c82a2135d3a971dd10d426fdb69fa8c438c4c82ad0e020fe3fec755398c |
+
+Les IPK LG s'installent tels quels en mode développeur (LG signe lui-même à la publication). Les WGT Samsung doivent être
+signés avec votre certificat Samsung (votre identité et l'identifiant DUID de chaque téléviseur) : `tools/sign-tizen.sh`.
 
 ## 6. Ce qui reste à tester sur de vrais téléviseurs
 

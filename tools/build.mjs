@@ -33,7 +33,7 @@ async function main() {
   const css = await transform(flexGapFallback(readFileSync(join(root, 'styles/app.css'), 'utf8')), { loader: 'css', target: ['chrome53'], minify: true });
   writeFileSync(join(web, 'app.css'), css.code);
   cpSync(join(root, 'assets/fonts'), join(web, 'fonts'), { recursive: true });
-  cpSync(join(root, 'assets/logo.png'), join(web, 'assets/logo.png'));
+  cpSync(join(root, 'assets/icon.jpg'), join(web, 'assets/icon.jpg'));
   writeFileSync(join(web, 'index.html'), readFileSync(join(root, 'index.html'), 'utf8'));
 
   // Samsung

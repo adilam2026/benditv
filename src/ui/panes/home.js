@@ -1,11 +1,12 @@
 import { el, clear, debounce } from '../../core/util.js';
 import { app } from '../app.js';
 import { nav } from '../nav.js';
-import { pageTitle, clock, posterCard, resumeCard, channelRow, button, setBg, emptyState, hints } from '../components.js';
+import { icon } from '../icons.js';
+import { shead, clock, gbtn, posterCard, resumeCard, channelRow, button, setBg, emptyState, hints, pill } from '../components.js';
 import { resumeList, favorites, history } from '../../data/library.js';
 import { listSources } from '../../data/sources.js';
 import { playVod, playChannel } from '../playback.js';
-// Accueil cinéma (maquette 01), Recherche (toutes les playlists) et Favoris.
+// Accueil du mode Avancé (film à la une, Reprendre…), Recherche (clavier à l'écran, toutes les playlists) et Favoris.
 
 function strip(title, items, render, onOk) {
   const row = el('div', { class: 'row' }); row.appendChild(el('h2', { text: title }));
@@ -13,6 +14,7 @@ function strip(title, items, render, onOk) {
   items.forEach((it) => { const c = render(it); c.classList.add('f'); c.__ok = () => onOk(it); s.appendChild(c); });
   row.appendChild(s); return row;
 }
+const chipRow = (c) => { const n = channelRow(c, { noNum: true, logoCls: 'lg2' }); n.classList.add('glass', 'chcard'); return n; };
 function openResume(r) {
   const src = app.source; const ref = r.ref || {};
   if (!ref.item) return;
@@ -26,8 +28,8 @@ function openChannel(src, ch) {
 
 export function homePane(ctx) {
   const root = el('div', { class: 'pane' });
-  const top = el('div', { class: 'topbar' }); const clk = clock(); top.appendChild(clk); root.appendChild(top);
-  const scroller = el('div', { class: 'rows', 'data-scroll': 'y', 'data-pad': '30', style: { overflow: 'hidden' } }); root.appendChild(scroller);
+  const clk = clock([gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
+  const scroller = el('div', { class: 'rows', 'data-scroll': 'y', 'data-pad': '30' }); root.appendChild(scroller);
   const src = app.source; const cat = app.catalog(src);
   async function build() {
     clear(scroller);
@@ -39,25 +41,29 @@ export function homePane(ctx) {
     const hero = el('div', { class: 'hero', 'data-zone': 'hero' });
     if (heroItem) {
       setBg(hero, heroItem.poster);
+      const tags = el('div', { class: 'tags' }); tags.appendChild(pill('À LA UNE', 'gq')); hero.appendChild(tags);
       hero.appendChild(el('h1', { text: heroItem.name }));
-      const meta = el('div', { class: 'meta' }); if (heroItem.genre) meta.appendChild(el('span', { text: heroItem.genre })); if (heroItem.year) meta.appendChild(el('span', { text: heroItem.year })); hero.appendChild(meta);
-      hero.appendChild(el('p', { text: heroItem.plot || 'Dernier ajout de votre playlist.' }));
+      const meta = el('div', { class: 'meta' }); const bits = [heroItem.year, heroItem.genre].filter(Boolean);
+      bits.forEach((b, i) => { if (i) meta.appendChild(el('span', { text: '·' })); meta.appendChild(el('span', { text: String(b) })); }); hero.appendChild(meta);
+      hero.appendChild(el('p', { text: heroItem.plot || 'Le dernier film ajouté à votre playlist.' }));
       const act = el('div', { class: 'actions' });
-      act.appendChild(button('Regarder', () => { playVod(src, heroItem); app.go('player', { kind: 'movie', src, item: heroItem }); }, { primary: true, ic: 'play' }));
-      act.appendChild(button('Fiche', () => app.go('detail', { src, item: heroItem, kind: 'movie' }), { ic: 'info' }));
+      act.appendChild(button('Lecture', () => { playVod(src, heroItem); app.go('player', { kind: 'movie', src, item: heroItem }); }, { primary: true, ic: 'play' }));
+      act.appendChild(button('Plus d’infos', () => app.go('detail', { src, item: heroItem, kind: 'movie' }), { ic: 'info' }));
       hero.appendChild(act);
     } else {
-      hero.appendChild(el('h1', { text: 'Bonsoir' }));
+      const h = new Date().getHours();
+      hero.appendChild(el('h1', { text: h >= 18 || h < 4 ? 'Bonsoir' : 'Bonjour' }));
       hero.appendChild(el('p', { text: src.name }));
       const act = el('div', { class: 'actions' }); act.appendChild(button('TV en direct', () => ctx.open('live'), { primary: true, ic: 'tv' })); hero.appendChild(act);
+      hero.classList.add('plain');
     }
     scroller.appendChild(hero);
-    if (resumes.length) scroller.appendChild(strip('Reprendre la lecture', resumes, (r) => resumeCard(r), openResume));
+    if (resumes.length) scroller.appendChild(strip('Reprendre', resumes, (r) => resumeCard(r), openResume));
     const favCh = favorites(src.id, 'live');
-    if (favCh.length && cat.live) scroller.appendChild(strip('Chaînes favorites', favCh.map((f) => cat.byKey[f.k]).filter(Boolean).slice(0, 20), (c) => { const n = channelRow(c); n.style.width = '220px'; n.style.height = '44px'; n.style.flex = 'none'; return n; }, (c) => openChannel(src, c)));
-    if (latest.length) scroller.appendChild(strip('Derniers ajouts', latest, (x) => posterCard(x), (x) => app.go('detail', { src, item: x, kind: 'movie' })));
+    if (favCh.length && cat.live) scroller.appendChild(strip('Chaînes favorites', favCh.map((f) => cat.byKey[f.k]).filter(Boolean).slice(0, 20), chipRow, (c) => openChannel(src, c)));
+    if (latest.length > 1) scroller.appendChild(strip('Derniers ajouts', latest.slice(1), (x) => posterCard(x, { h: 150 }), (x) => app.go('detail', { src, item: x, kind: 'movie' })));
     const hist = history(src.id, 'live').slice(0, 12);
-    if (hist.length && cat.live) scroller.appendChild(strip('Regardées récemment', hist.map((h) => cat.byKey[h.k]).filter(Boolean), (c) => { const n = channelRow(c); n.style.width = '220px'; n.style.height = '44px'; n.style.flex = 'none'; return n; }, (c) => openChannel(src, c)));
+    if (hist.length && cat.live) scroller.appendChild(strip('Regardées récemment', hist.map((h) => cat.byKey[h.k]).filter(Boolean), chipRow, (c) => openChannel(src, c)));
   }
   let built = null;
   return {
@@ -68,60 +74,91 @@ export function homePane(ctx) {
   };
 }
 
+/** Recherche : clavier A–Z à l'écran (et clavier du téléviseur), résultats à droite. */
 export function searchPane(ctx) {
-  const root = el('div', { class: 'pane' });
-  root.appendChild(pageTitle('search', 'Recherche'));
-  const box = el('div', { style: { position: 'absolute', left: '24px', right: '24px', top: '72px' }, 'data-zone': 'q' });
-  const input = el('input', { class: 'input f', placeholder: 'Chaîne, film ou série', autocomplete: 'off', spellcheck: 'false' });
-  input.__ok = () => input.focus();
-  box.appendChild(input);
-  const all = el('div', { class: 'pill f', style: { position: 'absolute', right: '0', top: '-40px' }, text: 'Toutes les playlists : non' });
+  const root = el('div', { class: 'pane search' });
+  root.appendChild(shead('Recherche', '', ctx.full ? () => ctx.toMenu() : null));
+  const clk = clock(); root.appendChild(clk);
+  const qbox = el('div', { class: 'qbox glass', html: icon('search') });
+  const input = el('input', { class: 'qin', placeholder: 'Chaîne, film ou série', autocomplete: 'off', spellcheck: 'false' });
+  input.setAttribute('autocapitalize', 'off'); qbox.appendChild(input); root.appendChild(qbox);
+  const kbd = el('div', { class: 'kbd', 'data-zone': 'kbd' }); root.appendChild(kbd);
+  const key = (label, fn, cls, html) => { const k = el('div', { class: 'key f noscale' + (cls ? ' ' + cls : ''), text: html ? null : label }); if (html) k.innerHTML = html; k.__ok = fn; kbd.appendChild(k); return k; };
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c) => key(c, () => type(c)));
+  key('Espace', () => type(' '), 'w2'); key('Effacer', () => { input.value = input.value.slice(0, -1); changed(); }, 'w2');
+  key('0-9', () => digits(), 'w2');
+  key('Tout effacer', () => { input.value = ''; changed(); }, 'w2');
+  key('', () => input.focus(), 'w2', icon('msg') + '<span style="margin-left:6px">Clavier TV</span>');
+  const opts = el('div', { class: 'opt2', 'data-zone': 'sopts' }); kbd.appendChild(opts);
   let deep = false, allSources = false;
-  all.__ok = () => { allSources = !allSources; all.textContent = 'Toutes les playlists : ' + (allSources ? 'oui' : 'non'); run(); };
-  box.appendChild(all);
-  root.appendChild(box);
-  const res = el('div', { class: 'rows', 'data-scroll': 'y', style: { top: '124px', overflow: 'hidden' } }); root.appendChild(res);
-  root.appendChild(hints([['OK', 'ouvrir le clavier'], ['back', ctx.full ? 'retour' : 'menu principal']]));
+  const allB = el('div', { class: 'fpill f noscale', text: 'Toutes les playlists' });
+  allB.__ok = () => { allSources = !allSources; allB.classList.toggle('sel', allSources); run(); };
+  if (listSources().length > 1) opts.appendChild(allB);
+  const res = el('div', { class: 'sres', 'data-scroll': 'y', 'data-pad': '20' }); root.appendChild(res);
+  root.appendChild(hints([['OK', 'Saisir'], ['▶', 'Résultats'], ['back', ctx.full ? 'Retour' : 'Menu']]));
+  function type(c) { input.value += c; changed(); }
+  function digits() { const d = '0123456789'; const cur = input.value.slice(-1); if (d.indexOf(cur) >= 0 && input.value.length) input.value = input.value.slice(0, -1) + d[(d.indexOf(cur) + 1) % 10]; else input.value += '1'; changed(); }
+  function changed() { deep = false; run(); }
   let tok = 0;
   const run = debounce(async () => {
     const q = input.value.trim(); const t = ++tok; clear(res);
-    if (q.length < 2) { res.appendChild(el('div', { class: 'small sec', style: { padding: '0 24px' }, text: 'Saisissez au moins deux lettres. La recherche porte sur les chaînes, puis sur les films et séries déjà chargés ; « Chercher dans tout le catalogue » interroge le serveur.' })); return; }
+    if (q.length < 2) { res.appendChild(el('div', { class: 'note', text: 'Saisissez au moins deux lettres. La recherche porte sur les chaînes et sur les films et séries déjà parcourus ; « Chercher dans tout le catalogue » interroge le serveur.' })); return; }
     const sources = allSources ? listSources() : [app.source].filter(Boolean);
+    let n = 0;
     for (const src of sources) {
       const cat = app.catalog(src);
       try { if (!cat.live) await cat.loadLive(); } catch (e) { continue; }
       const r = await cat.search(q, { deep }); if (t !== tok) return;
       const tag = sources.length > 1 ? ' · ' + src.name : '';
-      if (r.live.length) res.appendChild(strip('Chaînes' + tag + ' (' + r.live.length + ')', r.live.slice(0, 30), (c) => { const n = channelRow(c); n.style.width = '230px'; n.style.height = '44px'; n.style.flex = 'none'; return n; }, (c) => { if (src.id !== app.source.id) app.useSource(src.id); openChannel(src, c); }));
-      if (r.movies.length) res.appendChild(strip('Films' + tag + ' (' + r.movies.length + ')', r.movies, (x) => posterCard(x), (x) => app.go('detail', { src, item: x, kind: 'movie' })));
-      if (r.series.length) res.appendChild(strip('Séries' + tag + ' (' + r.series.length + ')', r.series, (x) => posterCard(x, { kind: 'series' }), (x) => app.go('detail', { src, item: x, kind: 'series' })));
+      if (r.live.length) {
+        n++; res.appendChild(el('div', { class: 'col-h', html: '<b></b>' })); res.lastChild.firstChild.textContent = 'Chaînes' + tag + ' · ' + r.live.length;
+        const l = el('div', { class: 'slist', 'data-zone': 'sl-' + src.id });
+        r.live.slice(0, 8).forEach((c) => { const row = channelRow(c, { noNum: true, logoCls: 'lg2' }); row.classList.add('f', 'noscale'); row.__ok = () => { if (src.id !== app.source.id) app.useSource(src.id); openChannel(src, c); }; l.appendChild(row); });
+        res.appendChild(l);
+      }
+      const vod = r.movies.concat(r.series);
+      if (vod.length) {
+        n++; res.appendChild(el('div', { class: 'col-h', html: '<b></b>' })); res.lastChild.firstChild.textContent = 'Films et séries' + tag + ' · ' + vod.length;
+        const s = el('div', { class: 'strip', 'data-zone': 'sv-' + src.id, 'data-scroll': 'x', 'data-pad': '40' });
+        vod.forEach((x) => { const c = posterCard(x, { h: 144, kind: x.kind }); c.style.width = '96px'; c.classList.add('f'); c.__ok = () => app.go('detail', { src, item: x, kind: x.kind === 'series' ? 'series' : 'movie' }); s.appendChild(c); });
+        res.appendChild(s);
+      }
     }
     if (t !== tok) return;
-    if (!res.querySelector('.row')) res.appendChild(el('div', { class: 'small sec', style: { padding: '0 24px' }, text: 'Aucun résultat pour « ' + q + ' ».' }));
-    if (!deep && (app.source && app.source.type === 'xtream')) { const b = button('Chercher dans tout le catalogue', () => { deep = true; run(); }, { ic: 'search' }); b.style.marginLeft = '24px'; res.appendChild(el('div', { 'data-zone': 'deep' }, b)); }
-  }, 450);
+    if (!n) res.appendChild(el('div', { class: 'note', text: 'Aucun résultat pour « ' + q + ' ».' }));
+    if (!deep && app.source && (app.source.type === 'xtream' || app.source.type === 'm3u')) {
+      const b = button('Chercher dans tout le catalogue', () => { deep = true; run(); }, { ic: 'search', cls: 'sm' });
+      const w = el('div', { 'data-zone': 'deep', style: { marginTop: '12px' } }); w.appendChild(b); res.appendChild(w);
+    }
+  }, 400);
   input.addEventListener('input', () => { deep = false; run(); });
-  input.__done = () => run();
+  input.__done = () => { run(); nav.focus(kbd.firstChild); };
   return {
     el: root,
-    enter(how) { if (how !== 'menu') nav.focus(input); if (!res.firstChild) run(); },
+    enter(how, last) { if (!res.firstChild) run(); if (how === 'menu') return; if (last && root.contains(last)) nav.focus(last); else nav.focus(kbd.firstChild); },
+    destroy() { if (clk.__stop) clk.__stop(); },
+    key(a, k) {
+      if (a === 'DIGIT' && nav.cur && kbd.contains(nav.cur)) { type(String(k.digit)); return true; }
+      return false;
+    },
   };
 }
 
 export function favPane(ctx) {
   const root = el('div', { class: 'pane' });
-  root.appendChild(pageTitle('star', 'Favoris'));
-  const rows = el('div', { class: 'rows', 'data-scroll': 'y', style: { top: '72px', overflow: 'hidden' } }); root.appendChild(rows);
-  root.appendChild(hints([['OK', 'ouvrir'], ['back', ctx.full ? 'retour' : 'menu principal']]));
+  root.appendChild(shead('Favoris', '', ctx.full ? () => ctx.toMenu() : null));
+  const clk = clock([gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
+  const rows = el('div', { class: 'rows', 'data-scroll': 'y', 'data-pad': '30', style: { top: '66px' } }); root.appendChild(rows);
+  root.appendChild(hints([['OK', 'Ouvrir'], ['back', ctx.full ? 'Retour' : 'Menu']]));
   async function build() {
     clear(rows); const src = app.source; if (!src) return;
     const cat = app.catalog(src); try { await cat.loadLive(); } catch (e) { /* hors ligne : favoris des films seulement */ }
     const ch = favorites(src.id, 'live').map((f) => cat.byKey && cat.byKey[f.k]).filter(Boolean);
     const mv = favorites(src.id, 'movie'), sr = favorites(src.id, 'series');
-    if (ch.length) rows.appendChild(strip('Chaînes', ch, (c) => { const n = channelRow(c); n.style.width = '230px'; n.style.height = '44px'; n.style.flex = 'none'; return n; }, (c) => openChannel(src, c)));
-    if (mv.length) rows.appendChild(strip('Films', mv, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {})), (f) => app.go('detail', { src, item: f.ref, kind: 'movie' })));
-    if (sr.length) rows.appendChild(strip('Séries', sr, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { kind: 'series' }), (f) => app.go('detail', { src, item: f.ref, kind: 'series' })));
-    if (!rows.firstChild) rows.appendChild(emptyState('Aucun favori. Ajoutez une chaîne avec la touche jaune, ou un film avec « Ma liste ».'));
+    if (ch.length) rows.appendChild(strip('Chaînes · ' + ch.length, ch, chipRow, (c) => openChannel(src, c)));
+    if (mv.length) rows.appendChild(strip('Films · ' + mv.length, mv, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { h: 150 }), (f) => app.go('detail', { src, item: f.ref, kind: 'movie' })));
+    if (sr.length) rows.appendChild(strip('Séries · ' + sr.length, sr, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { kind: 'series', h: 150 }), (f) => app.go('detail', { src, item: f.ref, kind: 'series' })));
+    if (!rows.firstChild) rows.appendChild(emptyState('Aucun favori pour le moment. Sur une chaîne, appuyez sur la touche jaune ; sur un film, choisissez le cœur.'));
   }
-  return { el: root, async enter(how) { await build(); if (how !== 'menu') nav.enterZone(rows.querySelector('[data-zone]') || rows); } };
+  return { el: root, async enter(how) { await build(); if (how !== 'menu') nav.enterZone(rows.querySelector('[data-zone]') || rows); }, destroy() { if (clk.__stop) clk.__stop(); } };
 }

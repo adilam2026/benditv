@@ -30,6 +30,6 @@ app.start().then(() => {
   });
   if (__LICENSED__) refreshLicense(info()).then(() => { if (isExpired()) app.reset('expired'); }).catch(() => {});
 }).catch((e) => {
-  const s = document.getElementById('splash'); if (s) s.textContent = 'Démarrage impossible : ' + (e && e.message ? e.message : e);
+  const s = document.getElementById('splash'); const sm = s && (s.querySelector('.m') || s); if (sm) sm.textContent = 'Démarrage impossible : ' + (e && e.message ? e.message : e);
 });
 window.__tvp1 = { app, player, diag, nav }; // accès aux mesures pour les tests automatisés

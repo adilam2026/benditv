@@ -1,16 +1,15 @@
 import { el } from '../../core/util.js';
 import { app, registerScreen } from '../app.js';
 import { nav } from '../nav.js';
-import { icon } from '../icons.js';
-import { brand, clock, sidebar } from '../components.js';
+import { badge } from '../icons.js';
+import { logoTopLeft, clock, gbtn, sidebar, hints, pill } from '../components.js';
 import { livePane } from '../panes/live.js';
 import { vodPane } from '../panes/vod.js';
 import { homePane, searchPane, favPane } from '../panes/home.js';
 import { settingsPane } from '../panes/settings.js';
-import { expiryOf } from '../../data/sources.js';
-import { fmtDate } from '../../core/util.js';
+import { favorites } from '../../data/library.js';
 import { isExpired } from '../../data/license.js';
-// Mode Avancé (menu fixe à gauche + rubriques) et mode Simplifié (quatre grandes tuiles).
+// Mode Avancé (menu fixe à gauche + rubriques) et mode Simplifié (quatre grandes rubriques, rien d'autre).
 
 function makePane(id, ctx) {
   if (id === 'home') return homePane(ctx);
@@ -20,6 +19,17 @@ function makePane(id, ctx) {
   if (id === 'search') return searchPane(ctx);
   if (id === 'fav') return favPane(ctx);
   return settingsPane(ctx);
+}
+const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+
+/** Guide TV depuis le menu : toutes les chaînes de la playlist, à partir de la dernière regardée. */
+async function openGuide() {
+  const src = app.source; if (!src) return;
+  const cat = app.catalog(src);
+  try { await cat.loadLive(); } catch (e) { app.toast(e.message || 'Chaînes indisponibles.', 2500); return; }
+  const chans = cat.channelsOf('*');
+  if (!chans.length) { app.toast('Aucune chaîne dans cette playlist.', 2500); return; }
+  app.go('guide', { src, channels: chans, index: 0 });
 }
 
 /**
@@ -31,8 +41,8 @@ registerScreen('advanced', () => {
   const root = el('div', { class: 'screen' });
   const content = el('div', { class: 'content' });
   const panes = {}; let cur = null;
-  const ctx = { full: false, open: (id) => show(id, true), toMenu: () => toMenu() };
-  const side = sidebar((id, ok) => { if (ok) show(id, true); });
+  const ctx = { full: false, open: (id) => (id === 'guide' ? openGuide() : show(id, true)), toMenu: () => toMenu() };
+  const side = sidebar((id, ok) => { if (!ok) return; if (id === 'guide') openGuide(); else show(id, true); });
   side.setSource(app.source);
   root.appendChild(side.el); root.appendChild(content);
   const offSrc = app.on('source', () => { Object.keys(panes).forEach((k) => { if (panes[k].destroy) panes[k].destroy(); panes[k].el.remove(); }); Object.keys(panes).forEach((k) => delete panes[k]); side.setSource(app.source); const id = cur; cur = null; show(id || 'home', false); });
@@ -55,6 +65,7 @@ registerScreen('advanced', () => {
     enter(back, last) {
       side.setSource(app.source);
       if (!cur) { show('home', false); nav.focus(side.items.home); show('home', true); return; }
+      if (last && side.el.contains(last)) { nav.focus(side.items[cur]); return; }
       const p = panes[cur];
       if (back && p && p.enter) p.enter(true, last);
       else if (last && root.contains(last)) nav.focus(last);
@@ -64,7 +75,7 @@ registerScreen('advanced', () => {
     key(a, k) {
       const inMenu = nav.cur && side.el.contains(nav.cur);
       if (inMenu) {
-        if (a === 'RIGHT' || a === 'OK') { const id = Object.keys(side.items).find((x) => side.items[x] === nav.cur); show(id, true); return true; }
+        if (a === 'RIGHT' || a === 'OK') { const id = Object.keys(side.items).find((x) => side.items[x] === nav.cur); if (id === 'guide') { if (a === 'OK') openGuide(); return true; } show(id, true); return true; }
         if (a === 'BACK') { if (cur !== 'home') { show('home', false); nav.focus(side.items.home); return true; } return false; }
         return false;
       }
@@ -72,40 +83,69 @@ registerScreen('advanced', () => {
       if (p && p.key && p.key(a, k)) return true;
       if (a === 'BACK') { toMenu(); return true; }
       if (a === 'LEFT') { if (!nav.move('LEFT') || side.el.contains(nav.cur)) toMenu(); return true; }
+      if (a === 'GUIDE') { openGuide(); return true; }
       return false;
     },
   };
 });
 
-/** Mode Simplifié : TV en direct (focus au départ), Films, Séries, Recherche ; petit bouton Réglages à part. */
+/** Mode Simplifié : quatre grandes rubriques (TV en direct au départ). Recherche et Réglages en haut à droite. */
 registerScreen('simple', () => {
   if (isExpired()) return expiredRedirect();
   const root = el('div', { class: 'screen' });
-  const head = el('div', { class: 'simple-head' }); head.appendChild(brand()); const clk = clock(); head.appendChild(clk); root.appendChild(head);
+  root.appendChild(logoTopLeft());
+  const top = el('div', { 'data-zone': 'top', style: { display: 'flex', gap: '13.5px' } });
+  const sB = gbtn('search', () => app.go('pane', { rubric: 'search' }), true);
+  const gB = gbtn('gear', () => app.go('pane', { rubric: 'settings' }), true);
+  top.appendChild(sB); top.appendChild(gB);
+  const clk = clock([top]); root.appendChild(clk);
   const tiles = el('div', { class: 'tiles', 'data-zone': 'tiles' });
-  [['live', 'tv', 'TV en direct'], ['movie', 'film', 'Films'], ['series', 'layers', 'Séries'], ['search', 'search', 'Recherche']].forEach(([id, ic, label], i) => {
-    const t = el('div', { class: 'tile f' + (i === 0 ? ' default' : ''), html: icon(ic) + '<span></span>' }); t.lastChild.textContent = label;
+  const T = [['live', 'direct', 'TV en direct'], ['movie', 'films', 'Films'], ['series', 'series', 'Séries'], ['fav', 'favoris', 'Favoris']];
+  const subs = {};
+  T.forEach(([id, b, label], i) => {
+    const t = el('div', { class: 'tile f' + (i === 0 ? ' default' : ''), html: badge(b) + '<b></b><small></small>' });
+    t.querySelector('b').textContent = label; subs[id] = t.querySelector('small');
+    if (id === 'live') t.appendChild(pill('EN DIRECT', 'live'));
     t.__ok = () => app.go('pane', { rubric: id }); tiles.appendChild(t);
   });
   root.appendChild(tiles);
-  const foot = el('div', { class: 'simple-foot' });
-  const info = el('div', { class: 'small sec' }); foot.appendChild(info);
-  const set = el('div', { class: 'btn f', html: icon('gear') + '<span>Réglages</span>' }); set.__ok = () => app.go('pane', { rubric: 'settings' }); foot.appendChild(set);
-  root.appendChild(foot);
-  const drawInfo = () => { const s = app.source; const e = expiryOf(s); info.textContent = s ? s.name + (e ? ' · ' + (e < Date.now() ? 'expirée le ' : 'exp. : ') + fmtDate(e) : '') : ''; };
+  root.appendChild(hints([['◀ ▶', 'Choisir'], ['OK', 'Ouvrir']]));
+  let gen = 0;
+  async function drawCounts() {
+    const src = app.source; const g = ++gen; if (!src) return;
+    const fv = favorites(src.id);
+    const fl = fv.filter((x) => x.kind === 'live').length, fo = fv.length - fl;
+    subs.fav.textContent = fv.length ? [fl ? fl + (fl > 1 ? ' chaînes' : ' chaîne') : '', fo ? fo + (fo > 1 ? ' films et séries' : ' film ou série') : ''].filter(Boolean).join(', ') : 'Vos chaînes et films préférés';
+    subs.movie.textContent = 'Par catégorie'; subs.series.textContent = 'Saisons et épisodes';
+    const cat = app.catalog(src);
+    try {
+      await cat.loadLive(); if (g !== gen) return;
+      const n = cat.live ? cat.live.channels.length : 0; subs.live.textContent = n ? nf(n) + (n > 1 ? ' chaînes' : ' chaîne') : 'Aucune chaîne';
+      if (cat.live && cat.live.m3uVod) {
+        const cnt = (k) => { const v = cat.live.m3uVod[k]; let s = 0; Object.keys(v.items).forEach((c) => { s += v.items[c].length; }); return s; };
+        const m = cnt('movies'), s = cnt('series');
+        if (m) subs.movie.textContent = nf(m) + (m > 1 ? ' films' : ' film');
+        if (s) subs.series.textContent = nf(s) + (s > 1 ? ' séries' : ' série');
+      }
+    } catch (e) { if (g === gen) subs.live.textContent = 'Chaînes indisponibles'; }
+  }
   return {
     el: root,
-    enter(back, last) { drawInfo(); if (last && root.contains(last)) nav.focus(last); else nav.focus(tiles.firstChild); },
-    destroy() { if (clk.__stop) clk.__stop(); },
-    key(a) { if (a === 'DOWN' && nav.cur && tiles.contains(nav.cur)) { nav.focus(set); return true; } if (a === 'UP' && nav.cur === set) { nav.focus(tiles.lastChild); return true; } return false; },
+    enter(back, last) { drawCounts(); if (last && root.contains(last)) nav.focus(last); else nav.focus(tiles.firstChild); },
+    destroy() { gen++; if (clk.__stop) clk.__stop(); },
+    key(a) {
+      if (a === 'UP' && nav.cur && tiles.contains(nav.cur)) { nav.focus(sB); return true; }
+      if (a === 'DOWN' && nav.cur && top.contains(nav.cur)) { nav.focus(tiles.querySelector('.default') || tiles.firstChild); return true; }
+      return false;
+    },
   };
 });
 
-/** Une rubrique en plein écran (mode Simplifié) : Retour revient aux tuiles. */
+/** Une rubrique en plein écran (mode Simplifié) : Retour revient aux quatre rubriques. */
 registerScreen('pane', (p) => {
   const root = el('div', { class: 'screen' });
-  const content = el('div', { class: 'content full', style: { left: '0' } }); root.appendChild(content);
-  const pane = makePane(p.rubric, { full: true, open: (id) => app.replace('pane', { rubric: id }), toMenu: () => app.back() });
+  const content = el('div', { class: 'content full' }); root.appendChild(content);
+  const pane = makePane(p.rubric, { full: true, open: (id) => (id === 'guide' ? openGuide() : app.replace('pane', { rubric: id })), toMenu: () => app.back() });
   content.appendChild(pane.el);
   return {
     el: root,

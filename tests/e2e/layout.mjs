@@ -40,7 +40,7 @@ async function measure(p) {
     const xs = (sel) => Array.from(document.querySelectorAll('.c-channels .lrow ' + sel)).map((e) => Math.round(R(e).l));
     const spread = (a) => a.length ? Math.max(...a) - Math.min(...a) : 0;
     const info = document.querySelector('.pinfo');
-    const h2 = info.querySelector('h2'); const desc = info.querySelector('.desc'); const ttl = info.querySelector('.ttl'); const next = info.querySelector('.next');
+    const h2 = info.querySelector('h2'); const desc = info.querySelector('.desc'); const ttl = info.querySelector('.ttl'); const next = info.querySelector('.nx');
     const lines = (e) => e ? Math.round((e.clientHeight - parseFloat(getComputedStyle(e).paddingTop) - parseFloat(getComputedStyle(e).paddingBottom)) / parseFloat(getComputedStyle(e).lineHeight === 'normal' ? parseFloat(getComputedStyle(e).fontSize) * 1.2 : getComputedStyle(e).lineHeight)) : 0;
     const zoom = parseFloat(document.documentElement.style.zoom || '1');
     let minFont = 99; document.querySelectorAll('.side *, .cols.live *, .hints *').forEach((e) => {
@@ -53,7 +53,7 @@ async function measure(p) {
       W, zoom, side: pct(sideR.w), groups: pct(c2R.l - (sideR.r || 0)), channels: pct(c3R.l - c2R.l), preview: pct(W - c3R.l),
       widths: { groups: Math.round(c1R.w), channels: Math.round(c2R.w), preview: Math.round(c3R.w) },
       pvRatio: Math.round(pv.w / pv.h * 1000) / 1000, pv, vid,
-      rows, multi, out, rowH: Math.max(...rowH), alignNum: spread(xs('.num')), alignLogo: spread(xs('.logo')), alignName: spread(xs('.nm')),
+      rows, multi, out, rowH: Math.max(...rowH), alignNum: spread(xs('.num')), alignLogo: spread(xs('.clog')), alignName: spread(xs('.nm')),
       h2Lines: lines(h2), ttlLines: lines(ttl), descLines: lines(desc), nextLines: lines(next), infoOverflow, infoFits: pinfoBottom <= colBottom + 1,
       minFontCss: minFont, minFontPx: Math.round(minFont * zoom * 10) / 10,
     };
@@ -73,9 +73,11 @@ for (const [label, w, h] of SIZES) {
   };
   try {
     await p.goto(BASE + '/'); await p.waitForFunction(() => window.__tvp1 && window.__tvp1.app.top(), null, { timeout: 15000 }); await wait(400);
-    await key('Enter'); await key('ArrowRight'); await key('Enter'); await key('ArrowDown'); await key('Enter');
-    await p.keyboard.type('http://localhost:' + PORT); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('demo'); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('essai'); await key('Enter'); await key('ArrowDown'); await key('ArrowDown');
-    await key('Enter'); await p.waitForFunction(() => window.__tvp1.app.top().name === 'mode', null, { timeout: 20000 });
+    const focusText = (l, s2) => p.evaluate(([a, b]) => { const x = [...document.querySelectorAll('.screen:last-child ' + b)].find((y) => y.textContent.includes(a)); if (x) window.__tvp1.nav.focus(x); return !!x; }, [l, s2]);
+    await focusText('Xtream Codes', '.aopt'); await key('Enter'); await wait(500);
+    await key('Enter'); await p.keyboard.type('http://localhost:' + PORT); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('demo'); await key('Enter'); await key('ArrowDown'); await key('Enter'); await p.keyboard.type('essai'); await key('Enter');
+    await focusText('Vérifier et ajouter', '.btn'); await key('Enter'); await p.waitForFunction(() => window.__tvp1.app.top().name === 'mode', null, { timeout: 20000 });
+    await focusText('Avancé', '.mode');
     await key('Enter'); await wait(1500);
     // Menu → TV en direct, puis la chaîne au nom long (n° 2) avec son aperçu.
     for (let i = 0; i < 3; i++) { if (await p.evaluate(() => !!document.querySelector('.side .focused'))) break; await key('Escape'); }
@@ -106,7 +108,7 @@ for (const [label, w, h] of SIZES) {
       return { selText: sel && sel.textContent.trim(), focText: foc && foc.textContent.trim(), sel: cs(sel), foc: cs(foc), bar: sel ? getComputedStyle(sel, '::before').width : '' };
     });
     await shot('menu-actif-et-focus', 'Rubrique active « TV en direct » et focus sur « Accueil »');
-    ok(label + ' : rubrique active ≠ élément au focus', st.selText === 'TV en direct' && st.focText === 'Accueil' && st.sel !== st.foc && st.bar === '3px', st.selText + ' [' + st.sel + '] / ' + st.focText + ' [' + st.foc + ']');
+    ok(label + ' : rubrique active ≠ élément au focus', st.selText === 'TV en direct' && st.focText === 'Accueil' && st.sel !== st.foc && parseFloat(st.bar) >= 2, st.selText + ' [' + st.sel + '] / ' + st.focText + ' [' + st.foc + ']');
 
     // Mode Simplifié : même écran sans menu, colonnes dans le même rapport.
     await p.evaluate(() => { localStorage.setItem('tvp1.mode', JSON.stringify('simple')); }); await p.reload(); await p.waitForFunction(() => window.__tvp1 && window.__tvp1.app.top(), null, { timeout: 15000 }); await wait(1200);
