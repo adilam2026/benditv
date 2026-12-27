@@ -30,8 +30,8 @@ android {
         // Google Play : les nouvelles applis pour téléphone doivent viser Android 16 (API 36) depuis le 31/08/2026.
         targetSdk = 36
         // Le test de mise à jour sur émulateur compile deux numéros de version successifs.
-        versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 20
-        versionName = "4.0.3"
+        versionCode = (project.findProperty("benditvVersionCode") as String?)?.toIntOrNull() ?: 21
+        versionName = "4.0.4"
         // Lecteur VLC de secours : seules les architectures ARM des box et téléphones (APK plus léger).
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

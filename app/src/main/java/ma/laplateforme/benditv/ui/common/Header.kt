@@ -91,6 +91,13 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         })
     }
     private val settings: View
+    /** Mode Simplifié : détail sous le nom de la rubrique (catégorie ouverte, nombre de titres). */
+    val subtitle = TextView(activity).apply {
+        setTextColor(Ui.color(activity, R.color.text_dim))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 15f else 13f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
 
     /** Entrées de navigation de l'en-tête ou du menu (vide sur téléphone, où la barre du bas les porte). */
     val tabs = mutableListOf<View>()
@@ -183,27 +190,42 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             view.orientation = LinearLayout.HORIZONTAL
             view.gravity = Gravity.CENTER_VERTICAL
             val h = if (tv) 48 else 16
-            view.setPadding(Ui.dp(a, h), Ui.dp(a, if (tv) 14 else 10), Ui.dp(a, h), Ui.dp(a, 6))
-            view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 32)))
-            val size = Ui.dp(a, 36)
+            val size = Ui.dp(a, if (tv) 40 else 36)
             if (simple && current != Nav.Tab.SETTINGS) {
-                // Mode Simplifié : nom de la rubrique, pas d'onglets (Retour ramène aux quatre tuiles).
+                // Mode Simplifié (maquettes premium validées le 27/12) : Retour, nom de la rubrique et
+                // détail (catégorie, nombre), puis Recherche. Ni logo, ni onglets, ni bouton Accueil.
+                view.setPadding(Ui.dp(a, if (tv) 32 else 12), Ui.dp(a, if (tv) 18 else 10), Ui.dp(a, h), Ui.dp(a, if (tv) 8 else 6))
+                view.addView(roundButton(R.drawable.ic_back, "Retour aux rubriques", false) {
+                    (a as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher?.onBackPressed() ?: a.finish()
+                }.apply { tag = "simple_back"; background = ContextCompat.getDrawable(a, R.drawable.bg_header_chip) }, LinearLayout.LayoutParams(size, size))
                 view.addView(TextView(a).apply {
                     text = current.railLabel
-                    setTextColor(Ui.color(a, R.color.text_dim))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 17f else 15f)
-                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Ui.color(a, R.color.text))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 22f else 20f)
+                    setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
+                    maxLines = 1
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = Ui.dp(a, 18)
+                    marginStart = Ui.dp(a, 14)
                 })
+                view.addView(subtitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = Ui.dp(a, 12)
+                })
+                settings = roundButton(R.drawable.ic_nav_search, "Recherche", false) {
+                    a.startActivity(Intent(a, ma.laplateforme.benditv.ui.vod.SearchActivity::class.java))
+                }.apply { tag = "simple_header_search"; background = ContextCompat.getDrawable(a, R.drawable.bg_header_chip) }
+                if (current == Nav.Tab.SEARCH) settings.visibility = View.GONE
+                view.addView(settings, LinearLayout.LayoutParams(size, size))
+            } else {
+                view.setPadding(Ui.dp(a, h), Ui.dp(a, if (tv) 14 else 10), Ui.dp(a, h), Ui.dp(a, 6))
+                view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 32)))
+                view.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
+                view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 36)))
+                settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
+                    if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
+                }
+                if (tv) { tabViews[Nav.Tab.SETTINGS] = settings; tabs += settings }
+                view.addView(settings, LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)).apply { marginStart = Ui.dp(a, 6) })
             }
-            view.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-            view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size))
-            settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
-                if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
-            }
-            if (tv) { tabViews[Nav.Tab.SETTINGS] = settings; tabs += settings }
-            view.addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(a, 6) })
         }
     }
 

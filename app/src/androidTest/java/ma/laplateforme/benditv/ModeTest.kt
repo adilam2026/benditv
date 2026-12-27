@@ -161,7 +161,7 @@ class ModeTest {
         focusOk("TV en direct au focus", "simple_live")
         var tiles = 0
         instr.runOnMainSync {
-            for (m in listOf("simple_live", "simple_movies", "simple_series", "simple_search")) {
+            for (m in listOf("simple_live", "simple_movies", "simple_series", "simple_favorites")) {
                 if (menu.window.decorView.findViewWithTag<View>(m) != null) tiles++
             }
         }
@@ -183,8 +183,20 @@ class ModeTest {
         focusOk("▶ : Films", "simple_movies")
         t = SystemClock.uptimeMillis()
         press("simple_movies", 0)
-        waitTop(MoviesActivity::class.java)
+        val films = waitTop(MoviesActivity::class.java)
         log("Films ouverts en ${SystemClock.uptimeMillis() - t} ms")
+        // Simplifié : catégories puis liste, sans filtres, tri ni accueil « derniers ajouts ».
+        instr.runOnMainSync {
+            val root = films.window.decorView
+            val found = ArrayList<View>()
+            root.findViewsWithText(found, "Filtres", View.FIND_VIEWS_WITH_TEXT)
+            assertTrue("pas de bouton Filtres en Simplifié", found.none { it.isShown })
+            found.clear()
+            root.findViewsWithText(found, "Tri :", View.FIND_VIEWS_WITH_TEXT)
+            assertTrue("pas de bouton Tri en Simplifié", found.none { it.isShown })
+            if (tv) assertNotNull("colonne des catégories", root.findViewWithTag<View>("simple_categories"))
+            assertNotNull("barre Simplifié (retour)", root.findViewWithTag<View>("simple_back"))
+        }
         shot("04-simplifie-films", 1500)
         key(KeyEvent.KEYCODE_BACK, 600)
         waitTop(SimpleMenuActivity::class.java)

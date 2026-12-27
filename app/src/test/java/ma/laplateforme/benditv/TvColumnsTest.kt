@@ -44,4 +44,17 @@ class TvColumnsTest {
         val w = TvColumns.compute(960, 2f) // 480 dp : configuration irréaliste, l'ordre doit tenir
         assertTrue(w.bouquets > 0 && w.channels > w.bouquets && w.preview >= w.channels)
     }
+
+    @Test
+    fun simplifieSansMenuOccupeTouteLaLargeur() {
+        for ((px, density) in listOf(1280 to 1.333f, 1920 to 2f, 3840 to 4f)) {
+            val w = TvColumns.compute(px, density, withMenu = false)
+            assertEquals(0, w.menu)
+            val outer = (TvColumns.OUTER_DP * density).toInt()
+            val gap = (TvColumns.GAP_DP * density).toInt()
+            val used = w.bouquets + w.channels + w.preview + 2 * outer + 2 * gap
+            assertTrue("$px : $used px utilisés", kotlin.math.abs(used - px) <= 3)
+            assertTrue("aperçu le plus large", w.preview >= w.channels && w.channels >= w.bouquets)
+        }
+    }
 }

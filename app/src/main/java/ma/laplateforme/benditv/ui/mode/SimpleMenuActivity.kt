@@ -12,12 +12,16 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
 import ma.laplateforme.benditv.simple.AppMode
 import ma.laplateforme.benditv.simple.SimpleMode
+import ma.laplateforme.benditv.ui.brand.BadgeView
 import ma.laplateforme.benditv.ui.brand.LogoView
+import ma.laplateforme.benditv.ui.brand.Tiles
+import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.home.HomeActivity
 import ma.laplateforme.benditv.ui.main.MainActivity
@@ -32,7 +36,8 @@ import ma.laplateforme.benditv.ui.vod.SeriesActivity
 import ma.laplateforme.benditv.util.Device
 
 /**
- * Mode Simplifié (cahier § 5) : quatre grandes tuiles TV en direct, Films, Séries, Recherche.
+ * Mode Simplifié (maquettes premium validées le 27/12) : quatre grandes tuiles TV en direct, Films,
+ * Séries, Favoris, avec pastilles pleines et nombre d'éléments. Recherche et Réglages en haut à droite.
  * Pas d'accueil éditorial, pas de bannière ni de rangées. TV en direct au focus initial.
  * Retour depuis une rubrique revient ici ; Retour ici quitte l'appli.
  * Réglages par un petit bouton à part, qui ne fait pas partie des tuiles.
@@ -44,6 +49,7 @@ class SimpleMenuActivity : AppCompatActivity() {
     private var lastFocus: String? = null
     private var tv = false
     private var playlistsBtn: View? = null
+    private var rubrics: List<Tiles.Rubric> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,11 +65,14 @@ class SimpleMenuActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(side, Ui.dp(this@SimpleMenuActivity, if (tv) 24 else 14), side, 0)
         }
-        top.addView(LogoView(this, withWordmark = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30)))
+        top.addView(LogoView(this, withWordmark = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, if (tv) 36 else 30)))
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(smallButton(R.drawable.ic_list, "Playlists") {
             startActivity(Intent(this, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
         }.apply { tag = "simple_playlists"; visibility = View.GONE }.also { playlistsBtn = it }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)).apply { marginEnd = Ui.dp(this@SimpleMenuActivity, 8) })
+        top.addView(smallButton(R.drawable.ic_nav_search, "Recherche") {
+            startActivity(Intent(this, SearchActivity::class.java))
+        }.apply { tag = "simple_search" }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)).apply { marginEnd = Ui.dp(this@SimpleMenuActivity, 8) })
         top.addView(smallButton(R.drawable.ic_settings, "Réglages et changement de mode") {
             startActivity(Intent(this, SettingsActivity::class.java))
         }.apply { tag = "simple_settings" }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
@@ -112,39 +121,32 @@ class SimpleMenuActivity : AppCompatActivity() {
 
     private fun showTiles() {
         val c = this
-        val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        column.addView(Ui.title(c, "Que souhaitez-vous regarder ?", if (tv) 26f else 22f).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, Ui.dp(c, if (tv) 28 else 18))
-        })
         val tiles = listOf(
-            Tile("simple_live", R.drawable.ic_nav_live, "TV en direct", MainActivity::class.java),
-            Tile("simple_movies", R.drawable.ic_nav_movies, "Films", MoviesActivity::class.java),
-            Tile("simple_series", R.drawable.ic_nav_series, "Séries", SeriesActivity::class.java),
-            Tile("simple_search", R.drawable.ic_nav_search, "Recherche", SearchActivity::class.java),
+            Tiles.Rubric(c, BadgeView.Kind.LIVE, "TV en direct", tv, live = true) { startActivity(Intent(c, MainActivity::class.java)) }.apply { tag = "simple_live" },
+            Tiles.Rubric(c, BadgeView.Kind.MOVIES, "Films", tv, live = false) { startActivity(Intent(c, MoviesActivity::class.java)) }.apply { tag = "simple_movies" },
+            Tiles.Rubric(c, BadgeView.Kind.SERIES, "Séries", tv, live = false) { startActivity(Intent(c, SeriesActivity::class.java)) }.apply { tag = "simple_series" },
+            Tiles.Rubric(c, BadgeView.Kind.FAVORITES, "Favoris", tv, live = false) { Nav.openFavorites(c) }.apply { tag = "simple_favorites" },
         )
-        val views = tiles.map { t ->
-            ModeChoiceActivity.card(c, tv = true, icon = t.icon, title = t.label, subtitle = null, current = false) {
-                startActivity(Intent(c, t.target))
-            }.apply { tag = t.tag }
-        }
+        rubrics = tiles
+        val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
         if (tv) {
-            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            views.forEach { v ->
-                row.addView(v, LinearLayout.LayoutParams(Ui.dp(c, 196), Ui.dp(c, 172)).apply {
-                    marginStart = Ui.dp(c, 10); marginEnd = Ui.dp(c, 10)
+            // Maquette validée : quatre grandes tuiles verticales, centrées, sans titre ni bannière.
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
+            tiles.forEach { v ->
+                row.addView(v, LinearLayout.LayoutParams(Ui.dp(c, 192), Ui.dp(c, 250)).apply {
+                    marginStart = Ui.dp(c, 11); marginEnd = Ui.dp(c, 11)
                 })
             }
             column.addView(row)
-            column.addView(Ui.text(c, "OK pour ouvrir", 13f, R.color.text_faint).apply {
+            column.addView(Ui.text(c, "◀ ▶ choisir   ·   OK ouvrir", 13f, R.color.text_faint).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(c, 24), 0, 0)
+                setPadding(0, Ui.dp(c, 34), 0, 0)
             })
         } else {
-            for (pair in views.chunked(2)) {
+            for (pair in tiles.chunked(2)) {
                 val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
                 pair.forEach { v ->
-                    row.addView(v, LinearLayout.LayoutParams(0, Ui.dp(c, 150), 1f).apply {
+                    row.addView(v, LinearLayout.LayoutParams(0, Ui.dp(c, 168), 1f).apply {
                         setMargins(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6))
                     })
                 }
@@ -152,11 +154,33 @@ class SimpleMenuActivity : AppCompatActivity() {
             }
         }
         val side = Ui.dp(c, if (tv) 48 else 10)
-        body.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
-            setMargins(side, 0, side, Ui.dp(c, 24))
+        body.clipChildren = false
+        body.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, if (tv) Gravity.CENTER else Gravity.TOP).apply {
+            setMargins(side, if (tv) 0 else Ui.dp(c, 12), side, Ui.dp(c, if (tv) 40 else 16))
         })
-        val target = lastFocus?.let { t -> views.firstOrNull { it.tag == t } } ?: views.first()
+        val target = lastFocus?.let { t -> tiles.firstOrNull { it.tag == t } } ?: tiles.first()
         target.post { target.requestFocus() }
+        loadCounts()
+    }
+
+    /** Nombre de chaînes, films, séries et favoris de la playlist active, sous chaque tuile. */
+    private fun loadCounts() = lifecycleScope.launch {
+        val app = ZapApp.get(this@SimpleMenuActivity)
+        val sources = app.catalog.allSources()
+        val s = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.firstOrNull() ?: return@launch
+        val favs = runCatching { app.catalog.observeFavoriteKeys(s.id).first().size }.getOrDefault(0)
+        val r = rubrics
+        if (r.size < 4) return@launch
+        r[0].count.text = plural(s.channelCount, "chaîne", "chaînes")
+        r[1].count.text = plural(s.movieCount, "film", "films")
+        r[2].count.text = plural(s.seriesCount, "série", "séries")
+        r[3].count.text = if (favs == 0) "Aucun favori" else plural(favs, "favori", "favoris")
+    }
+
+    private fun plural(n: Int, one: String, many: String): String {
+        if (n <= 0) return ""
+        val v = String.format(java.util.Locale.FRANCE, "%,d", n).replace('\u202F', ' ').replace('\u00A0', ' ')
+        return "$v ${if (n == 1) one else many}"
     }
 
     private fun showWelcome() {

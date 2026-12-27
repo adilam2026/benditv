@@ -468,7 +468,8 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private suspend fun loadSuggestions(s: SourceEntity, v: VodEntity) {
-        if (v.category.isBlank()) { suggestBox.visibility = View.GONE; return }
+        // Mode Simplifié : la fiche s'arrête au film ou à la série, sans recommandations.
+        if (v.category.isBlank() || ma.laplateforme.benditv.simple.AppMode.isSimple(this)) { suggestBox.visibility = View.GONE; return }
         val rows = app.vod.browse(s, VodRepository.Query(kind = v.kind, category = v.category), 0, 24)
             .filter { it.id != v.id && (v.groupKey.isEmpty() || it.groupKey != v.groupKey) }
             .take(16)

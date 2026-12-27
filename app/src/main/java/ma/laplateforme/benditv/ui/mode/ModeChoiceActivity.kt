@@ -2,7 +2,6 @@ package ma.laplateforme.benditv.ui.mode
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
@@ -10,7 +9,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -20,13 +18,15 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.simple.AppMode
 import ma.laplateforme.benditv.simple.SimpleMode
 import ma.laplateforme.benditv.ui.brand.LogoView
+import ma.laplateforme.benditv.ui.brand.Tiles
 import ma.laplateforme.benditv.ui.common.Ui
 import ma.laplateforme.benditv.ui.home.HomeActivity
 import ma.laplateforme.benditv.ui.simple.SimpleSettingsActivity
 import ma.laplateforme.benditv.util.Device
 
 /**
- * Choix de l'interface (cahier TVPlayer One, § 3) : exactement trois grandes cartes, OK choisit.
+ * Choix de l'interface (cahier TVPlayer One, § 3 ; maquette validée le 27/12/2026) : trois grandes
+ * cartes illustrées, OK choisit.
  * Aucun bouton « Continuer », aucune affiche ni texte commercial.
  * Affiché au premier lancement configuré, une fois après la mise à jour depuis la 3.x, et par
  * Réglages > Changer de mode.
@@ -51,37 +51,40 @@ class ModeChoiceActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        column.addView(Ui.title(this, "Choisissez votre interface", if (tv) 28f else 24f).apply { gravity = Gravity.CENTER })
-        column.addView(Ui.text(this, "Vous pourrez la changer à tout moment dans les réglages.", 14f, R.color.text_dim).apply {
+        column.addView(Ui.title(this, "Comment voulez-vous regarder la TV ?", if (tv) 30f else 23f).apply { gravity = Gravity.CENTER })
+        column.addView(Ui.text(this, "Vous pourrez changer à tout moment dans Réglages.", if (tv) 16f else 14f, R.color.text_dim).apply {
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@ModeChoiceActivity, 6), 0, Ui.dp(this@ModeChoiceActivity, if (tv) 32 else 22))
+            setPadding(0, Ui.dp(this@ModeChoiceActivity, 6), 0, Ui.dp(this@ModeChoiceActivity, if (tv) 30 else 20))
         })
 
         val cards = LinearLayout(this).apply {
             orientation = if (tv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
+        data class Entry(val mode: AppMode.Mode, val title: String, val text: String, val art: () -> View)
         val entries = listOf(
-            Triple(AppMode.Mode.SIMPLE, R.drawable.ic_mode_simple, "Simplifié" to "Accès rapide aux rubriques"),
-            Triple(AppMode.Mode.ADVANCED, R.drawable.ic_mode_advanced, "Avancé" to "Bibliothèque et accueil cinéma"),
-            Triple(AppMode.Mode.RECEIVER, R.drawable.ic_tv, "Récepteur" to "Direct et chaînes favorites"),
-        ).filter { tv || it.first != AppMode.Mode.RECEIVER } // le Récepteur est une expérience TV (télécommande)
+            Entry(AppMode.Mode.SIMPLE, "Simplifié", "Quatre grandes rubriques, sans détour. Idéal pour toute la famille.") {
+                ModeArt.simple(this, if (tv) 46 else 26)
+            },
+            Entry(AppMode.Mode.ADVANCED, "Avancé", "Accueil cinéma, menu fixe, guide TV et recherche complète.") { ModeArt.advanced(this) },
+            Entry(AppMode.Mode.RECEIVER, "Récepteur", "La TV démarre seule, en plein écran. Zapping comme un décodeur.") { ModeArt.receiver(this, tv) },
+        ).filter { tv || it.mode != AppMode.Mode.RECEIVER } // le Récepteur est une expérience TV (télécommande)
         var focusView: View? = null
-        for ((mode, icon, texts) in entries) {
-            val card = card(this, tv, icon, texts.first, texts.second, mode == current) { choose(mode) }
-            card.tag = "mode_${mode.name.lowercase()}"
-            val lp = if (tv) LinearLayout.LayoutParams(Ui.dp(this, 232), Ui.dp(this, 200)).apply {
-                marginStart = Ui.dp(this@ModeChoiceActivity, 12); marginEnd = Ui.dp(this@ModeChoiceActivity, 12)
-            } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 112)).apply {
+        for (e in entries) {
+            val card = card(this, tv, e.art(), e.title, e.text, e.mode == current, recommended = e.mode == AppMode.Mode.SIMPLE) { choose(e.mode) }
+            card.tag = "mode_${e.mode.name.lowercase()}"
+            val lp = if (tv) LinearLayout.LayoutParams(Ui.dp(this, 250), Ui.dp(this, 300)).apply {
+                marginStart = Ui.dp(this@ModeChoiceActivity, 13); marginEnd = Ui.dp(this@ModeChoiceActivity, 13)
+            } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = Ui.dp(this@ModeChoiceActivity, 12)
             }
             cards.addView(card, lp)
-            if (focusView == null || mode == current) focusView = card
+            if (focusView == null || e.mode == current) focusView = card
         }
         column.addView(cards, LinearLayout.LayoutParams(
             if (tv) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
-        if (tv) column.addView(Ui.text(this, "Flèches pour sélectionner  ·  OK pour valider", 13f, R.color.text_faint).apply {
+        if (tv) column.addView(Ui.text(this, "◀ ▶ parcourir  ·  OK choisir", 13f, R.color.text_faint).apply {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@ModeChoiceActivity, 28), 0, 0)
         })
@@ -130,55 +133,54 @@ class ModeChoiceActivity : AppCompatActivity() {
             c.startActivity(Intent(c, ModeChoiceActivity::class.java).putExtra(EXTRA_CHANGE, change))
         }
 
-        /** Grande carte ou tuile : icône, titre, sous-titre facultatif. Partagée avec le menu du mode Simplifié. */
-        fun card(c: Context, tv: Boolean, icon: Int, title: String, subtitle: String?, current: Boolean, onClick: () -> Unit): LinearLayout =
+        /**
+         * Carte de mode (maquette validée le 27/12/2026) : illustration, titre, description, mention
+         * « Recommandé » sur le Simplifié et « Mode actuel » quand il y a lieu.
+         */
+        fun card(c: Context, tv: Boolean, art: View, title: String, text: String, current: Boolean,
+                 recommended: Boolean, onClick: () -> Unit): LinearLayout =
             LinearLayout(c).apply {
                 orientation = if (tv) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                gravity = if (tv) Gravity.CENTER else Gravity.CENTER_VERTICAL
-                background = ContextCompat.getDrawable(c, R.drawable.bg_mode_card)
+                gravity = if (tv) Gravity.START else Gravity.CENTER_VERTICAL
+                background = Tiles.background(c, if (tv) 20 else 18)
                 isFocusable = true
                 isClickable = true
-                contentDescription = title + (subtitle?.let { ". $it" } ?: "") + if (current) ". Mode actuel" else ""
-                val p = Ui.dp(c, if (tv) 18 else 16)
+                contentDescription = "$title. $text" + (if (recommended) ". Recommandé" else "") + if (current) ". Mode actuel" else ""
+                val p = Ui.dp(c, if (tv) 20 else 14)
                 setPadding(p, p, p, p)
                 setOnClickListener { onClick() }
-                addView(ImageView(c).apply {
-                    setImageResource(icon)
-                    imageTintList = ColorStateList.valueOf(Ui.color(c, R.color.accent_2))
-                }, LinearLayout.LayoutParams(Ui.dp(c, if (tv) 56 else 40), Ui.dp(c, if (tv) 56 else 40)).apply {
-                    if (tv) bottomMargin = Ui.dp(c, 16) else marginEnd = Ui.dp(c, 16)
-                })
-                val texts = LinearLayout(c).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = if (tv) Gravity.CENTER_HORIZONTAL else Gravity.START
-                }
+                if (tv) addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 116)).apply {
+                    bottomMargin = Ui.dp(c, 18)
+                }) else addView(art, LinearLayout.LayoutParams(Ui.dp(c, 96), Ui.dp(c, 72)).apply { marginEnd = Ui.dp(c, 14) })
+                val texts = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
                 texts.addView(TextView(c).apply {
-                    text = title
+                    this.text = title
                     setTextColor(Ui.color(c, R.color.text))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 20f else 18f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 22f else 18f)
                     setTypeface(typeface, Typeface.BOLD)
-                    gravity = if (tv) Gravity.CENTER else Gravity.START
                 })
-                if (subtitle != null) texts.addView(TextView(c).apply {
-                    text = subtitle
-                    setTextColor(Ui.color(c, R.color.text_dim))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    gravity = if (tv) Gravity.CENTER else Gravity.START
-                    setPadding(0, Ui.dp(c, 4), 0, 0)
+                texts.addView(TextView(c).apply {
+                    this.text = text
+                    setTextColor(0xFFB9C6D4.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 13.5f else 13f)
+                    setLineSpacing(0f, 1.2f)
+                    setPadding(0, Ui.dp(c, 5), 0, 0)
                 })
-                if (current) texts.addView(TextView(c).apply {
-                    text = "Mode actuel"
-                    setTextColor(Ui.color(c, R.color.accent_2))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = if (tv) Gravity.CENTER else Gravity.START
-                    setPadding(0, Ui.dp(c, 6), 0, 0)
-                })
-                addView(texts)
-                // Léger agrandissement au focus (charte : 1,025 max, 90 ms).
-                setOnFocusChangeListener { v, has ->
-                    v.animate().scaleX(if (has) 1.025f else 1f).scaleY(if (has) 1.025f else 1f).setDuration(90).start()
+                val mark = when {
+                    current -> "Mode actuel" to Ui.color(c, R.color.accent_2)
+                    recommended -> "✓  Recommandé" to 0xFFE8B84A.toInt()
+                    else -> null
                 }
+                if (mark != null) texts.addView(TextView(c).apply {
+                    this.text = mark.first
+                    setTextColor(mark.second)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setPadding(0, Ui.dp(c, 8), 0, 0)
+                })
+                addView(texts, if (tv) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                Tiles.scaleOnFocus(this, if (tv) 1.05f else 1.02f)
             }
     }
 }

@@ -657,7 +657,7 @@ class MainActivity : AppCompatActivity() {
         val bouquetColumn = findViewById<View>(R.id.bouquetColumn) ?: return
         val root = findViewById<LinearLayout>(R.id.tvRoot) ?: return
         val dm = resources.displayMetrics
-        val w = ma.laplateforme.benditv.ui.common.TvColumns.compute(dm.widthPixels, dm.density)
+        val w = ma.laplateforme.benditv.ui.common.TvColumns.compute(dm.widthPixels, dm.density, withMenu = ma.laplateforme.benditv.ui.common.Nav.hasRail(this))
         val outerPx = Ui.dp(this, ma.laplateforme.benditv.ui.common.TvColumns.OUTER_DP)
         val gapPx = Ui.dp(this, ma.laplateforme.benditv.ui.common.TvColumns.GAP_DP)
         root.setPadding(outerPx, root.paddingTop, outerPx, root.paddingBottom)

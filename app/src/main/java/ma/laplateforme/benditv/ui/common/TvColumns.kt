@@ -29,9 +29,11 @@ object TvColumns {
      * aperçu = part − ½ gouttière − marge extérieure. Sur un écran trop étroit, une colonne sous
      * son minimum emprunte aux autres ; si même cela ne suffit pas, tout se réduit en proportion.
      */
-    fun compute(screenPx: Int, density: Float): Widths {
+    fun compute(screenPx: Int, density: Float, withMenu: Boolean = true): Widths {
         fun dp(v: Int) = (v * density).roundToInt()
-        val menu = menu(screenPx, density)
+        // Mode Simplifié : pas de menu latéral, les trois colonnes se partagent toute la largeur
+        // dans les mêmes proportions (23/30/32 ramenés à 100 %).
+        val menu = if (withMenu) menu(screenPx, density) else 0
         val rest = (screenPx - menu).coerceAtLeast(0)
         val outer = dp(OUTER_DP); val gap = dp(GAP_DP)
         val content = (rest - 2 * outer - 2 * gap).coerceAtLeast(0)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pictogramme des pastilles (maquettes premium validées le 27/12) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,2.4l2.95,6l6.6,0.95l-4.78,4.66l1.13,6.57L12,17.47L6.1,20.58l1.13,-6.57L2.45,9.35l6.6,-0.95z" android:fillColor="#FFFFFFFF"/>
+    <path android:pathData="M12,7.6l1.3,2.7l3,0.4l-2.15,2.1l0.5,2.95L12,14.35l-2.65,1.4l0.5,-2.95L7.7,10.7l3,-0.4z" android:fillColor="#FFB9781A"/>
+</vector>

@@ -12,8 +12,8 @@ import ma.laplateforme.benditv.R
 import kotlin.math.max
 
 /**
- * Signature TVPlayer One (charte du 27/12/2026) : pictogramme lecture bleu compact,
- * « TVPlayer » blanc et « One » bleu, pour fond sombre.
+ * Signature TVPlayer One (maquettes validées le 27/12/2026) : icône de l'application sans texte,
+ * « TVPlayer » blanc et « One » rouge (couleur du logo), pour fond sombre.
  * [withWordmark] à faux n'affiche que le symbole (icône).
  *
  * [progress] de 0 à 1 : le symbole apparaît, puis le lettrage se révèle de gauche à droite.
@@ -55,8 +55,8 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
             logo.draw(canvas)
             return
         }
-        // Pictogramme (environ 15 % gauche du dessin) en fondu, puis lettrage révélé.
-        val symbol = dw * 0.16f
+        // Pictogramme (environ 18 % gauche du dessin) en fondu, puis lettrage révélé.
+        val symbol = dw * 0.19f
         val a = (p / 0.35f).coerceIn(0f, 1f)
         val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
         canvas.save()
