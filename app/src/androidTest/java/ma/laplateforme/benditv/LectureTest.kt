@@ -76,13 +76,12 @@ class LectureTest {
 
     private fun setup(): Triple<ZapEngine, Probe, Stats> {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        instr.startActivitySync(Intent(ctx, DiagnosticActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val act = instr.startActivitySync(Intent(ctx, DiagnosticActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val ready = CountDownLatch(1)
         val probe = Probe()
         val stats = Stats()
         var engine: ZapEngine? = null
         instr.runOnMainSync {
-            val act = top()!!
             val sv = SurfaceView(act)
             sv.holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(h: SurfaceHolder) { ready.countDown() }
