@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Direct Android TV : bouquets (avec « Filtrer les bouquets ») à gauche, chaînes au centre, aperçu sous les bouquets. -->
+<!-- Direct Android TV : bouquets | chaînes | aperçu et guide. Largeurs calculées à l'exécution
+     (TvColumns : 23 / 30 / 32 % de l'écran, menu 15 %, minimums par colonne). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tvRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
     android:orientation="horizontal"
-    android:paddingStart="24dp"
-    android:paddingTop="12dp"
-    android:paddingEnd="24dp"
-    android:paddingBottom="27dp">
+    android:paddingStart="20dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="20dp">
 
     <LinearLayout
+        android:id="@+id/bouquetColumn"
         android:layout_width="@dimen/side_width"
         android:layout_height="match_parent"
-        android:layout_marginEnd="@dimen/pad_large"
+        android:layout_marginEnd="20dp"
         android:orientation="vertical">
 
         <FrameLayout
@@ -51,6 +54,7 @@
 </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/channelColumn"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1">
@@ -76,19 +80,19 @@
                     android:maxLines="1"
                     android:textDirection="anyRtl"
                     android:textColor="@color/text"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/groupInfo"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
+                    android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="@color/text_dim"
-                    android:textSize="@dimen/text_small" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <EditText
@@ -97,8 +101,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/search_hint"
-                android:textSize="15sp"
-                android:minHeight="38dp"
+                android:textSize="14sp"
+                android:minHeight="36dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp"
                 android:layout_marginBottom="6dp"
@@ -123,7 +127,7 @@
                 android:clipToPadding="false"
                 android:descendantFocusability="afterDescendants"
                 android:paddingTop="4dp"
-                android:paddingBottom="80dp" />
+                android:paddingBottom="24dp" />
         </LinearLayout>
 
         <include layout="@layout/view_empty" />

@@ -17,6 +17,7 @@
     <dimen name="cat_row_min">54dp</dimen>
     <dimen name="cat_tile">40dp</dimen>
     <dimen name="cat_title">15sp</dimen>
+    <dimen name="ch_number_w">30dp</dimen>
     <dimen name="cat_count">12sp</dimen>
     <!-- Lecteur 3.4 : bandeau compact -->
     <dimen name="player_btn">44dp</dimen>

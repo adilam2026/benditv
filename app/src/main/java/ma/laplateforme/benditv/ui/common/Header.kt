@@ -118,7 +118,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         isClickable = true
         isSelected = on
         contentDescription = label + if (on) ", rubrique ouverte" else ""
-        setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 8), 0)
+        setPadding(Ui.dp(activity, 10), 0, Ui.dp(activity, 6), 0)
         val tint = ContextCompat.getColorStateList(activity, R.color.rail_content)
         addView(ImageView(activity).apply {
             setImageResource(icon)
@@ -127,12 +127,13 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         }, LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)))
         addView(TextView(activity).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(tint)
             if (on) setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             isDuplicateParentStateEnabled = true
-            setPadding(Ui.dp(activity, 12), 0, 0, 0)
+            setPadding(Ui.dp(activity, 10), 0, 0, 0)
         })
         setOnClickListener { click() }
     }
@@ -159,7 +160,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         if (rail) {
             view.orientation = LinearLayout.VERTICAL
             view.setBackgroundColor(Ui.color(a, R.color.sidebar))
-            view.setPadding(Ui.dp(a, 12), Ui.dp(a, 22), Ui.dp(a, 12), Ui.dp(a, 18))
+            view.setPadding(Ui.dp(a, 8), Ui.dp(a, 22), Ui.dp(a, 8), Ui.dp(a, 18))
             view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 26)).apply {
                 marginStart = Ui.dp(a, 8); bottomMargin = Ui.dp(a, 24)
             })

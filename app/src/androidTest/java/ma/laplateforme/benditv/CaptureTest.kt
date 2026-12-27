@@ -255,6 +255,9 @@ class CaptureTest {
         listOf("Planète Doc" to "PD", "Nature TV" to "NT").forEach { live("Documentaires", it.first, it.second) }
         listOf("Musique Maghreb" to "MM", "Hits FM TV" to "HF").forEach { live("Musique", it.first, it.second) }
         listOf("France Une" to "F1", "Cinéma FR" to "CF").forEach { live("France", it.first, it.second) }
+        // Libellés longs, comme dans les playlists réelles (retour de recette Mi Box du 27/12).
+        listOf("AR - SPORT ACTUALITÉS FHD" to "SA", "AR - SPORT PREMIUM 1 FHD MULTI AUDIO" to "SP", "AR - SPORT PREMIUM 2 FHD MULTI AUDIO" to "S2P")
+            .forEach { live("AR| SPORT PREMIUM FHD ÉDITION MAXIMUM", it.first, it.second) }
 
         fun film(group: String, name: String, title: String = name) {
             sb.append("#EXTINF:-1 tvg-logo=\"${img(title)}\" group-title=\"$group\",$name\nhttp://127.0.0.1:9/movie/u/p/${n}.mp4\n")
@@ -718,5 +721,49 @@ class CaptureTest {
             }
             println("BENDITV FOCUS RESULTAT : $okCount/${tabs.size}")
         }
+    }
+
+    // ------------------------------------------------------------------ Écran Direct TV : colonnes
+
+    /**
+     * Répartition de l'écran Direct TV à la résolution en cours (le script hôte change wm size / wm density).
+     * Vérifie les largeurs minimales, l'ordre des colonnes et le format 16:9 de l'aperçu, et prend les captures.
+     */
+    @Test
+    fun colonnes() {
+        val tag = InstrumentationRegistry.getArguments().getString("tag") ?: "ecran"
+        if (!Device.isTv(app)) return
+        open(Intent(app, MainActivity::class.java), 6000)
+        assertTrue("bouquet Maroc", clickText("Maroc"))
+        Thread.sleep(6000)
+        shot("colonnes-$tag-1-maroc-apercu")
+        val a = top() ?: error("aucune activité")
+        val dm = a.resources.displayMetrics
+        var line = ""
+        instr.runOnMainSync {
+            val d = a.window.decorView
+            val root = d.findViewById<ViewGroup>(R.id.tvRoot)
+            val rail = d.findViewWithTag<View>(ma.laplateforme.benditv.ui.common.Nav.HEADER_TAG)
+            val bq = d.findViewById<View>(R.id.bouquetColumn)
+            val ch = d.findViewById<View>(R.id.channelColumn)
+            val pv = root.getChildAt(root.childCount - 1) as ViewGroup
+            val frame = pv.getChildAt(0)
+            val w = dm.widthPixels.toFloat()
+            fun pc(v: View) = "%.1f %%".format(v.width * 100 / w)
+            fun dp(v: View) = (v.width / dm.density).toInt()
+            line = "écran ${dm.widthPixels}x${dm.heightPixels} densité ${dm.densityDpi} (${(w / dm.density).toInt()} dp) | " +
+                "menu ${pc(rail)} ${dp(rail)} dp | bouquets ${pc(bq)} ${dp(bq)} dp | chaînes ${pc(ch)} ${dp(ch)} dp | " +
+                "aperçu ${pc(pv)} ${dp(pv)} dp | cadre ${frame.width}x${frame.height} ratio ${"%.3f".format(frame.width.toFloat() / frame.height)}"
+            assertTrue("bouquets ≥ 180 dp : $line", dp(bq) >= 179)
+            assertTrue("chaînes ≥ 240 dp : $line", dp(ch) >= 239)
+            assertTrue("aperçu ≥ 250 dp : $line", dp(pv) >= 249)
+            assertTrue("aperçu 16:9 : $line", kotlin.math.abs(frame.width.toFloat() / frame.height - 16f / 9f) < 0.02f)
+        }
+        println("BENDITV COLONNES $tag $line")
+        if (clickText("AR| SPORT PREMIUM FHD ÉDITION MAXIMUM")) { Thread.sleep(3000); shot("colonnes-$tag-2-libelles-longs") }
+        // Focus remonté dans le menu : la rubrique ouverte et l'élément au focus ne se ressemblent pas.
+        repeat(3) { instr.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT); Thread.sleep(400) }
+        instr.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP); Thread.sleep(600)
+        shot("colonnes-$tag-3-menu-focus-et-rubrique-active")
     }
 }

@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install -y -qq imagemagick >/dev/null 2>&1 || true
           D=out/shots; [ -d out/shots/shots ] && D=out/shots/shots
           mkdir -p jpg
-          for f in "$D"/*.png; do [ -f "$f" ] && convert "$f" -resize '1280x1280>' -quality 84 "jpg/$(basename "${f%.png}").jpg"; done
+          for f in "$D"/*.png; do [ -f "$f" ] && convert "$f" -resize "$(case $(basename "$f") in colonnes-*) echo '1920x1920>';; *) echo '1280x1280>';; esac)" -quality 84 "jpg/$(basename "${f%.png}").jpg"; done
           cp out/journal.txt jpg/ 2>/dev/null || true
           ls -la jpg
           tar czf captures.tgz jpg

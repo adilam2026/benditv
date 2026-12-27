@@ -11,6 +11,7 @@
     <color name="sidebar">#0D1722</color>
     <color name="panel">#142232</color>
     <color name="panel_2">#1B2C40</color>
+    <color name="rail_active_bg">#10263D</color>
     <color name="panel_focus">#22374F</color>
     <color name="line">#2A4055</color>
     <color name="line_soft">#1A2B3D</color>

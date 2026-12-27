@@ -10,14 +10,15 @@
     <dimen name="pad_large">32dp</dimen>
     <dimen name="side_width">236dp</dimen>
     <dimen name="banner_name">30sp</dimen>
-    <dimen name="logo_card_w">52dp</dimen>
-    <dimen name="logo_card_h">36dp</dimen>
-    <dimen name="ch_row_min">46dp</dimen>
-    <dimen name="ch_name">16sp</dimen>
+    <dimen name="logo_card_w">46dp</dimen>
+    <dimen name="logo_card_h">30dp</dimen>
+    <dimen name="ch_row_min">40dp</dimen>
+    <dimen name="ch_name">15sp</dimen>
     <dimen name="ch_sub">13sp</dimen>
-    <dimen name="cat_row_min">38dp</dimen>
-    <dimen name="cat_tile">28dp</dimen>
+    <dimen name="cat_row_min">40dp</dimen>
+    <dimen name="cat_tile">26dp</dimen>
     <dimen name="cat_title">14sp</dimen>
+    <dimen name="ch_number_w">32dp</dimen>
     <dimen name="cat_count">11sp</dimen>
     <!-- Lecteur 3.4 : bandeau compact -->
     <dimen name="player_btn">42dp</dimen>

@@ -12,24 +12,27 @@
     android:minHeight="@dimen/ch_row_min"
     android:orientation="horizontal"
     android:paddingStart="4dp"
-    android:paddingTop="4dp"
+    android:paddingTop="3dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="4dp">
+    android:paddingBottom="3dp">
 
     <TextView
         android:id="@+id/number"
-        android:layout_width="34dp"
+        android:layout_width="@dimen/ch_number_w"
         android:layout_height="wrap_content"
-        android:gravity="center"
+        android:layout_marginEnd="8dp"
+        android:fontFeatureSettings="tnum"
+        android:gravity="end|center_vertical"
+        android:maxLines="1"
         android:textColor="@color/text_faint"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
 
     <FrameLayout
         android:layout_width="@dimen/logo_card_w"
         android:layout_height="@dimen/logo_card_h"
         android:layout_marginEnd="10dp"
         android:background="@drawable/bg_logo_card"
-        android:padding="4dp">
+        android:padding="3dp">
 
         <ImageView
             android:id="@+id/logo"
@@ -107,7 +110,7 @@
         android:id="@+id/star"
         android:layout_width="16dp"
         android:layout_height="16dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="10dp"
         android:contentDescription="Favori"
         android:src="@drawable/ic_star"
         android:tint="@color/accent_2"

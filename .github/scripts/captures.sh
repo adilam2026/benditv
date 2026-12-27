@@ -42,6 +42,23 @@ adb logcat -d -s System.out:I | grep "BENDITV" | sed 's/^.*BENDITV/BENDITV/' > o
 grep -E "3\.4|FOCUS" out/journal.txt || true
 adb pull /data/local/tmp/shots out/shots >/dev/null
 
+# --- Écran Direct TV : répartition des colonnes en 720p, 1080p et 4K (retour de recette Mi Box du 27/12) ---
+if adb shell pm list features | grep -q leanback; then
+  echo "== Colonnes de l'écran Direct =="
+  for cfg in "720p 1280x720 213" "1080p 1920x1080 320" "4k 3840x2160 640" "1080p-densite-240 1920x1080 240" "4k-densite-320 3840x2160 320"; do
+    set -- $cfg
+    adb shell wm size "$2"; adb shell wm density "$3"; sleep 5
+    adb shell am force-stop $APP
+    adb logcat -c
+    out="$(adb shell am instrument -w -e tag "$1" -e class "ma.laplateforme.benditv.CaptureTest#colonnes" "$RUNNER" | tr -d '\r')"
+    echo "$out" | grep -v "^INSTRUMENTATION_STATUS" | grep -E "OK \(|FAIL|Error|assert|:" | head -12
+    echo "$out" | grep -q "OK (1 test)" && echo "ETAPE OK : colonnes $1" || echo "ETAPE ECHEC : colonnes $1"
+    adb logcat -d -s System.out:I | grep "BENDITV COLONNES" | sed 's/^.*BENDITV/BENDITV/' | tee -a out/journal.txt || true
+  done
+  adb shell wm size reset; adb shell wm density reset; sleep 4
+  adb pull /data/local/tmp/shots out/shots >/dev/null
+fi
+
 # --- Nouveau logo Bendi (3.4.2) : démarrage, accueil, lanceur du système, portail web du QR ---
 echo "== Logo Bendi =="
 S=/data/local/tmp/shots

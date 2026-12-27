@@ -37,6 +37,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
@@ -186,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         setupCategories()
         setupChannels()
         setupSearch()
-        if (isTv && app.user.previewEnabled) setupPreview()
+        if (isTv) setupInfoColumn(app.user.previewEnabled)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -223,6 +224,7 @@ class MainActivity : AppCompatActivity() {
         )
         // Téléphone : cartes visuelles par défaut ; TV : colonne compacte (le visuel reste sur la vignette).
         categoryAdapter.cards = !isTv && getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(KEY_BOUQUET_CARDS, true)
+        categoryAdapter.compact = isTv
         categoryList.layoutManager = LinearLayoutManager(this)
         categoryList.adapter = categoryAdapter
         categoryList.itemAnimator = null
@@ -454,8 +456,9 @@ class MainActivity : AppCompatActivity() {
                     focusCategory(categoryAdapter.selected); true
                 } else false
             },
-            onFocus = if (isTv) { item -> schedulePreview(item.row) } else null,
+            onFocus = if (isTv) { item -> onChannelFocus(item) } else null,
         )
+        channelAdapter.compact = isTv
         channelList.layoutManager = LinearLayoutManager(this)
         channelList.adapter = channelAdapter
         channelList.setHasFixedSize(true)
@@ -629,57 +632,171 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Aperçu (TV)
 
-    private fun setupPreview() {
-        // Troisième colonne (maquette TV) : bouquets | chaînes | aperçu.
-        val channelsColumn = listPane.parent as? View ?: return
-        val root = channelsColumn.parent as? LinearLayout ?: return
-        val d = resources.displayMetrics.density
-        channelsColumn.layoutParams = (channelsColumn.layoutParams as LinearLayout.LayoutParams).apply { width = (420 * d).toInt(); weight = 0f }
-        val view = PlayerView(this).apply {
-            useController = false
-            isFocusable = false
-            setShutterBackgroundColor(0xFF000000.toInt())
-            setKeepContentOnPlayerReset(false)
-        }
-        val frame = FrameLayout(this).apply {
-            setBackgroundResource(R.drawable.bg_card)
-            setPadding((2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
-            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        val title = TextView(this).apply {
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text))
-            textSize = 18f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 2
+    private var infoName: TextView? = null
+    private var infoGroup: TextView? = null
+    private var infoNowTimes: TextView? = null
+    private var infoNowEnd: TextView? = null
+    private var infoNowTitle: TextView? = null
+    private var infoProgress: android.widget.ProgressBar? = null
+    private var infoNowRow: View? = null
+    private var infoNext: TextView? = null
+    private var infoLogo: android.widget.ImageView? = null
+    private var infoBadge: View? = null
+    private var epgJob: kotlinx.coroutines.Job? = null
+    private var infoRowId = -1L
+    private val clockFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+
+    /**
+     * Colonnes de l'écran Direct TV (retour de recette Mi Box du 27/12) : bouquets 23 %, chaînes 30 %,
+     * aperçu et guide 32 % de la largeur réelle de l'écran, menu 15 %, avec des largeurs minimales.
+     * La colonne de droite existe toujours ; la vidéo n'y démarre que si l'aperçu est activé
+     * (une playlist à une seule connexion garde l'aperçu coupé).
+     */
+    private fun setupInfoColumn(videoEnabled: Boolean) {
+        val channelsColumn = findViewById<View>(R.id.channelColumn) ?: return
+        val bouquetColumn = findViewById<View>(R.id.bouquetColumn) ?: return
+        val root = findViewById<LinearLayout>(R.id.tvRoot) ?: return
+        val dm = resources.displayMetrics
+        val w = ma.laplateforme.benditv.ui.common.TvColumns.compute(dm.widthPixels, dm.density)
+        bouquetColumn.layoutParams = (bouquetColumn.layoutParams as LinearLayout.LayoutParams).apply { width = w.bouquets; weight = 0f }
+        channelsColumn.layoutParams = (channelsColumn.layoutParams as LinearLayout.LayoutParams).apply { width = w.channels; weight = 0f }
+        val c = this
+        fun dp(v: Int) = Ui.dp(c, v)
+        fun color(id: Int) = androidx.core.content.ContextCompat.getColor(c, id)
+        fun text(sizeSp: Float, colorId: Int, bold: Boolean = false, lines: Int = 1) = TextView(c).apply {
+            textSize = sizeSp
+            setTextColor(color(colorId))
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = lines
             ellipsize = android.text.TextUtils.TruncateAt.END
-            text = "Aperçu"
+            // Coupure aux espaces uniquement, jamais au milieu d'un mot.
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+                hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+            }
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
-        val hint = TextView(this).apply {
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.text_dim))
-            textSize = 13f
-            text = "Place-toi sur une chaîne : l'aperçu démarre sans le son. OK : plein écran."
-        }
-        val column = object : LinearLayout(this) {
-            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-                super.onSizeChanged(w, h, oldw, oldh)
-                if (w > 0) frame.layoutParams = frame.layoutParams.apply { height = w * 9 / 16 }
+
+        // Cadre vidéo toujours au format 16:9, quelle que soit la largeur de la colonne.
+        val frame = object : FrameLayout(c) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec)
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY))
             }
         }.apply {
-            orientation = LinearLayout.VERTICAL
-            addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * d).toInt()))
-            addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * d).toInt() })
-            addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (4 * d).toInt() })
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        root.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = (22 * d).toInt() })
-        previewView = view
-        previewTitle = title
+        val logo = android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; alpha = 0.9f }
+        frame.addView(logo, FrameLayout.LayoutParams(dp(96), dp(64), android.view.Gravity.CENTER))
+        if (videoEnabled) {
+            val view = PlayerView(c).apply {
+                useController = false
+                isFocusable = false
+                setShutterBackgroundColor(0x00000000)
+                setKeepContentOnPlayerReset(false)
+            }
+            frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            previewView = view
+        } else {
+            frame.addView(text(12f, R.color.text_dim, lines = 2).apply {
+                text = "Aperçu vidéo désactivé (Réglages)"
+                gravity = android.view.Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM).apply { bottomMargin = dp(10) })
+        }
+        val badge = text(11f, R.color.text, bold = true).apply {
+            text = "● EN DIRECT"
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(0xE6E5253A.toInt()) }
+            visibility = View.GONE
+        }
+        frame.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP or android.view.Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
+
+        val name = text(18f, R.color.text, bold = true, lines = 2).apply { text = "Aperçu" }
+        val group = text(13f, R.color.text_dim)
+        val nowTimes = text(12f, R.color.text_dim)
+        val nowEnd = text(12f, R.color.text_dim)
+        val progress = android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressDrawable = androidx.core.content.ContextCompat.getDrawable(c, R.drawable.bg_progress)
+        }
+        val nowRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(nowTimes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(progress, LinearLayout.LayoutParams(0, dp(4), 1f).apply { marginStart = dp(10); marginEnd = dp(10) })
+            addView(nowEnd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            visibility = View.GONE
+        }
+        val nowTitle = text(15f, R.color.text, bold = true, lines = 2)
+        val next = text(13f, R.color.text_dim, lines = 2).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundResource(R.drawable.bg_card)
+            visibility = View.GONE
+        }
+        val hint = text(12f, R.color.text_faint, lines = 2).apply { text = "OK : regarder en plein écran" }
+        val column = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            val full = ViewGroup.LayoutParams.MATCH_PARENT
+            val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+            addView(frame, LinearLayout.LayoutParams(full, wrap))
+            addView(name, LinearLayout.LayoutParams(full, wrap).apply { topMargin = dp(12) })
+            addView(group, LinearLayout.LayoutParams(full, wrap).apply { topMargin = dp(2) })
+            addView(nowRow, LinearLayout.LayoutParams(full, wrap).apply { topMargin = dp(12) })
+            addView(nowTitle, LinearLayout.LayoutParams(full, wrap).apply { topMargin = dp(4) })
+            addView(next, LinearLayout.LayoutParams(full, wrap).apply { topMargin = dp(10) })
+            addView(View(c), LinearLayout.LayoutParams(full, 0, 1f))
+            addView(hint, LinearLayout.LayoutParams(full, wrap))
+        }
+        root.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(ma.laplateforme.benditv.ui.common.TvColumns.GAP_DP) })
+        previewTitle = name
+        infoName = name; infoGroup = group; infoNowTimes = nowTimes; infoNowEnd = nowEnd; infoNowTitle = nowTitle
+        infoProgress = progress; infoNowRow = nowRow; infoNext = next; infoLogo = logo; infoBadge = badge
+    }
+
+    /** Chaîne au focus : nom, bouquet et guide tout de suite, vidéo après un court délai si l'aperçu est activé. */
+    private fun onChannelFocus(item: MainViewModel.ChannelItem) {
+        val row = item.row
+        infoRowId = row.id
+        infoName?.text = row.name
+        infoGroup?.text = row.groupTitle
+        infoLogo?.let { v ->
+            if (row.logo.isNullOrBlank()) v.setImageResource(R.drawable.ic_channel_placeholder)
+            else v.load(row.logo) { placeholder(R.drawable.ic_channel_placeholder); error(R.drawable.ic_channel_placeholder) }
+            v.visibility = View.VISIBLE
+        }
+        renderNow(item.now, item.start, item.stop)
+        infoNext?.visibility = View.GONE
+        epgJob?.cancel()
+        val src = vm.state.value.source
+        if (src != null) epgJob = lifecycleScope.launch {
+            val nn = runCatching { app.epg.nowNext(src, row.tvgId, row.nameNorm) }.getOrNull() ?: return@launch
+            if (infoRowId != row.id) return@launch
+            nn.now?.let { renderNow(it.title, it.start, it.stop) }
+            nn.next?.let {
+                infoNext?.text = "À suivre : ${clockFormat.format(java.util.Date(it.start))}  ${it.title}"
+                infoNext?.visibility = View.VISIBLE
+            }
+        }
+        schedulePreview(row)
+    }
+
+    private fun renderNow(title: String?, start: Long, stop: Long) {
+        infoNowTitle?.text = title ?: "Programme non communiqué par la playlist"
+        if (start > 0 && stop > start) {
+            infoNowTimes?.text = clockFormat.format(java.util.Date(start))
+            infoNowEnd?.text = clockFormat.format(java.util.Date(stop))
+            infoProgress?.progress = (((System.currentTimeMillis() - start) * 1000) / (stop - start)).toInt().coerceIn(0, 1000)
+            infoNowRow?.visibility = View.VISIBLE
+        } else infoNowRow?.visibility = View.GONE
     }
 
     private fun schedulePreview(row: ChannelRow) {
         val view = previewView ?: return
         previewRunnable?.let { handler.removeCallbacks(it) }
         if (row.id == previewRowId) return
-        previewTitle?.text = row.name
         val r = Runnable { startPreview(row, view) }
         previewRunnable = r
         handler.postDelayed(r, PREVIEW_DELAY_MS)
@@ -693,9 +810,9 @@ class MainActivity : AppCompatActivity() {
             val url = runCatching { app.catalog.resolve(src, ch.streamEnc) }.getOrNull() ?: return@launch
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
             val engine = previewEngine ?: ZapEngine(this@MainActivity, vm.state.value.settings.profile, object : ZapEngine.Callbacks {
-                override fun onFirstFrame() = Unit
+                override fun onFirstFrame() { infoLogo?.visibility = View.GONE; infoBadge?.visibility = View.VISIBLE }
                 override fun onBufferingChanged(buffering: Boolean) = Unit
-                override fun onIssue(issue: PlaybackIssue) { previewTitle?.text = "${row.name} · aperçu indisponible" }
+                override fun onIssue(issue: PlaybackIssue) { infoBadge?.visibility = View.GONE; infoLogo?.visibility = View.VISIBLE; infoGroup?.text = "Aperçu indisponible pour cette chaîne" }
                 override fun onTracksChanged() = Unit
             }).also {
                 it.recordMetrics = false
@@ -710,6 +827,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopPreview() {
+        infoBadge?.visibility = View.GONE
+        infoLogo?.visibility = View.VISIBLE
         previewRunnable?.let { handler.removeCallbacks(it) }
         previewJob?.cancel()
         previewEngine?.stop()

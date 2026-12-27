@@ -42,6 +42,9 @@ class CategoryAdapter(
     var selected = 0
         private set
 
+    /** TV : nombre de chaînes en petit à droite de la ligne, une seule ligne de texte par bouquet. */
+    var compact = false
+
     /** true = cartes visuelles, false = liste compacte. */
     var cards = true
         @SuppressLint("NotifyDataSetChanged")
@@ -61,6 +64,7 @@ class CategoryAdapter(
         val subtitle: TextView = v.findViewById(R.id.subtitle)
         val pin: ImageView = v.findViewById(R.id.pin)
         val chevron: ImageView = v.findViewById(R.id.chevron)
+        val countBadge: TextView = v.findViewById(R.id.countBadge)
     }
 
     class CardVH(v: View, val section: TextView, val row: FrameLayout, val motif: TextView, val title: TextView,
@@ -228,6 +232,9 @@ class CategoryAdapter(
         h.tile.setTextColor(Color.WHITE)
         h.title.text = c.title
         h.count.text = countText
+        h.count.visibility = if (compact) View.GONE else View.VISIBLE
+        h.countBadge.visibility = if (compact && c.count > 0) View.VISIBLE else View.GONE
+        h.countBadge.text = if (c.count > 0) c.count.toString() else ""
         h.subtitle.text = c.subtitle ?: ""
         h.subtitle.visibility = if (c.subtitle.isNullOrEmpty()) View.GONE else View.VISIBLE
         h.pin.visibility = if (c.pinned) View.VISIBLE else View.GONE
@@ -253,6 +260,9 @@ class ChannelAdapter(
     var items: List<MainViewModel.ChannelItem> = emptyList()
         private set
     private var favorites: Set<String> = emptySet()
+
+    /** TV avec colonne Aperçu et guide : une seule ligne par chaîne, le programme est affiché dans cette colonne. */
+    var compact = false
 
     init { setHasStableIds(true) }
 
@@ -319,6 +329,7 @@ class ChannelAdapter(
         val item = items[position]
         h.number.text = item.number.toString()
         h.name.text = item.row.name
+        h.timeRow.visibility = if (compact) View.GONE else View.VISIBLE
         // Mention « En direct » discrète (point rouge), programme en cours, horaires et avancement.
         h.now.text = live(h.now.context, item.now ?: "En direct")
         if (item.start > 0 && item.stop > item.start) {

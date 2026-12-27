@@ -222,7 +222,9 @@ class ModeTest {
             val r = rail as LinearLayout
             assertEquals("menu vertical à gauche", LinearLayout.VERTICAL, r.orientation)
             val wDp = r.width / app.resources.displayMetrics.density
-            assertTrue("largeur du menu ≈ 176 dp ($wDp)", wDp in 170f..182f)
+            val dm = app.resources.displayMetrics
+            val attendu = ma.laplateforme.benditv.ui.common.TvColumns.menu(dm.widthPixels, dm.density) / dm.density
+            assertTrue("largeur du menu ≈ 15 % de l'écran, au moins 160 dp ($wDp / $attendu)", kotlin.math.abs(wDp - attendu) < 2f && wDp >= 159f)
             assertTrue("focus initial dans le contenu, pas dans le menu", !Nav.focusInHeader(home))
             shot("06-avance-accueil-menu-lateral")
             // ◀ répété : le focus atteint le menu sans remonter tout l'écran.

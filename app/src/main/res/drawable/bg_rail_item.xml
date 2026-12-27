@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Menu latéral fixe : rubrique ouverte = pastille bleue pleine ; focus télécommande = contour bleu clair.
-     Les deux états restent distincts (charte TVPlayer One). -->
+<!-- Menu latéral fixe (retour de recette Mi Box du 27/12) : les deux états ne se ressemblent plus.
+     Focus télécommande = pastille bleue pleine avec contour blanc. Rubrique ouverte sans le focus =
+     fond sombre teinté et barre bleue à gauche, libellé bleu clair. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:state_selected="true">
+    <item android:state_focused="true">
         <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/accent" /><stroke android:width="2dp" android:color="@color/text" /></shape>
     </item>
     <item android:state_selected="true">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/accent" /></shape>
-    </item>
-    <item android:state_focused="true">
-        <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_2" /><stroke android:width="2dp" android:color="@color/focus_ring" /></shape>
+        <layer-list>
+            <item><shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/rail_active_bg" /></shape></item>
+            <item android:gravity="start|fill_vertical" android:width="4dp" android:top="8dp" android:bottom="8dp">
+                <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/focus_ring" /></shape>
+            </item>
+        </layer-list>
     </item>
     <item android:state_pressed="true">
         <shape android:shape="rectangle"><corners android:radius="10dp" /><solid android:color="@color/panel_2" /></shape>

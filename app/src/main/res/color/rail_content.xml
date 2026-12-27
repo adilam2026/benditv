@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icône et libellé d'une entrée du menu latéral : blanc si rubrique ouverte ou focus, gris sinon. -->
+<!-- Entrée du menu latéral : blanche au focus, bleu clair pour la rubrique ouverte, grise sinon. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="@color/text" android:state_selected="true" />
     <item android:color="@color/text" android:state_focused="true" />
+    <item android:color="@color/focus_ring" android:state_selected="true" />
     <item android:color="@color/text_dim" />
 </selector>

@@ -123,7 +123,7 @@ object Nav {
         if (header.rail) {
             // Le contenu suit immédiatement le menu dans le même parent (recherche du focus par défaut).
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(header.view, LinearLayout.LayoutParams(dp(activity, 176), ViewGroup.LayoutParams.MATCH_PARENT))
+            row.addView(header.view, LinearLayout.LayoutParams(TvColumns.menu(activity.resources.displayMetrics.widthPixels, activity.resources.displayMetrics.density), ViewGroup.LayoutParams.MATCH_PARENT))
             row.addView(content, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         } else {
@@ -262,7 +262,7 @@ object Nav {
     /** Largeur utile du contenu en dp (écran moins le menu latéral). */
     fun contentWidthDp(activity: Activity): Int {
         val dm = activity.resources.displayMetrics
-        return (dm.widthPixels / dm.density).toInt() - if (hasRail(activity)) 176 else 0
+        return ((dm.widthPixels - if (hasRail(activity)) TvColumns.menu(dm.widthPixels, dm.density) else 0) / dm.density).toInt()
     }
 
     fun dp(activity: Activity, v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
