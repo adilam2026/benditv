@@ -670,6 +670,16 @@ class CaptureTest {
         shot("46-direct-zapping-chaine-suivante")
         pressBack(); pressBack()
 
+        // ---- Ultra Quality : diagnostic vidéo (Réglages avancés) et encadré pendant la lecture
+        open(Intent(app, ma.laplateforme.benditv.ui.settings.VideoDiagActivity::class.java), 3000)
+        shot("46b-diagnostic-video")
+        println("BENDITV ULTRA " + ma.laplateforme.benditv.player.VideoDiag.lines(app).joinToString(" | ") { "${it.first} = ${it.second}" })
+        ma.laplateforme.benditv.ui.common.DiagOverlay.setEnabled(app, true)
+        open(PlayerActivity.intent(app, fresh.id, ChannelFilter.ALL, live.id, PlaybackProfile.FAST), 9000)
+        shot("46c-direct-diagnostic-pendant-lecture")
+        ma.laplateforme.benditv.ui.common.DiagOverlay.setEnabled(app, false)
+        pressBack(); pressBack()
+
         val broken = rows.first { it.name == "Info 24" }
         open(PlayerActivity.intent(app, fresh.id, ChannelFilter.ALL, broken.id, PlaybackProfile.FAST), 9000)
         shot("47-direct-chaine-injoignable")
