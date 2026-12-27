@@ -41,6 +41,10 @@ class TransferProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         if (!allowed()) return null
+        // L'appel peut arriver (fil binder) avant la fin du démarrage de l'application : on l'attend.
+        if (!ZapApp.ready.await(15, java.util.concurrent.TimeUnit.SECONDS)) {
+            return Bundle().apply { putString(Transfer.K_ERROR, "démarrage trop long") }
+        }
         val app = context!!.applicationContext as ZapApp
         return when (method) {
             Transfer.M_EXPORT -> try {

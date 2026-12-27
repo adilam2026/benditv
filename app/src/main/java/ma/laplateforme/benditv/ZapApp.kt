@@ -52,6 +52,7 @@ class ZapApp : Application(), ImageLoaderFactory {
         epg = EpgRepository(db)
         vod = VodRepository(db, catalog)
         user = UserPrefs(this)
+        ready.countDown()
         // Profil et contrôle parental appliqués avant le premier écran.
         Session.profileId = user.profileId
         Session.hideAdult = user.profileKids || user.hasPin
@@ -190,6 +191,9 @@ class ZapApp : Application(), ImageLoaderFactory {
     }
 
     companion object {
+        /** Ouvert dès que base, réglages et chiffrement sont prêts (appels entrants qui arrivent pendant le démarrage). */
+        val ready = java.util.concurrent.CountDownLatch(1)
+
         /** Délai entre l'ouverture de l'appli et l'actualisation automatique (le premier écran passe avant). */
         const val AUTO_REFRESH_DELAY_MS = 6_000L
 
