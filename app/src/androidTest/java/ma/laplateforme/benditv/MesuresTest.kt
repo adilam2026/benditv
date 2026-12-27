@@ -60,6 +60,10 @@ class MesuresTest {
     private fun label(v: View?): String? =
         (v as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() } ?: v?.contentDescription?.toString()
 
+    /** Onglet « Direct » de la 3.6.0 ou rubrique « TV en direct » du menu latéral de la 4.0. */
+    private fun tabMatch(l: String?, t: String): Boolean =
+        l != null && (l.startsWith(t) || (l.length <= 32 && l.contains(t, ignoreCase = true)))
+
     private fun report(name: String, ms: List<Long>) {
         if (ms.isEmpty()) { println("BENDITV MESURE $name : aucune valeur"); return }
         val s = ms.sorted()
@@ -126,11 +130,11 @@ class MesuresTest {
         val again = HashMap<String, MutableList<Long>>()
         val content = HashMap<String, MutableList<Long>>()
         val tabs = listOf("Direct", "Films", "Séries", "Accueil")
-        for (round in 0 until 3) for (t in tabs) {
+        for (round in 0 until 6) for (t in tabs) {
             val a = top() ?: continue
             var put = false
             instr.runOnMainSync {
-                val v = find(a.window.decorView) { it.isFocusable && it.isShown && label(it)?.startsWith(t) == true && it.width < a.window.decorView.width / 3 }
+                val v = find(a.window.decorView) { it.isFocusable && it.isShown && tabMatch(label(it), t) && it.width < a.window.decorView.width / 3 }
                 put = v?.requestFocus() == true
             }
             if (!put) { println("BENDITV MESURE onglet « $t » introuvable"); continue }
@@ -177,7 +181,7 @@ class MesuresTest {
         fun go(t: String) {
             val a = top() ?: return
             instr.runOnMainSync {
-                find(a.window.decorView) { it.isFocusable && it.isShown && label(it)?.startsWith(t) == true && it.width < a.window.decorView.width / 3 }?.requestFocus()
+                find(a.window.decorView) { it.isFocusable && it.isShown && tabMatch(label(it), t) && it.width < a.window.decorView.width / 3 }?.requestFocus()
             }
             instr.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             Thread.sleep(3500)
