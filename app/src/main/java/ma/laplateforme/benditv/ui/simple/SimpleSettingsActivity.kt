@@ -142,7 +142,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         val c = this
         val list = mode.channels
         root.addView(Ui.title(c, "Mode Récepteur", 26f))
-        root.addView(Ui.text(c, "BendiTV comme un récepteur : la dernière chaîne en plein écran, OK pour la liste des chaînes. " +
+        root.addView(Ui.text(c, "TVPlayer One comme un récepteur : la dernière chaîne en plein écran, OK pour la liste des chaînes. " +
             "Une seule application, rien d'autre à apprendre pour la personne qui regarde.", 14f, R.color.text_dim).apply {
             setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 8))
         })
@@ -153,14 +153,14 @@ class SimpleSettingsActivity : AppCompatActivity() {
         if (list.isEmpty() || !AdminLock.hasPin(c)) {
             note("Pour l'activer : au moins une chaîne autorisée et un PIN administrateur.")
         }
-        row("autostart", "Lancer BendiTV au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
+        row("autostart", "Lancer TVPlayer One au démarrage de la box : " + yes(mode.autoStart)) { toggleAutoStart() }
         autoStartNote()
         row("resume", "Reprendre la lecture à la sortie de veille : " + yes(mode.resumeAfterSleep)) {
             if (mode.resumeAfterSleep) { mode.resumeAfterSleep = false; render() }
             else withAdminPin { mode.resumeAfterSleep = true; render() }
         }
-        note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte BendiTV ou revient à l'accueil, " +
-            "BendiTV ne se relance pas.")
+        note("Seulement si la mise en veille a interrompu la télévision. Si la personne quitte TVPlayer One ou revient à l'accueil, " +
+            "TVPlayer One ne se relance pas.")
         if (mode.enabled) row("launch", "Lancer le mode Récepteur maintenant") { launchSimple() }
 
         header("Chaîne au démarrage")
@@ -401,7 +401,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
             AutoStart.allowedBySystem(this) ->
                 note("Sur cet appareil ($version), l'autorisation « Afficher par-dessus les autres applications » est accordée.")
             else -> {
-                note("Sur cet appareil ($version), Android ne laisse BendiTV s'ouvrir seule qu'avec l'autorisation " +
+                note("Sur cet appareil ($version), Android ne laisse TVPlayer One s'ouvrir seule qu'avec l'autorisation " +
                     "« Afficher par-dessus les autres applications ». Sans elle, la box démarre normalement sur l'accueil.")
                 row("overlay", "Autoriser l'ouverture au démarrage") { askOverlayPermission() }
             }
@@ -416,8 +416,8 @@ class SimpleSettingsActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Autorisation à donner depuis un ordinateur")
                 .setMessage("Cette box n'affiche pas l'écran « Afficher par-dessus les autres applications ». " +
-                    "La procédure (une seule fois, avec un ordinateur) est décrite dans le guide administrateur de BendiTV. " +
-                    "Sans elle, BendiTV ne s'ouvre pas seule au démarrage : la box s'ouvre sur l'accueil Android TV.")
+                    "La procédure (une seule fois, avec un ordinateur) est décrite dans le guide administrateur de TVPlayer One. " +
+                    "Sans elle, TVPlayer One ne s'ouvre pas seule au démarrage : la box s'ouvre sur l'accueil Android TV.")
                 .setPositiveButton("Compris", null)
                 .show()
         }
@@ -483,7 +483,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         if (mode.enabled) {
             AlertDialog.Builder(this)
                 .setTitle("Désactiver le mode Récepteur ?")
-                .setMessage("BendiTV s'ouvrira en mode complet et ne se lancera plus au démarrage de la box. Les chaînes, leur ordre et leurs numéros sont conservés.")
+                .setMessage("TVPlayer One s'ouvrira en mode complet et ne se lancera plus au démarrage de la box. Les chaînes, leur ordre et leurs numéros sont conservés.")
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Désactiver") { _, _ ->
                     mode.enabled = false
@@ -511,7 +511,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
     private fun confirmEnable() {
         AlertDialog.Builder(this)
             .setTitle("Activer le mode Récepteur ?")
-            .setMessage(ACCESS_HELP + "\n\nBendiTV s'ouvrira désormais directement sur la télévision, sur cet appareil.")
+            .setMessage(ACCESS_HELP + "\n\nTVPlayer One s'ouvrira désormais directement sur la télévision, sur cet appareil.")
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Activer") { _, _ ->
                 mode.enabled = true

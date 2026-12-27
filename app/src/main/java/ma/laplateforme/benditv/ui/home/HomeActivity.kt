@@ -558,7 +558,7 @@ class HomeActivity : AppCompatActivity() {
         rows.addView(View(this), LinearLayout.LayoutParams(1, Ui.dp(this, if (isTv) 60 else 80)))
         rows.addView(LogoView(this, withWordmark = true).apply { progress = 1f },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, if (isTv) 80 else 64)))
-        rows.addView(Ui.text(this, "Ajoutez votre abonnement IPTV pour commencer. BendiTV est un lecteur : il ne fournit aucune chaîne.", 15f, R.color.text_dim).apply {
+        rows.addView(Ui.text(this, "Ajoutez votre abonnement IPTV pour commencer. TVPlayer One est un lecteur : il ne fournit aucune chaîne.", 15f, R.color.text_dim).apply {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@HomeActivity, 18), 0, Ui.dp(this@HomeActivity, 22))
         })

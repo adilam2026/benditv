@@ -121,7 +121,7 @@ class AddPlaylistActivity : AppCompatActivity() {
                 startActivity(Intent(this, PairingActivity::class.java)); finish()
             }, tileLp())
         }
-        body.addView(Ui.text(this, "BendiTV est un lecteur : il ne fournit aucune chaîne ni aucune liste.", 13f, R.color.text_faint).apply {
+        body.addView(Ui.text(this, "TVPlayer One est un lecteur : il ne fournit aucune chaîne ni aucune liste.", 13f, R.color.text_faint).apply {
             setPadding(0, Ui.dp(this@AddPlaylistActivity, 10), 0, 0)
         })
         first?.requestFocus()

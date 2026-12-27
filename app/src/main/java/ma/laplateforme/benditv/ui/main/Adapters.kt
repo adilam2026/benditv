@@ -146,7 +146,7 @@ class CategoryAdapter(
             maxLines = 1
         }
         val subtitle = TextView(c).apply {
-            setTextColor(0xFFFFB3B8.toInt())
+            setTextColor(0xFFB7DDFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END

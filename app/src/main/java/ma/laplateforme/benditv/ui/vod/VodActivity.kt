@@ -251,7 +251,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             s.vodStatus == VodStatus.FAILED -> "Les $many n'ont pas pu être ${if (kind == VodEntity.MOVIE) "chargés" else "chargées"} : ${s.vodError ?: "erreur du serveur"}.\n" +
                 "Le direct reste disponible. Réessaie, ou ouvre Réglages > Diagnostic du catalogue pour le détail."
             s.vodStatus == VodStatus.UNSUPPORTED || type == SourceType.STALKER ->
-                "Les $many ne sont pas ${if (kind == VodEntity.MOVIE) "proposés" else "proposées"} pour un portail MAC dans cette version de BendiTV."
+                "Les $many ne sont pas ${if (kind == VodEntity.MOVIE) "proposés" else "proposées"} pour un portail MAC dans cette version de TVPlayer One."
             s.vodStatus == VodStatus.EMPTY && type == SourceType.XTREAM ->
                 "Le serveur de cette playlist a répondu sans aucun ${if (kind == VodEntity.MOVIE) "film" else "série"} pour ce compte."
             s.vodStatus == VodStatus.EMPTY || (type != SourceType.XTREAM && s.channelCount > 0) ->

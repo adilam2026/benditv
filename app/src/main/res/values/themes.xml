@@ -23,7 +23,7 @@
         <item name="android:colorBackground">@color/bg</item>
     </style>
 
-    <!-- Écran de démarrage système (Android 12+ natif, rétroporté avant) : fond noir et symbole BendiTV,
+    <!-- Écran de démarrage système (Android 12+ natif, rétroporté avant) : fond anthracite et logo TVPlayer One,
          relayé ensuite par l'animation du logo dans l'accueil. -->
     <style name="Theme.BendiTV.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/bendi_bleu_nuit</item>

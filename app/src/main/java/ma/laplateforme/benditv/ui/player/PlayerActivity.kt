@@ -716,7 +716,7 @@ class PlayerActivity : AppCompatActivity(), ZapEngine.Callbacks {
         if (audioTracks > 1) add("Piste audio", "$audioTracks pistes disponibles") { chooseTrack(C.TRACK_TYPE_AUDIO) }
         if (textTracks > 0) add("Sous-titres", "$textTracks piste(s) disponible(s)") { chooseTrack(C.TRACK_TYPE_TEXT) }
         add("Format de l'image", aspectLabel()) { cycleAspect() }
-        add("Lire avec VLC", "Si la chaîne ne passe pas dans BendiTV") { playWithVlc() }
+        add("Lire avec VLC", "Si la chaîne ne passe pas dans TVPlayer One") { playWithVlc() }
         if (audioTracks <= 1 && textTracks == 0) sheet.body.addView(Sheet.note(this, "Cette chaîne n'a ni piste audio supplémentaire ni sous-titres."))
         sheet.dialog.setOnDismissListener { if (overlay.visibility == View.VISIBLE) scheduleHide() }
         sheet.dialog.show()

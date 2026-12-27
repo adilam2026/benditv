@@ -389,6 +389,6 @@ class StoreCaptureTest {
     }
 
     companion object {
-        const val DEMO = "Démo BendiTV"
+        const val DEMO = "Démo TVPlayer One"
     }
 }

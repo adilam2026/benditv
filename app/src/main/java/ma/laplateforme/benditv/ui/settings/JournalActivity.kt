@@ -137,10 +137,10 @@ class JournalActivity : AppCompatActivity() {
     private fun page(body: String): String {
         val esc = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         return """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>BendiTV – journal technique</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#0b0b0c;color:#eee}
+            <title>TVPlayer One – journal technique</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#080F18;color:#eee}
             main{padding:16px}h1{font-size:20px}button{font-size:17px;padding:12px 18px;border-radius:10px;border:0;background:#b61821;color:#fff}
             textarea{width:100%;height:60vh;font:12px monospace;background:#16171a;color:#eee;border:1px solid #333;border-radius:8px;padding:8px;box-sizing:border-box}
-            p{color:#aaa}</style></head><body><main><h1>BendiTV – journal technique</h1>
+            p{color:#aaa}</style></head><body><main><h1>TVPlayer One – journal technique</h1>
             <p>Copie ce texte et envoie-le à la personne qui t'aide. Il ne contient ni adresse de playlist, ni identifiant, ni mot de passe.</p>
             <p><button onclick="var t=document.getElementById('j');t.focus();t.select();try{document.execCommand('copy');this.textContent='Copié'}catch(e){this.textContent='Sélectionné : utilise Copier'}">Copier</button></p>
             <textarea id="j" readonly>$esc</textarea></main></body></html>"""

@@ -508,7 +508,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         val cpu = android.os.Process.getElapsedCpuTime() - cpu0
         tail.add("Finalisation du direct (index, nouveautés, ancien catalogue retiré)", true, (System.nanoTime() - tCommit) / 1_000_000)
         tail.add("Direct utilisable après", true, ready, count)
-        tail.add("Processeur utilisé par BendiTV (direct)", true, cpu, null, "${if (ready > 0) cpu * 100 / ready else 0} % d'un cœur en moyenne")
+        tail.add("Processeur utilisé par TVPlayer One (direct)", true, cpu, null, "${if (ready > 0) cpu * 100 / ready else 0} % d'un cœur en moyenne")
         tail.add("Mémoire au plus haut (direct)", true, -1, null, mem.stop())
         ImportHistory.record(context, src, "Direct", ready, ready, cpu, mem.peakMb, count)
         return tail.encode()
@@ -668,7 +668,7 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             val wall = (System.nanoTime() - t0) / 1_000_000
             diag.add("Films et séries : durée totale", vr.status != VodStatus.FAILED, wall, total)
             diag.add("Prêt à l'emploi après (depuis le début de l'actualisation)", true, (System.nanoTime() - prog.startedAt) / 1_000_000)
-            diag.add("Processeur utilisé par BendiTV", true, cpu, null, "${if (wall > 0) cpu * 100 / wall else 0} % d'un cœur en moyenne")
+            diag.add("Processeur utilisé par TVPlayer One", true, cpu, null, "${if (wall > 0) cpu * 100 / wall else 0} % d'un cœur en moyenne")
             diag.add("Mémoire au plus haut pendant l'import", true, -1, null, mem.stop())
             val liveDiag = fresh.diag.orEmpty().substringBefore(VOD_DIAG_MARK).trimEnd()
             sources.setDiag(id, liveDiag + "\n" + VOD_DIAG_MARK + "\n" + diag.encode())

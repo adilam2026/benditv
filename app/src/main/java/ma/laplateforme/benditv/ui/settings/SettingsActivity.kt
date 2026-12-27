@@ -82,7 +82,7 @@ class SettingsActivity : AppCompatActivity() {
         button("Ajouter une playlist depuis mon téléphone (QR code)") { startActivity(Intent(this, PairingActivity::class.java)) }
         button("Actualiser la playlist active (chaînes, films, séries, guide)") { refreshActive() }
         btnAutoRefresh = button("") { chooseAutoRefresh() }
-        note("BendiTV s'ouvre tout de suite avec le catalogue déjà enregistré, puis vérifie le serveur en arrière-plan. En cas d'échec, les dernières données restent affichées.")
+        note("TVPlayer One s'ouvre tout de suite avec le catalogue déjà enregistré, puis vérifie le serveur en arrière-plan. En cas d'échec, les dernières données restent affichées.")
         button("Diagnostic du catalogue (chaînes, films, séries)") { startActivity(Intent(this, CatalogDiagActivity::class.java)) }
         button(if (ma.laplateforme.benditv.util.CrashLog.hasProblem(this)) "Journal technique (un arrêt est enregistré)" else "Journal technique (plantages)") {
             startActivity(Intent(this, JournalActivity::class.java))
@@ -118,7 +118,7 @@ class SettingsActivity : AppCompatActivity() {
             button("Mode Récepteur (expérience récepteur TV)") {
                 startActivity(Intent(this, ma.laplateforme.benditv.ui.simple.SimpleSettingsActivity::class.java))
             }
-            note("Pour une personne qui veut seulement regarder la télévision : BendiTV s'ouvre sur la dernière chaîne, " +
+            note("Pour une personne qui veut seulement regarder la télévision : TVPlayer One s'ouvre sur la dernière chaîne, " +
                 "OK affiche ses chaînes. Protégé par un PIN administrateur.")
         } else {
             note("Le mode Récepteur se configure sur la télévision (Mi Box), dans Réglages > Réglages avancés.")
@@ -128,9 +128,9 @@ class SettingsActivity : AppCompatActivity() {
         header("Aide et diagnostic")
         button(getString(R.string.diagnostic)) { startActivity(Intent(this, DiagnosticActivity::class.java)) }
         note(buildString {
-            append("BendiTV ${BuildConfig.VERSION_NAME} · Android minimal : 6.0 (API 23)\n")
+            append("TVPlayer One ${BuildConfig.VERSION_NAME} · Android minimal : 6.0 (API 23)\n")
             append("Appareil : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
-            append("BendiTV est un lecteur : il ne fournit aucune chaîne ni liste. Aucun compte, aucun serveur intermédiaire, aucune télémétrie. Identifiants chiffrés (Android Keystore).")
+            append("TVPlayer One est un lecteur : il ne fournit aucune chaîne ni liste. Aucun compte, aucun serveur intermédiaire, aucune télémétrie. Identifiants chiffrés (Android Keystore).")
         })
 
         val shown = page?.let { pages[it] }
@@ -161,7 +161,7 @@ class SettingsActivity : AppCompatActivity() {
                 setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_dim))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(Nav.dp(this@SettingsActivity, 4), Nav.dp(this@SettingsActivity, 12), 0, 0)
-                text = "BendiTV ${BuildConfig.VERSION_NAME} · un lecteur : l'appli ne fournit aucune chaîne ni liste."
+                text = "TVPlayer One ${BuildConfig.VERSION_NAME} · un lecteur : l'appli ne fournit aucune chaîne ni liste."
             }
             root.addView(menuNote)
         }

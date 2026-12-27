@@ -12,8 +12,8 @@ import ma.laplateforme.benditv.R
 import kotlin.math.max
 
 /**
- * Logo de l'écosystème Bendi validé par Adil le 25/12/2026 : B blanc sur fond bleu nuit,
- * télévision et courbe lumineuse rouges, lettrage « Bendi TV » pour fond sombre.
+ * Signature TVPlayer One (charte du 27/12/2026) : pictogramme lecture bleu compact,
+ * « TVPlayer » blanc et « One » bleu, pour fond sombre.
  * [withWordmark] à faux n'affiche que le symbole (icône).
  *
  * [progress] de 0 à 1 : le symbole apparaît, puis le lettrage se révèle de gauche à droite.
@@ -31,7 +31,7 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
     private val ratio: Float = if (logo.intrinsicHeight > 0) logo.intrinsicWidth.toFloat() / logo.intrinsicHeight else 1f
 
     init {
-        contentDescription = "BendiTV"
+        contentDescription = "TVPlayer One"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
@@ -55,8 +55,8 @@ class LogoView(context: Context, private val withWordmark: Boolean = true) : Vie
             logo.draw(canvas)
             return
         }
-        // Symbole (le quart gauche du dessin) en fondu, puis lettrage révélé.
-        val symbol = dw * 0.26f
+        // Pictogramme (environ 15 % gauche du dessin) en fondu, puis lettrage révélé.
+        val symbol = dw * 0.16f
         val a = (p / 0.35f).coerceIn(0f, 1f)
         val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
         canvas.save()

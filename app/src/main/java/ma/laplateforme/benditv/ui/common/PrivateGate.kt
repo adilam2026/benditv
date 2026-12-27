@@ -35,11 +35,11 @@ import ma.laplateforme.benditv.util.Device
  */
 object PrivateGate {
     const val FORGOT_TEXT =
-        "Le PIN ne peut être ni affiché ni réinitialisé, même par BendiTV.\n\n" +
+        "Le PIN ne peut être ni affiché ni réinitialisé, même par TVPlayer One.\n\n" +
             "Tu peux continuer à regarder cette playlist normalement.\n\n" +
             "Pour gérer ses informations, ajoute-la de nouveau avec les informations de ton fournisseur " +
             "et choisis un nouveau PIN. L'ancienne playlist reste verrouillée.\n\n" +
-            "Seul « Effacer les données » de BendiTV, dans les réglages d'Android, supprime tout, playlists comprises."
+            "Seul « Effacer les données » de TVPlayer One, dans les réglages d'Android, supprime tout, playlists comprises."
 
     /** Exécute [onOk] directement si la playlist n'est pas privée, sinon après le bon PIN. */
     fun require(activity: AppCompatActivity, sourceId: Long, action: String, onCancel: (() -> Unit)? = null, onOk: () -> Unit) {
@@ -293,7 +293,7 @@ class PinDialog(
                             app.user.checkPin(pin) || app.db.sources().all().any { PlaylistLock.matches(it, pin) }
                         }
                         busy = false
-                        if (clash) reset("Ce PIN est déjà utilisé ailleurs dans BendiTV. Choisis-en un autre.")
+                        if (clash) reset("Ce PIN est déjà utilisé ailleurs dans TVPlayer One. Choisis-en un autre.")
                         else { firstPin = pin; reset() }
                     }
                     return

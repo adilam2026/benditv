@@ -290,7 +290,7 @@ class CaptureTest {
         val f = File(app.filesDir, "demo-bendi.m3u")
         f.writeText(sb.toString())
         val t0 = System.currentTimeMillis()
-        val id = app.catalog.addSource(SourceForm("Démo BendiTV", SourceType.M3U_FILE, Uri.fromFile(f).toString()))
+        val id = app.catalog.addSource(SourceForm("Démo TVPlayer One", SourceType.M3U_FILE, Uri.fromFile(f).toString()))
         val r = app.catalog.refresh(id)
         assertTrue(r.message, r.ok)
         println("BENDITV import ${System.currentTimeMillis() - t0} ms : ${r.message}")
@@ -331,7 +331,7 @@ class CaptureTest {
             // Copie sans extension : une adresse en .mp4 serait classée comme film par la lecture de la playlist.
             val liveCopy = File(File(app.filesDir, "real/live").apply { mkdirs() }, "mire-direct")
             File(Uri.parse(video).path!!).copyTo(liveCopy, overwrite = true)
-            realBlock.append("#EXTINF:-1 tvg-id=\"mire\" tvg-logo=\"${img("MB", true)}\" group-title=\"Maroc\",Mire BendiTV\n${Uri.fromFile(liveCopy)}\n")
+            realBlock.append("#EXTINF:-1 tvg-id=\"mire\" tvg-logo=\"${img("MB", true)}\" group-title=\"Maroc\",Mire TVPlayer One\n${Uri.fromFile(liveCopy)}\n")
         }
         f.writeText(sb.toString().replaceFirst("#EXTM3U\n", "#EXTM3U\n$extra$realBlock"))
         val r3 = app.catalog.refresh(id)
@@ -399,7 +399,7 @@ class CaptureTest {
     @Test
     fun shots() = runBlocking {
         Thread.sleep(1500)
-        val src = app.catalog.allSources().first { it.name == "Démo BendiTV" }
+        val src = app.catalog.allSources().first { it.name == "Démo TVPlayer One" }
         val tv = Device.isTv(app)
 
         // Plusieurs playlists : choix au démarrage.
@@ -615,7 +615,7 @@ class CaptureTest {
     @Test
     fun recette34() = runBlocking {
         Thread.sleep(1500)
-        val src = app.catalog.allSources().first { it.name == "Démo BendiTV" }
+        val src = app.catalog.allSources().first { it.name == "Démo TVPlayer One" }
         val tv = Device.isTv(app)
 
         // Guide TV fictif autour de l'heure actuelle, pour le bandeau et le guide du lecteur.
@@ -640,7 +640,7 @@ class CaptureTest {
 
         // ---- Lecteur du direct : bandeau compact, actions à icônes, guide TV, options
         val rows = app.catalog.rows(fresh, ChannelFilter.ALL)
-        val live = rows.firstOrNull { it.name == "Mire BendiTV" } ?: rows.first { it.name == "2M HD" }
+        val live = rows.firstOrNull { it.name == "Mire TVPlayer One" } ?: rows.first { it.name == "2M HD" }
         println("BENDITV 3.4 lecteur direct sur « ${live.name} »")
         open(PlayerActivity.intent(app, fresh.id, ChannelFilter.ALL, live.id, PlaybackProfile.FAST), 8000)
         shot("40-direct-lecteur-image-seule")

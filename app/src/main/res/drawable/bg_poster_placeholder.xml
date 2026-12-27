@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Affiche absente : dégradé anthracite vers bleu nuit, le titre est écrit par-dessus. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape android:shape="rectangle"><gradient android:angle="315" android:startColor="#232326" android:centerColor="#18181A" android:endColor="#0E0E0F" /></shape></item>
+    <item><shape android:shape="rectangle"><gradient android:angle="315" android:startColor="#1B2C40" android:centerColor="#142232" android:endColor="#0D1722" /></shape></item>
     <item android:gravity="top|fill_horizontal" android:height="2dp">
-        <shape android:shape="rectangle"><solid android:color="#99E3131E" /></shape>
+        <shape android:shape="rectangle"><solid android:color="#99108CFF" /></shape>
     </item>
 </layer-list>

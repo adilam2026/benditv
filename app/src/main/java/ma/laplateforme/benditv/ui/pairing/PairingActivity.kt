@@ -161,7 +161,7 @@ class PairingActivity : AppCompatActivity() {
             setLineSpacing(0f, 1.25f)
         }, lp(8))
         side.addView(text(13f, R.color.text_dim).apply {
-            text = "Le QR code ne contient ni lien, ni identifiant, ni PIN. La page sert uniquement à ajouter une playlist. BendiTV ne fournit aucune chaîne."
+            text = "Le QR code ne contient ni lien, ni identifiant, ni PIN. La page sert uniquement à ajouter une playlist. TVPlayer One ne fournit aucune chaîne."
         }, lp(10))
         side.addView(status, lp(14))
     }
@@ -516,8 +516,8 @@ class PairingActivity : AppCompatActivity() {
         val b64 = runCatching {
             resources.openRawResource(R.drawable.benditv_logotype).use { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
         }.getOrNull()
-        if (b64 == null) "<header class=\"brand\"><h1>Bendi <span class=\"tv\">TV</span></h1></header>"
-        else "<header class=\"brand\"><img src=\"data:image/png;base64,$b64\" alt=\"Bendi TV\"></header>"
+        if (b64 == null) "<header class=\"brand\"><h1>TVPlayer <span class=\"tv\">One</span></h1></header>"
+        else "<header class=\"brand\"><img src=\"data:image/png;base64,$b64\" alt=\"TVPlayer One\"></header>"
     }
 
     private fun page(message: String, back: Boolean = false) = """
@@ -538,7 +538,7 @@ class PairingActivity : AppCompatActivity() {
         <title>BendiTV · Ajouter une playlist</title><style>$CSS</style></head><body><main>
         $brandHeader
         <section id="formbox"${if (progress) " hidden" else ""}>
-        <p class="dim">Ajoute ta playlist sur la TV. BendiTV est un lecteur : il ne fournit aucune chaîne.</p>
+        <p class="dim">Ajoute ta playlist sur la TV. TVPlayer One est un lecteur : il ne fournit aucune chaîne.</p>
         <form id="f" method="post" action="/$token" onsubmit="return go(event)">
           <p class="lab">Format</p>
           <div class="tabs">
@@ -651,20 +651,20 @@ class PairingActivity : AppCompatActivity() {
 
     companion object {
         private const val SAVE_TIMEOUT_MS = 20_000L
-        const val SUCCESS = "Playlist ajoutée avec succès. Vous pouvez maintenant utiliser BendiTV sur votre télévision."
+        const val SUCCESS = "Playlist ajoutée avec succès. Vous pouvez maintenant utiliser TVPlayer One sur votre télévision."
         private val PIN_RE = Regex("^[0-9]{4}$")
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
-        private const val CSS = "body{margin:0;background:#0B0B0C;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
+        private const val CSS = "body{margin:0;background:#080F18;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
             ".brand{margin:-22px -22px 18px;padding:18px 22px;background:linear-gradient(180deg,#121A5A,#080D36);border-bottom:1px solid #1E2670}" +
-            ".brand img{height:58px;width:auto;display:block}.brand h1{margin:0}.brand .tv{color:#E3131E}" +
+            ".brand img{height:58px;width:auto;display:block}.brand h1{margin:0}.brand .tv{color:#108CFF}" +
             "h1{color:#FFFFFF;letter-spacing:-.3px;font-size:24px}.dim{color:#A9A9AE}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
-            "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#E3131E}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
-            "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#E3131E;" +
+            "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#108CFF}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
+            "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#108CFF;" +
             "color:#FFFFFF;font-size:16px;font-weight:700}button:disabled{opacity:.6}a{color:#FF3B45}.lab{margin:14px 0 6px}.card{background:#161618;border:1px solid #2B2B2E;border-radius:12px;padding:12px 14px;margin-top:16px}" +
-            ".chk{margin:0}.chk input{width:auto}.badge{background:#E3131E;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:4px 0}" +
+            ".chk{margin:0}.chk input{width:auto}.badge{background:#108CFF;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:4px 0}" +
             "details{margin-top:16px}summary{color:#A9A9AE;cursor:pointer}.err{color:#FF3B45;font-weight:600}.ok{color:#3DD68C}.big{font-size:19px;font-weight:700;line-height:1.35}" +
             ".steps{list-style:none;padding:0;margin:16px 0}.steps li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1E1E21}.steps .m{width:18px;text-align:center}" +
-            ".steps .todo{color:#6E6E74}.steps .done .m{color:#3DD68C}.steps .now .m{color:#E3131E}.steps .fail .m{color:#FF3B45}"
+            ".steps .todo{color:#6E6E74}.steps .done .m{color:#3DD68C}.steps .now .m{color:#108CFF}.steps .fail .m{color:#FF3B45}"
     }
 }

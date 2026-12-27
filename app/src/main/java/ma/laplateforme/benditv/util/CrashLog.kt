@@ -37,7 +37,7 @@ object CrashLog {
         dir = d
         detectAbnormalStop(d)
         synchronized(events) { events.clear() }
-        note("démarrage de BendiTV ${version()}")
+        note("démarrage de TVPlayer One ${version()}")
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching { writeCrash(t, e) }
@@ -117,7 +117,7 @@ object CrashLog {
         val crashedAfter = crash.exists() && crash.lastModified() >= tr.lastModified() - 2000
         if (lastLine.substringAfterLast('|') != "visible" || crashedAfter) return
         val text = buildString {
-            append("ARRÊT INATTENDU de BendiTV, sans erreur de l'appli\n")
+            append("ARRÊT INATTENDU de TVPlayer One, sans erreur de l'appli\n")
             append("Constaté au démarrage suivant : ${fmt.format(Date())}\n")
             append("Dernière étape enregistrée : ${lastLine.substringBefore(" |")}\n")
             append(device()).append('\n')
@@ -136,7 +136,7 @@ object CrashLog {
             .sortedByDescending { it.first.lastModified() }
         val out = files.map { (f, t) -> t to runCatching { f.readText() }.getOrDefault("") }.toMutableList()
         val live = synchronized(events) { events.joinToString("\n") { it.substringBeforeLast('|') } }
-        out += "Étapes de la session en cours" to ("BendiTV ${version()}\n" + device() + "\n\n" + live)
+        out += "Étapes de la session en cours" to ("TVPlayer One ${version()}\n" + device() + "\n\n" + live)
         return out
     }
 

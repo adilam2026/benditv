@@ -169,12 +169,12 @@ object Nav {
                 contentDescription = tab.label + if (on) ", onglet actif" else ""
                 setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), dp(activity, 5))
                 setOnClickListener { if (tab != current) open(activity, tab) }
-                // Onglet actif : icône rouge sur un léger halo rouge.
+                // Onglet actif : icône sur un léger halo bleu.
                 val iconBox = android.widget.FrameLayout(activity).apply {
                     if (on) background = android.graphics.drawable.GradientDrawable().apply {
                         gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
                         gradientRadius = dp(activity, 20).toFloat()
-                        colors = intArrayOf(0x55E3131E, 0x00E3131E)
+                        colors = intArrayOf(0x55108CFF, 0x00108CFF)
                     }
                     addView(ImageView(activity).apply {
                         setImageResource(tab.icon)
