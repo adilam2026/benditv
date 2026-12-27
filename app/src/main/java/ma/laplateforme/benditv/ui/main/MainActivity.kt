@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_AUTOSTART = "autostart"
         /** Posé par l'accueil (carte de bouquet) : ouvrir directement ce bouquet. */
         const val EXTRA_GROUP = "group"
+        /** Valeur de [EXTRA_GROUP] qui ouvre « Mes chaînes favorites » (entrée Favoris du menu). */
+        const val FAVORITES_GROUP = "\u0000favoris"
         private const val PREVIEW_DELAY_MS = 800L
     }
 
@@ -114,7 +116,7 @@ class MainActivity : AppCompatActivity() {
         pendingGroup = null
         initialFocusDone = true
         tvDefaultPicked = true
-        val filter = ChannelFilter.group(g)
+        val filter = if (g == FAVORITES_GROUP) ChannelFilter.FAVORITES else ChannelFilter.group(g)
         val idx = s.categories.indexOfFirst { it.filter == filter }
         if (idx >= 0) { categoryAdapter.setSelected(idx); if (isTv) categoryList.scrollToPosition(idx) }
         if (searchField.text.isNotEmpty()) searchField.setText("")

@@ -25,12 +25,18 @@ import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
 import ma.laplateforme.benditv.util.Device
 
 /**
- * En-tête commun (maquette validée) : logo en haut à gauche ; sur TV, les onglets Accueil,
- * Direct, Films, Séries et la loupe de recherche ; à droite, la playlist active (« Nom ▾ »)
- * et Réglages, deux contrôles accessibles séparés.
+ * Navigation commune.
+ * - TV, mode Avancé : menu latéral fixe à gauche (cahier § 4) : logo, Accueil, TV en direct, Films,
+ *   Séries, Recherche, Favoris, Réglages, puis la playlist active et l'état Premium en bas.
+ *   « Sélectionné » (rubrique ouverte, fond bleu) et « focus » (anneau clair) restent distincts.
+ * - TV, mode Simplifié : barre haute compacte (logo, rubrique, playlist, Réglages), sans Accueil.
+ * - Téléphone : en-tête haut (logo, playlist, Réglages) ; les onglets sont dans la barre du bas.
  */
 class Header(private val activity: Activity, private val current: Nav.Tab) {
     private val tv = Device.isTv(activity)
+    private val simple = ma.laplateforme.benditv.simple.AppMode.isSimple(activity)
+    /** Vrai : menu latéral (TV, mode Avancé). */
+    val rail = tv && !simple
     val logo = LogoView(activity, withWordmark = true)
     private val chipLabel = TextView(activity).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 14f else 13f)
@@ -38,7 +44,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         setTypeface(typeface, Typeface.BOLD)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        maxWidth = Ui.dp(activity, if (tv) 300 else 160)
+        maxWidth = Ui.dp(activity, if (rail) 112 else if (tv) 300 else 160)
     }
     private val premium = Ui.premiumBadge(activity).apply { visibility = View.GONE }
     private val chip = LinearLayout(activity).apply {
@@ -47,9 +53,9 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         background = ContextCompat.getDrawable(activity, R.drawable.bg_header_chip)
         isFocusable = true
         isClickable = true
-        setPadding(Ui.dp(activity, if (tv) 12 else 12), 0, Ui.dp(activity, 8), 0)
-        addView(chipLabel)
-        addView(premium, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 8), 0)
+        addView(chipLabel, LinearLayout.LayoutParams(if (rail) 0 else LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, if (rail) 1f else 0f))
+        if (!rail) addView(premium, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = Ui.dp(activity, 6)
         })
         addView(ImageView(activity).apply {
@@ -59,12 +65,26 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         setOnClickListener { activity.startActivity(Intent(activity, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true)) }
         visibility = View.GONE
     }
-    private val settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
-        if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(activity, Nav.Tab.SETTINGS)
+    /** État Premium en bas du menu latéral (accès privé de la playlist active). */
+    private val premiumBlock = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 8), 0)
+        addView(ImageView(activity).apply { setImageResource(R.drawable.ic_crown) }, LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)))
+        addView(TextView(activity).apply {
+            text = "Premium"
+            setTextColor(Ui.color(activity, R.color.premium))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(Ui.dp(activity, 8), 0, 0, 0)
+        })
     }
+    private val settings: View
 
-    /** Onglets TV (vide sur téléphone, où la barre du bas les porte). */
+    /** Entrées de navigation de l'en-tête ou du menu (vide sur téléphone, où la barre du bas les porte). */
     val tabs = mutableListOf<View>()
+    private val tabViews = HashMap<Nav.Tab, View>()
 
     private fun roundButton(icon: Int, label: String, on: Boolean, click: () -> Unit) = ImageView(activity).apply {
         setImageResource(icon)
@@ -76,6 +96,34 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         contentDescription = label
         val p = Ui.dp(activity, if (tv) 8 else 9)
         setPadding(p, p, p, p)
+        setOnClickListener { click() }
+    }
+
+    /** Entrée du menu latéral : icône + libellé ; fond bleu si rubrique ouverte, anneau clair au focus. */
+    private fun railItem(icon: Int, label: String, on: Boolean, click: () -> Unit): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = ContextCompat.getDrawable(activity, R.drawable.bg_rail_item)
+        isFocusable = true
+        isClickable = true
+        isSelected = on
+        contentDescription = label + if (on) ", rubrique ouverte" else ""
+        setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 8), 0)
+        val tint = ContextCompat.getColorStateList(activity, R.color.rail_content)
+        addView(ImageView(activity).apply {
+            setImageResource(icon)
+            imageTintList = tint
+            isDuplicateParentStateEnabled = true
+        }, LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)))
+        addView(TextView(activity).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(tint)
+            if (on) setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            isDuplicateParentStateEnabled = true
+            setPadding(Ui.dp(activity, 12), 0, 0, 0)
+        })
         setOnClickListener { click() }
     }
 
@@ -94,30 +142,58 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         setOnClickListener { if (!on) Nav.openFromHeader(activity, t) }
     }
 
-    val view: LinearLayout = LinearLayout(activity).apply {
-        tag = Nav.HEADER_TAG
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        val h = if (tv) 48 else 16
-        setPadding(Ui.dp(activity, h), Ui.dp(activity, if (tv) 14 else 10), Ui.dp(activity, h), Ui.dp(activity, if (tv) 6 else 6))
-        addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, if (tv) 32 else 32)))
-        val size = Ui.dp(activity, if (tv) 36 else 36)
-        if (tv) {
-            val nav = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES)) {
-                val v = tab(t); tabs += v
-                nav.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size).apply { marginEnd = Ui.dp(activity, 2) })
+    val view: LinearLayout = LinearLayout(activity).apply { tag = Nav.HEADER_TAG }
+
+    init {
+        val a = activity
+        if (rail) {
+            view.orientation = LinearLayout.VERTICAL
+            view.setBackgroundColor(Ui.color(a, R.color.sidebar))
+            view.setPadding(Ui.dp(a, 12), Ui.dp(a, 22), Ui.dp(a, 12), Ui.dp(a, 18))
+            view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 26)).apply {
+                marginStart = Ui.dp(a, 8); bottomMargin = Ui.dp(a, 24)
+            })
+            fun add(t: Nav.Tab, v: View) {
+                tabs += v; tabViews[t] = v
+                view.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 42)).apply { bottomMargin = Ui.dp(a, 4) })
             }
-            val search = roundButton(R.drawable.ic_nav_search, "Recherche", current == Nav.Tab.SEARCH) {
-                if (current != Nav.Tab.SEARCH) Nav.openFromHeader(activity, Nav.Tab.SEARCH)
+            for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES, Nav.Tab.SEARCH)) {
+                add(t, railItem(t.icon, t.railLabel, t == current) { if (t != current) Nav.openFromHeader(a, t) })
             }
-            tabs += search
-            nav.addView(search, LinearLayout.LayoutParams(size, size))
-            addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(activity, 24) })
+            add(Nav.Tab.FAVORITES, railItem(R.drawable.ic_heart, "Favoris", false) { Nav.openFavorites(a) })
+            settings = railItem(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
+                if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
+            }
+            add(Nav.Tab.SETTINGS, settings)
+            view.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
+            view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 38)))
+            view.addView(premiumBlock)
+        } else {
+            view.orientation = LinearLayout.HORIZONTAL
+            view.gravity = Gravity.CENTER_VERTICAL
+            val h = if (tv) 48 else 16
+            view.setPadding(Ui.dp(a, h), Ui.dp(a, if (tv) 14 else 10), Ui.dp(a, h), Ui.dp(a, 6))
+            view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 32)))
+            val size = Ui.dp(a, 36)
+            if (simple && current != Nav.Tab.SETTINGS) {
+                // Mode Simplifié : nom de la rubrique, pas d'onglets (Retour ramène aux quatre tuiles).
+                view.addView(TextView(a).apply {
+                    text = current.railLabel
+                    setTextColor(Ui.color(a, R.color.text_dim))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 17f else 15f)
+                    setTypeface(typeface, Typeface.BOLD)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = Ui.dp(a, 18)
+                })
+            }
+            view.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
+            view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size))
+            settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
+                if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
+            }
+            if (tv) { tabViews[Nav.Tab.SETTINGS] = settings; tabs += settings }
+            view.addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(a, 6) })
         }
-        addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, size))
-        addView(settings, LinearLayout.LayoutParams(size, size).apply { marginStart = Ui.dp(activity, 6) })
     }
 
     init {
@@ -127,12 +203,8 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         })
     }
 
-    /** Vue de l'onglet de cet écran (onglet, loupe ou Réglages). */
-    private fun currentTabView(): View? = when (current) {
-        Nav.Tab.SETTINGS -> settings
-        Nav.Tab.SEARCH -> tabs.lastOrNull()
-        else -> tabs.getOrNull(listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES).indexOf(current))
-    }
+    /** Vue de l'entrée de cet écran dans le menu (ou Réglages), si elle existe. */
+    private fun currentTabView(): View? = tabViews[current]
 
     /**
      * Après un changement d'onglet depuis l'en-tête, le focus reste sur l'onglet choisi (jamais renvoyé
@@ -140,13 +212,13 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
      */
     private fun keepFocus() {
         if (!tv) return
-        val target = currentTabView() ?: return
-        val fromHeader = Nav.consumeHeaderFocus(current)
+        val target = currentTabView()
+        val fromHeader = target != null && Nav.consumeHeaderFocus(current)
         Nav.shownAt = android.os.SystemClock.uptimeMillis()
         Nav.shownFromHeader = fromHeader
         val focused = activity.currentFocus
-        val staleTab = focused != null && focused !== target && Nav.focusInHeader(activity) && (focused in tabs || focused === settings)
-        if (fromHeader || staleTab) {
+        val staleTab = target != null && focused != null && focused !== target && Nav.focusInHeader(activity) && focused in tabs
+        if (target != null && (fromHeader || staleTab)) {
             holdUntil = android.os.SystemClock.uptimeMillis() + 800
             target.requestFocus()
             // Le premier affichage d'un écran peut donner le focus par défaut au premier élément (Accueil) :
@@ -181,7 +253,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         content?.addFocusables(list, View.FOCUS_DOWN)
         val first = list.firstOrNull { it !is android.widget.EditText && it.isShown }
         if (first?.requestFocus() != true) {
-            val target = currentTabView() ?: return
+            val target = currentTabView() ?: settings
             if (activity.currentFocus == null || activity.currentFocus !== target) target.requestFocus()
         }
     }
@@ -206,7 +278,8 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             val active = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.firstOrNull()
             if (active == null) { chip.visibility = View.GONE; return@launch }
             chipLabel.text = active.name
-            premium.visibility = if (active.privateAccess) View.VISIBLE else View.GONE
+            premium.visibility = if (active.privateAccess && !rail) View.VISIBLE else View.GONE
+            premiumBlock.visibility = if (active.privateAccess && rail) View.VISIBLE else View.GONE
             chip.contentDescription = "Playlist active : ${active.name}" + (if (active.privateAccess) ", accès privé Premium" else "") +
                 ". Changer ou ajouter une playlist"
             chip.visibility = View.VISIBLE

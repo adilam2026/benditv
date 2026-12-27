@@ -19,7 +19,10 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
 import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ZapApp
+import ma.laplateforme.benditv.simple.AppMode
 import ma.laplateforme.benditv.simple.SimpleMode
+import ma.laplateforme.benditv.ui.mode.ModeChoiceActivity
+import ma.laplateforme.benditv.ui.mode.SimpleMenuActivity
 import ma.laplateforme.benditv.ui.simple.SimpleTvActivity
 import ma.laplateforme.benditv.data.db.ProgressEntity
 import ma.laplateforme.benditv.data.db.SourceEntity
@@ -71,6 +74,12 @@ class HomeActivity : AppCompatActivity() {
         if (SimpleMode.mustRoute(this)) {
             // Mode TV simplifié : directement la télévision, sans construire l'accueil.
             startActivity(Intent(this, SimpleTvActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            finish()
+            return
+        }
+        if (AppMode.isSimple(this)) {
+            // Mode Simplifié : les quatre rubriques, jamais d'accueil éditorial.
+            startActivity(Intent(this, SimpleMenuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             finish()
             return
         }
@@ -177,6 +186,11 @@ class HomeActivity : AppCompatActivity() {
                 if (pickerShown) { finish(); return@launch }
                 pickerShown = true
                 startActivity(Intent(this@HomeActivity, PlaylistPickerActivity::class.java))
+                return@launch
+            }
+            if (AppMode.needsChoice(this@HomeActivity)) {
+                // Premier lancement configuré, ou première ouverture après la mise à jour 4.0 : choix de l'interface.
+                startActivity(Intent(this@HomeActivity, ModeChoiceActivity::class.java))
                 return@launch
             }
             val src = sources.firstOrNull { it.id == app.prefs.current().activeSourceId } ?: sources.first()

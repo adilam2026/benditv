@@ -34,7 +34,8 @@ class RessourcesTest {
         "ic_nav_movies", "ic_nav_search", "ic_nav_series", "ic_pause", "ic_phone", "ic_pin",
         "ic_play", "ic_restart", "ic_settings", "ic_sort", "ic_star", "ic_star_outline",
         "ic_tv", "ic_view_grid", "ic_view_list", "icon_on_dark", "item_card", "item_category",
-        "item_channel", "item_source", "view_empty"
+        "item_channel", "item_source", "view_empty",
+        "bg_mode_card", "bg_rail_item", "ic_mode_simple", "ic_mode_advanced", "ic_heart", "ic_crown", "rail_content"
     )
 
     private fun ids(type: String, known: String): List<Int> {

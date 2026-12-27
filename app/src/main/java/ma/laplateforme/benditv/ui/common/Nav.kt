@@ -26,15 +26,16 @@ import ma.laplateforme.benditv.util.Device
  * à droite), barre en bas sur téléphone.
  */
 object Nav {
-    enum class Tab(val label: String, val icon: Int, val inBar: Boolean = true) {
-        HOME("Accueil", R.drawable.ic_nav_home), LIVE("Direct", R.drawable.ic_nav_live),
+    enum class Tab(val label: String, val icon: Int, val inBar: Boolean = true, val railLabel: String = label) {
+        HOME("Accueil", R.drawable.ic_nav_home), LIVE("Direct", R.drawable.ic_nav_live, railLabel = "TV en direct"),
         MOVIES("Films", R.drawable.ic_nav_movies), SERIES("Séries", R.drawable.ic_nav_series),
-        SEARCH("Recherche", R.drawable.ic_nav_search), SETTINGS("Réglages", R.drawable.ic_settings, inBar = false),
+        SEARCH("Recherche", R.drawable.ic_nav_search), FAVORITES("Favoris", R.drawable.ic_heart, inBar = false),
+        SETTINGS("Réglages", R.drawable.ic_settings, inBar = false),
     }
 
     private fun target(tab: Tab): Class<out Activity> = when (tab) {
         Tab.HOME -> HomeActivity::class.java
-        Tab.LIVE -> MainActivity::class.java
+        Tab.LIVE, Tab.FAVORITES -> MainActivity::class.java
         Tab.MOVIES -> MoviesActivity::class.java
         Tab.SERIES -> SeriesActivity::class.java
         Tab.SEARCH -> SearchActivity::class.java
@@ -88,6 +89,15 @@ object Nav {
         if (!headerHasFocus(activity)) block()
     }
 
+    /** Favoris du menu latéral : la TV en direct, ouverte sur « Mes chaînes favorites ». */
+    fun openFavorites(activity: Activity) {
+        activity.startActivity(Intent(activity, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            .putExtra(MainActivity.EXTRA_GROUP, MainActivity.FAVORITES_GROUP))
+        @Suppress("DEPRECATION")
+        activity.overridePendingTransition(0, 0)
+    }
+
     fun open(activity: Activity, tab: Tab) {
         val i = Intent(activity, target(tab)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         activity.startActivity(i)
@@ -96,8 +106,9 @@ object Nav {
     }
 
     /**
-     * Place l'en-tête et [content] : sur TV, en-tête avec onglets au-dessus du contenu (pas de rail) ;
-     * sur téléphone, barre de navigation en bas.
+     * Place la navigation et [content] : sur TV en mode Avancé, menu latéral fixe à gauche du contenu ;
+     * sur TV en mode Simplifié, barre haute compacte ; sur téléphone, en-tête en haut et barre en bas
+     * (sans barre en mode Simplifié : Retour ramène aux quatre rubriques).
      */
     fun setContent(activity: Activity, content: View, current: Tab): Header {
         val tv = Device.isTv(activity)
@@ -108,11 +119,19 @@ object Nav {
             if (ma.laplateforme.benditv.simple.SimpleMode.get(activity).enabled && ma.laplateforme.benditv.simple.SimpleMode.adminSession) {
                 addView(simpleReturnBar(activity), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            addView(header.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        if (!tv) {
-            // Séparateur très fin au-dessus de la barre, puis barre noire compacte.
+        if (header.rail) {
+            // Le contenu suit immédiatement le menu dans le même parent (recherche du focus par défaut).
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(header.view, LinearLayout.LayoutParams(dp(activity, 176), ViewGroup.LayoutParams.MATCH_PARENT))
+            row.addView(content, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            column.addView(header.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        if (!tv && !ma.laplateforme.benditv.simple.AppMode.isSimple(activity)) {
+            // Séparateur très fin au-dessus de la barre, puis barre compacte.
             column.addView(View(activity).apply { setBackgroundColor(0x1AFFFFFF) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
             column.addView(build(activity, current, false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 62)))
@@ -198,6 +217,15 @@ object Nav {
             bar.addView(item, lp)
         }
         return bar
+    }
+
+    /** Vrai si cet écran a le menu latéral (TV en mode Avancé). */
+    fun hasRail(activity: Activity): Boolean = Device.isTv(activity) && !ma.laplateforme.benditv.simple.AppMode.isSimple(activity)
+
+    /** Largeur utile du contenu en dp (écran moins le menu latéral). */
+    fun contentWidthDp(activity: Activity): Int {
+        val dm = activity.resources.displayMetrics
+        return (dm.widthPixels / dm.density).toInt() - if (hasRail(activity)) 176 else 0
     }
 
     fun dp(activity: Activity, v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()

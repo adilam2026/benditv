@@ -1,0 +1,197 @@
+package ma.laplateforme.benditv.ui.mode
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import ma.laplateforme.benditv.R
+import ma.laplateforme.benditv.ZapApp
+import ma.laplateforme.benditv.simple.AppMode
+import ma.laplateforme.benditv.simple.SimpleMode
+import ma.laplateforme.benditv.ui.brand.LogoView
+import ma.laplateforme.benditv.ui.common.Ui
+import ma.laplateforme.benditv.ui.home.HomeActivity
+import ma.laplateforme.benditv.ui.main.MainActivity
+import ma.laplateforme.benditv.ui.pairing.PairingActivity
+import ma.laplateforme.benditv.ui.playlists.AddPlaylistActivity
+import ma.laplateforme.benditv.ui.playlists.PlaylistPickerActivity
+import ma.laplateforme.benditv.ui.settings.SettingsActivity
+import ma.laplateforme.benditv.ui.simple.SimpleTvActivity
+import ma.laplateforme.benditv.ui.vod.MoviesActivity
+import ma.laplateforme.benditv.ui.vod.SearchActivity
+import ma.laplateforme.benditv.ui.vod.SeriesActivity
+import ma.laplateforme.benditv.util.Device
+
+/**
+ * Mode Simplifié (cahier § 5) : quatre grandes tuiles TV en direct, Films, Séries, Recherche.
+ * Pas d'accueil éditorial, pas de bannière ni de rangées. TV en direct au focus initial.
+ * Retour depuis une rubrique revient ici ; Retour ici quitte l'appli.
+ * Réglages par un petit bouton à part, qui ne fait pas partie des tuiles.
+ */
+class SimpleMenuActivity : AppCompatActivity() {
+
+    private lateinit var body: FrameLayout
+    private var shown: String? = null
+    private var lastFocus: String? = null
+    private var tv = false
+    private var playlistsBtn: View? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (SimpleMode.mustRoute(this)) { toReceiver(); return }
+        tv = Device.isTv(this)
+        val side = Ui.dp(this, if (tv) 48 else 16)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.color(this@SimpleMenuActivity, R.color.bg))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(side, Ui.dp(this@SimpleMenuActivity, if (tv) 24 else 14), side, 0)
+        }
+        top.addView(LogoView(this, withWordmark = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30)))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(smallButton(R.drawable.ic_list, "Playlists") {
+            startActivity(Intent(this, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
+        }.apply { tag = "simple_playlists"; visibility = View.GONE }.also { playlistsBtn = it }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)).apply { marginEnd = Ui.dp(this@SimpleMenuActivity, 8) })
+        top.addView(smallButton(R.drawable.ic_settings, "Réglages et changement de mode") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }.apply { tag = "simple_settings" }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
+        column.addView(top)
+        body = FrameLayout(this)
+        column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(column)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (SimpleMode.mustRoute(this)) { toReceiver(); return }
+        // Mode changé entre-temps (réglages) : on laisse l'écran du nouveau mode s'ouvrir.
+        if (AppMode.current(this) != AppMode.Mode.SIMPLE) {
+            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            finish()
+            return
+        }
+        load()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        lastFocus = currentFocus?.tag as? String
+    }
+
+    private fun load() = lifecycleScope.launch {
+        val app = ZapApp.get(this@SimpleMenuActivity)
+        val sources = app.catalog.allSources()
+        val key = if (sources.isEmpty()) "welcome" else "tiles"
+        playlistsBtn?.visibility = if (sources.size > 1) View.VISIBLE else View.GONE
+        if (sources.isNotEmpty()) {
+            val active = sources.firstOrNull { it.id == app.prefs.current().activeSourceId }
+            if (active == null) app.prefs.setActiveSource(sources.first().id)
+            ZapApp.playlistChosen = true
+            app.refreshIfStale(active ?: sources.first())
+        }
+        if (key != shown) {
+            shown = key
+            body.removeAllViews()
+            if (sources.isEmpty()) showWelcome() else showTiles()
+        } else {
+            lastFocus?.let { t -> body.findViewWithTag<View>(t)?.requestFocus() }
+        }
+    }
+
+    private fun showTiles() {
+        val c = this
+        val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        column.addView(Ui.title(c, "Que souhaitez-vous regarder ?", if (tv) 26f else 22f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, Ui.dp(c, if (tv) 28 else 18))
+        })
+        val tiles = listOf(
+            Tile("simple_live", R.drawable.ic_nav_live, "TV en direct", MainActivity::class.java),
+            Tile("simple_movies", R.drawable.ic_nav_movies, "Films", MoviesActivity::class.java),
+            Tile("simple_series", R.drawable.ic_nav_series, "Séries", SeriesActivity::class.java),
+            Tile("simple_search", R.drawable.ic_nav_search, "Recherche", SearchActivity::class.java),
+        )
+        val views = tiles.map { t ->
+            ModeChoiceActivity.card(c, tv = true, icon = t.icon, title = t.label, subtitle = null, current = false) {
+                startActivity(Intent(c, t.target))
+            }.apply { tag = t.tag }
+        }
+        if (tv) {
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            views.forEach { v ->
+                row.addView(v, LinearLayout.LayoutParams(Ui.dp(c, 196), Ui.dp(c, 172)).apply {
+                    marginStart = Ui.dp(c, 10); marginEnd = Ui.dp(c, 10)
+                })
+            }
+            column.addView(row)
+            column.addView(Ui.text(c, "OK pour ouvrir", 13f, R.color.text_faint).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(c, 24), 0, 0)
+            })
+        } else {
+            for (pair in views.chunked(2)) {
+                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEach { v ->
+                    row.addView(v, LinearLayout.LayoutParams(0, Ui.dp(c, 150), 1f).apply {
+                        setMargins(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6))
+                    })
+                }
+                column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        val side = Ui.dp(c, if (tv) 48 else 10)
+        body.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(side, 0, side, Ui.dp(c, 24))
+        })
+        val target = lastFocus?.let { t -> views.firstOrNull { it.tag == t } } ?: views.first()
+        target.post { target.requestFocus() }
+    }
+
+    private fun showWelcome() {
+        val c = this
+        val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        column.addView(Ui.text(c, "Ajoutez votre playlist pour commencer. TVPlayer One est un lecteur : il ne fournit aucune chaîne.", 15f, R.color.text_dim).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, Ui.dp(c, 20))
+        })
+        val add = Ui.button(c, "Ajouter ma première playlist", primary = true) { startActivity(Intent(c, AddPlaylistActivity::class.java)) }
+        column.addView(add)
+        if (tv) column.addView(Ui.button(c, "Ajouter depuis mon téléphone") { startActivity(Intent(c, PairingActivity::class.java)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(c, 10) })
+        body.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(Ui.dp(c, 32), 0, Ui.dp(c, 32), 0)
+        })
+        add.post { add.requestFocus() }
+    }
+
+    private fun smallButton(icon: Int, label: String, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(Ui.color(this@SimpleMenuActivity, R.color.text_dim))
+        background = ContextCompat.getDrawable(this@SimpleMenuActivity, R.drawable.bg_header_chip)
+        isFocusable = true
+        isClickable = true
+        contentDescription = label
+        val p = Ui.dp(this@SimpleMenuActivity, 9)
+        setPadding(p, p, p, p)
+        setOnClickListener { onClick() }
+    }
+
+    private fun toReceiver() {
+        startActivity(Intent(this, SimpleTvActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+
+    private class Tile(val tag: String, val icon: Int, val label: String, val target: Class<*>)
+}

@@ -46,6 +46,7 @@ class SimpleSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         app = ZapApp.get(this)
         mode = SimpleMode.get(this)
+        activatePending = savedInstanceState == null && activatePendingInit
         val pad = Ui.dp(this, if (Device.isTv(this)) 48 else 20)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -75,8 +76,18 @@ class SimpleSettingsActivity : AppCompatActivity() {
         }
         unlocked = true
         refresh()
+        if (activatePending && !mode.enabled) {
+            // Arrivée depuis le choix du mode : on enchaîne directement sur la configuration.
+            activatePending = false
+            root.post {
+                if (mode.channels.isEmpty()) ChannelPicker(this) { refresh(); if (mode.channels.isNotEmpty()) toggleEnabled() }.show()
+                else toggleEnabled()
+            }
+        }
     }
     private var gateShown = false
+    private val activatePendingInit by lazy { intent.getBooleanExtra(EXTRA_ACTIVATE, false) }
+    private var activatePending = false
 
     /** « PIN oublié ? » : seul le code de récupération permet de choisir un nouveau PIN. */
     private fun recoverAtGate() {
@@ -546,6 +557,8 @@ class SimpleSettingsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_FROM_SIMPLE = "from_simple"
+        /** Ouvert depuis le choix du mode : enchaîne sur les chaînes, le PIN puis l'activation. */
+        const val EXTRA_ACTIVATE = "activate"
         const val ACCESS_HELP =
             "Accès administrateur depuis la télévision : appuie sur ◀ (flèche gauche), choisis « Administrer », " +
                 "puis saisis le PIN. Accès de secours : OK pour ouvrir « Mes chaînes », ◀ jusqu'au cadenas, puis OK."

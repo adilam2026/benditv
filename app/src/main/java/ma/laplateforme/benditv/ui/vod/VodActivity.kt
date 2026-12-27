@@ -84,9 +84,9 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
 
         // Largeur des affiches calculée pour remplir exactement la grille (3 colonnes sur téléphone),
         // avec un espacement régulier : marge de 5 dp de chaque côté de chaque carte.
-        val dm = resources.displayMetrics
-        val contentDp = (dm.widthPixels / dm.density).toInt() - (if (isTv) 96 else 32) + 10
-        val span = if (isTv) maxOf(6, contentDp / 150) else maxOf(3, contentDp / 132)
+        val rail = Nav.hasRail(this)
+        val contentDp = Nav.contentWidthDp(this) - (if (isTv) 96 else 32) + 10
+        val span = if (rail) maxOf(5, contentDp / 140) else if (isTv) maxOf(6, contentDp / 150) else maxOf(3, contentDp / 132)
         val cardWidth = contentDp / span - 10
         gridAdapter = CardAdapter(onClick = ::open, onLongClick = ::toggleFavorite, widthDp = cardWidth)
         grid = RecyclerView(this).apply {

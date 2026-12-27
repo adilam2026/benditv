@@ -34,6 +34,9 @@ class MesuresTest {
     private val instr = InstrumentationRegistry.getInstrumentation()
     private val app: ZapApp = ApplicationProvider.getApplicationContext()
 
+    // TVPlayer One 4.0 : interface Avancée déjà choisie (sinon le choix des trois modes s'ouvre au lancement).
+    init { ma.laplateforme.benditv.simple.AppMode.set(ApplicationProvider.getApplicationContext(), ma.laplateforme.benditv.simple.AppMode.Mode.ADVANCED) }
+
     private fun version() = app.packageManager.getPackageInfo(app.packageName, 0).versionName
 
     private fun top(): Activity? {

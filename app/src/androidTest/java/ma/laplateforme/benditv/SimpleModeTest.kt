@@ -47,6 +47,9 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class SimpleModeTest {
     private val app: ZapApp get() = ApplicationProvider.getApplicationContext()
+
+    // TVPlayer One 4.0 : interface Avancée déjà choisie (sinon le choix des trois modes s'ouvre au lancement).
+    init { ma.laplateforme.benditv.simple.AppMode.set(ApplicationProvider.getApplicationContext(), ma.laplateforme.benditv.simple.AppMode.Mode.ADVANCED) }
     private val instr get() = InstrumentationRegistry.getInstrumentation()
     private val mode get() = SimpleMode.get(app)
 

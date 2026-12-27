@@ -151,6 +151,14 @@ class SettingsActivity : AppCompatActivity() {
                 val p4 = Nav.dp(this@SettingsActivity, 4)
                 setPadding(p4, p4, p4, p4)
             }
+            val modeName = when (ma.laplateforme.benditv.simple.AppMode.current(this)) {
+                ma.laplateforme.benditv.simple.AppMode.Mode.SIMPLE -> "Simplifié"
+                ma.laplateforme.benditv.simple.AppMode.Mode.RECEIVER -> "Récepteur"
+                else -> "Avancé"
+            }
+            menuRow(card, R.drawable.ic_mode_advanced, "Changer de mode", "Interface actuelle : $modeName", "") {
+                ma.laplateforme.benditv.ui.mode.ModeChoiceActivity.open(this, change = true)
+            }
             menuRow(card, R.drawable.ic_add, "Playlists", "Changer, ajouter, modifier, QR code", PAGE_PLAYLISTS)
             menuRow(card, R.drawable.ic_play, "Lecture", "Lecteur, aperçu, préchargement, démarrage", PAGE_PLAYBACK)
             menuRow(card, R.drawable.ic_star, "Profils et contrôle parental", "Profils, code PIN, catégories adultes", PAGE_PROFILES)
@@ -184,7 +192,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var menuNote: TextView? = null
 
-    private fun menuRow(parent: LinearLayout, icon: Int, title: String, desc: String, key: String) {
+    private fun menuRow(parent: LinearLayout, icon: Int, title: String, desc: String, key: String, action: (() -> Unit)? = null) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -196,7 +204,8 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(p, Nav.dp(this@SettingsActivity, 8), p, Nav.dp(this@SettingsActivity, 8))
             contentDescription = "$title. $desc"
             setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java).putExtra(EXTRA_PAGE, key))
+                if (action != null) action()
+                else startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java).putExtra(EXTRA_PAGE, key))
             }
         }
         val ic = android.widget.ImageView(this).apply {
