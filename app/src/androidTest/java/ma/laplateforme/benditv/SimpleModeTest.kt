@@ -518,7 +518,7 @@ class SimpleModeTest {
         }
         // Un réglage modifié, puis une coupure réseau : aucun retour non souhaité vers la lecture.
         val before = mode.menuTimeoutSec
-        clickNode("Fermeture automatique du menu")
+        clickNode("Fermeture automatique de la liste")
         assertTrue("réglage modifié", mode.menuTimeoutSec != before)
         mode.menuTimeoutSec = before
         networkBlip()

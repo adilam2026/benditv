@@ -110,7 +110,7 @@ object Nav {
      * sur TV en mode Simplifié, barre haute compacte ; sur téléphone, en-tête en haut et barre en bas
      * (sans barre en mode Simplifié : Retour ramène aux quatre rubriques).
      */
-    fun setContent(activity: Activity, content: View, current: Tab): Header {
+    fun setContent(activity: Activity, content: View, current: Tab, backToRail: Boolean = true): Header {
         val tv = Device.isTv(activity)
         val header = Header(activity, current)
         val column = LinearLayout(activity).apply {
@@ -148,7 +148,7 @@ object Nav {
             // sans remonter les rangées. Les retours propres à l'écran (bouquet → liste) passent avant.
             val cb = object : androidx.activity.OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (header.focusRailFromContent()) return
+                    if (backToRail && header.focusRailFromContent()) return
                     isEnabled = false
                     activity.onBackPressedDispatcher.onBackPressed()
                     isEnabled = true

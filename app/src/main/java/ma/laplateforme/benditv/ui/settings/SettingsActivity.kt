@@ -68,7 +68,8 @@ class SettingsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, Nav.dp(this@SettingsActivity, 8), pad, pad)
         }
-        Nav.setContent(this, ScrollView(this).apply { addView(root) }, Nav.Tab.SETTINGS)
+        // Une sous-page (Lecture, Réglages avancés…) est un détail : RETOUR revient directement à la liste des réglages.
+        Nav.setContent(this, ScrollView(this).apply { addView(root) }, Nav.Tab.SETTINGS, backToRail = page == null)
         val pages = LinkedHashMap<String, LinearLayout>()
         fun section(key: String): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { pages[key] = it; list = it }
 
