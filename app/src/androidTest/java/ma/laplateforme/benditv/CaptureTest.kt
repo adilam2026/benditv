@@ -749,14 +749,20 @@ class CaptureTest {
             val pv = root.getChildAt(root.childCount - 1) as ViewGroup
             val frame = pv.getChildAt(0)
             val w = dm.widthPixels.toFloat()
-            fun pc(v: View) = "%.1f %%".format(v.width * 100 / w)
+            fun x(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }[0]
             fun dp(v: View) = (v.width / dm.density).toInt()
+            // Parts de l'écran, marges comprises : chaque colonne va jusqu'au milieu de la gouttière suivante.
+            val bqEnd = (x(bq) + bq.width + x(ch)) / 2f
+            val chEnd = (x(ch) + ch.width + x(pv)) / 2f
+            fun pc(a: Float) = "%.1f %%".format(a * 100 / w)
             line = "écran ${dm.widthPixels}x${dm.heightPixels} densité ${dm.densityDpi} (${(w / dm.density).toInt()} dp) | " +
-                "menu ${pc(rail)} ${dp(rail)} dp | bouquets ${pc(bq)} ${dp(bq)} dp | chaînes ${pc(ch)} ${dp(ch)} dp | " +
-                "aperçu ${pc(pv)} ${dp(pv)} dp | cadre ${frame.width}x${frame.height} ratio ${"%.3f".format(frame.width.toFloat() / frame.height)}"
-            assertTrue("bouquets ≥ 180 dp : $line", dp(bq) >= 179)
-            assertTrue("chaînes ≥ 240 dp : $line", dp(ch) >= 239)
-            assertTrue("aperçu ≥ 250 dp : $line", dp(pv) >= 249)
+                "menu ${pc(rail.width.toFloat())} | bouquets ${pc(bqEnd - rail.width)} | chaînes ${pc(chEnd - bqEnd)} | aperçu ${pc(w - chEnd)} | " +
+                "largeurs utiles ${dp(rail)}/${dp(bq)}/${dp(ch)}/${dp(pv)} dp | cadre ${frame.width}x${frame.height} ratio ${"%.3f".format(frame.width.toFloat() / frame.height)}"
+            if (w / dm.density >= 900) {
+                assertTrue("bouquets ≥ 150 dp : $line", dp(bq) >= 149)
+                assertTrue("chaînes ≥ 200 dp : $line", dp(ch) >= 199)
+                assertTrue("aperçu ≥ 230 dp : $line", dp(pv) >= 229)
+            }
             assertTrue("aperçu 16:9 : $line", kotlin.math.abs(frame.width.toFloat() / frame.height - 16f / 9f) < 0.02f)
         }
         println("BENDITV COLONNES $tag $line")

@@ -334,7 +334,8 @@ class ChannelAdapter(
         // Mention « En direct » discrète (point rouge), programme en cours, horaires et avancement.
         h.now.text = live(h.now.context, item.now ?: "En direct")
         if (item.start > 0 && item.stop > item.start) {
-            h.times.visibility = View.VISIBLE
+            // Sur TV, les horaires sont dans la colonne d'aperçu : le nom de la chaîne garde toute la place.
+            h.times.visibility = if (compact) View.GONE else View.VISIBLE
             h.progress.visibility = View.VISIBLE
             h.times.text = "${clock.format(java.util.Date(item.start))} – ${clock.format(java.util.Date(item.stop))}"
             val now = System.currentTimeMillis()

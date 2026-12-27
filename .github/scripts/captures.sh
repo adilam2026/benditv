@@ -48,6 +48,7 @@ if adb shell pm list features | grep -q leanback; then
   for cfg in "720p 1280x720 213" "1080p 1920x1080 320" "4k 3840x2160 640" "1080p-densite-240 1920x1080 240" "4k-densite-320 3840x2160 320"; do
     set -- $cfg
     adb shell wm size "$2"; adb shell wm density "$3"; sleep 5
+    echo "Taille demandée $2 à $3 ppp, taille obtenue : $(adb shell wm size | tr -d '\r' | tr '\n' ' ')"
     adb shell am force-stop $APP
     adb logcat -c
     out="$(adb shell am instrument -w -e tag "$1" -e class "ma.laplateforme.benditv.CaptureTest#colonnes" "$RUNNER" | tr -d '\r')"

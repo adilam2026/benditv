@@ -24,10 +24,24 @@ class TvColumnsTest {
     @Test fun uhd4k() = check(3840, 4f)
     @Test fun uhd4kDensiteBasse() = check(3840, 2f)
 
-    @Test fun proportionsSurGrandEcran() {
-        val w = TvColumns.compute(3840, 2f) // 1920 dp
-        val s = 3840f
-        assertEquals(0.15f, w.menu / s, 0.01f)
-        assertTrue(w.preview / s in 0.28f..0.34f)
+    /** Parts de chaque colonne, marges comprises (comme mesuré sur la version Samsung/LG). */
+    private fun parts(px: Int, density: Float) {
+        val w = TvColumns.compute(px, density)
+        val o = Math.round(TvColumns.OUTER_DP * density).toFloat(); val g = Math.round(TvColumns.GAP_DP * density).toFloat()
+        val s = px.toFloat()
+        assertEquals("menu", 0.15f, w.menu / s, 0.006f)
+        assertEquals("bouquets", 0.23f, (w.bouquets + o + g / 2) / s, 0.006f)
+        assertEquals("chaînes", 0.30f, (w.channels + g) / s, 0.006f)
+        assertEquals("aperçu", 0.32f, (w.preview + g / 2 + o) / s, 0.006f)
+    }
+
+    @Test fun parts720p() = parts(1280, 1.33125f)
+    @Test fun parts1080p() = parts(1920, 2f)
+    @Test fun parts4k() = parts(3840, 4f)
+    @Test fun parts4kDensiteBasse() = parts(3840, 2f)
+
+    @Test fun ecranTresEtroitSansPlantage() {
+        val w = TvColumns.compute(960, 2f) // 480 dp : configuration irréaliste, l'ordre doit tenir
+        assertTrue(w.bouquets > 0 && w.channels > w.bouquets && w.preview >= w.channels)
     }
 }
