@@ -97,6 +97,15 @@ class ModeTest {
         Thread.sleep(settle)
     }
 
+    /** TV : focus attendu puis OK. Téléphone (mode tactile, pas de focus visible) : appui direct sur l'élément. */
+    private fun press(tag: String, settle: Long = 600) {
+        if (tv) { key(KeyEvent.KEYCODE_DPAD_CENTER, settle); return }
+        instr.runOnMainSync { top()?.window?.decorView?.findViewWithTag<View>(tag)?.performClick() }
+        if (settle > 0) Thread.sleep(settle)
+    }
+
+    private fun focusOk(msg: String, tag: String) { if (tv) assertTrue(msg, waitFocus(tag)) }
+
     private fun launchHome() {
         app.startActivity(Intent(app, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
@@ -136,7 +145,7 @@ class ModeTest {
             }
         }
         assertEquals("cartes de mode (Récepteur seulement sur TV)", if (tv) 3 else 2, cards)
-        assertTrue("focus initial sur Simplifié", waitFocus("mode_simple"))
+        focusOk("focus initial sur Simplifié", "mode_simple")
         shot("01-choix-des-modes")
         if (tv) {
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -146,10 +155,10 @@ class ModeTest {
             key(KeyEvent.KEYCODE_DPAD_LEFT); key(KeyEvent.KEYCODE_DPAD_LEFT)
             assertTrue("◀ ◀ : retour sur Simplifié", waitFocus("mode_simple"))
         }
-        key(KeyEvent.KEYCODE_DPAD_CENTER, 600)
+        press("mode_simple")
         val menu = waitTop(SimpleMenuActivity::class.java)
         assertEquals(AppMode.Mode.SIMPLE, AppMode.current(app))
-        assertTrue("TV en direct au focus", waitFocus("simple_live"))
+        focusOk("TV en direct au focus", "simple_live")
         var tiles = 0
         instr.runOnMainSync {
             for (m in listOf("simple_live", "simple_movies", "simple_series", "simple_search")) {
@@ -161,25 +170,25 @@ class ModeTest {
 
         // OK sur TV en direct, Retour : revient sur la même tuile.
         var t = SystemClock.uptimeMillis()
-        key(KeyEvent.KEYCODE_DPAD_CENTER, 0)
+        press("simple_live", 0)
         waitTop(MainActivity::class.java)
         log("TV en direct ouverte en ${SystemClock.uptimeMillis() - t} ms")
         shot("03-simplifie-tv-en-direct", 1500)
         key(KeyEvent.KEYCODE_BACK, 600)
         waitTop(SimpleMenuActivity::class.java)
-        assertTrue("Retour : focus sur TV en direct", waitFocus("simple_live"))
+        focusOk("Retour : focus sur TV en direct", "simple_live")
 
         // Films, Retour : focus sur Films.
-        key(if (tv) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertTrue("▶ : Films", waitFocus("simple_movies"))
+        if (tv) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focusOk("▶ : Films", "simple_movies")
         t = SystemClock.uptimeMillis()
-        key(KeyEvent.KEYCODE_DPAD_CENTER, 0)
+        press("simple_movies", 0)
         waitTop(MoviesActivity::class.java)
         log("Films ouverts en ${SystemClock.uptimeMillis() - t} ms")
         shot("04-simplifie-films", 1500)
         key(KeyEvent.KEYCODE_BACK, 600)
         waitTop(SimpleMenuActivity::class.java)
-        assertTrue("Retour : focus sur Films", waitFocus("simple_movies"))
+        focusOk("Retour : focus sur Films", "simple_movies")
 
         // Relance : le mode est mémorisé, pas de nouveau choix.
         launchHome()
@@ -199,10 +208,10 @@ class ModeTest {
         app.startActivity(Intent(app, ModeChoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(ModeChoiceActivity.EXTRA_CHANGE, true))
         waitTop(ModeChoiceActivity::class.java)
-        assertTrue("focus sur le mode actuel", waitFocus("mode_simple"))
-        key(if (tv) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
-        assertTrue("Avancé", waitFocus("mode_advanced"))
-        key(KeyEvent.KEYCODE_DPAD_CENTER, 600)
+        focusOk("focus sur le mode actuel", "mode_simple")
+        if (tv) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focusOk("Avancé", "mode_advanced")
+        press("mode_advanced")
         val home = waitTop(HomeActivity::class.java)
         assertEquals(AppMode.Mode.ADVANCED, AppMode.current(app))
         Thread.sleep(2500)
