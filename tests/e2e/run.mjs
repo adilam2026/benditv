@@ -23,6 +23,7 @@ const wait = (ms) => p.waitForTimeout(ms);
 async function key(k, n, gap) { for (let i = 0; i < (n || 1); i++) { await p.keyboard.press(k); await wait(gap || 220); } }
 async function top() { return p.evaluate(() => { const a = window.__tvp1.app.top(); return a ? a.name : null; }); }
 async function shot(name, caption) {
+  if (process.env.NOLABEL) { const f = String(shotN++).padStart(2, '0') + '-' + name + '.png'; await p.evaluate(() => { const t = document.querySelector('.toast'); if (t) t.style.display = 'none'; }); await p.screenshot({ path: join(OUT, 'captures', f) }); captures.push({ file: f, caption }); return; }
   await p.evaluate((t) => { let d = document.getElementById('__lbl'); if (!d) { d = document.createElement('div'); d.id = '__lbl'; d.style.cssText = 'position:fixed;right:6px;bottom:4px;z-index:99999;font:11px sans-serif;color:#fff;background:rgba(0,0,0,.65);padding:2px 6px;border-radius:4px;pointer-events:none'; document.body.appendChild(d); } d.textContent = t; }, LABEL);
   const f = String(shotN++).padStart(2, '0') + '-' + name + '.png'; await p.screenshot({ path: join(OUT, 'captures', f) }); captures.push({ file: f, caption });
 }
