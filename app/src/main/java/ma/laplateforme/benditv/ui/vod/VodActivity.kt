@@ -815,6 +815,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     /** Retour rapide sur la catégorie ouverte, sans remonter la grille. */
+    /** Focus sur l'affiche [p], après défilement si elle n'est pas encore affichée. */
+    private fun focusGridPosition(p: Int) {
+        grid.findViewHolderForAdapterPosition(p)?.itemView?.let { if (it.requestFocus()) return }
+        grid.scrollToPosition(p)
+        grid.post { grid.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus() }
+    }
+
     private fun focusSelectedCategory() {
         val list = catList ?: return
         val ad = catAdapter ?: return
@@ -845,6 +852,21 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                     if (item != null) {
                         val pos = grid.getChildAdapterPosition(item)
                         if (pos >= 0 && pos % span == 0) { focusSelectedCategory(); return true }
+                    }
+                }
+                // BAS dans la grille : le focus ne la quitte jamais (fin de page en cours de chargement,
+                // dernière rangée incomplète) ; on charge la suite au lieu de sauter vers un autre élément.
+                if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val item = grid.findContainingItemView(f)
+                    val pos = if (item != null) grid.getChildAdapterPosition(item) else -1
+                    if (pos >= 0) {
+                        val last = (grid.adapter?.itemCount ?: 0) - 1
+                        if (pos / span == last / span) { loadMore(); return true }
+                        val target = minOf(pos + span, last)
+                        if (pos + span > last) { focusGridPosition(target); return true }
+                        val handled = super.dispatchKeyEvent(e)
+                        if (grid.findContainingItemView(currentFocus ?: grid) == null) focusGridPosition(target)
+                        return handled
                     }
                 }
             }
