@@ -144,6 +144,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             clipToPadding = false
             setPadding(0, Ui.dp(this@VodActivity, 2), 0, Ui.dp(this@VodActivity, 16))
             clipChildren = false
+            if (isTv) {
+                // TV : les affiches qui défilent restent sous l'en-tête, jamais par-dessus ; la marge du haut
+                // laisse la place à l'agrandissement (×1,06) de l'affiche sélectionnée.
+                clipToPadding = true
+                clipChildren = true
+                setPadding(0, Ui.dp(this@VodActivity, 10), 0, Ui.dp(this@VodActivity, 14))
+            }
             setHasFixedSize(true)
             setItemViewCacheSize(24)
             layoutManager = GridLayoutManager(this@VodActivity, this@VodActivity.span)
