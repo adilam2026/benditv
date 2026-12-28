@@ -1,6 +1,9 @@
 package ma.laplateforme.benditv.ui.vod
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +30,8 @@ import ma.laplateforme.benditv.data.source.SourceType
 import ma.laplateforme.benditv.data.source.VodStatus
 import ma.laplateforme.benditv.data.source.VodRepository.Query
 import ma.laplateforme.benditv.data.source.VodRepository.Sort
+import ma.laplateforme.benditv.data.source.VodRepository.Smart
+import ma.laplateforme.benditv.util.Text
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
 import ma.laplateforme.benditv.ui.common.Fmt
@@ -77,6 +82,22 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private var catAdapter: SimpleCategoryAdapter? = null
     private var catDp = 0
 
+    // ---- TV (Avancé et Simplifié), maquettes Films/Séries validées le 28/12 : menu, catégories, affiches.
+    private var catList: RecyclerView? = null
+    private var catSearch: EditText? = null
+    private var titleView: TextView? = null
+    /** Catégorie ouverte : « all », « fav », « new », « resume », « watched » ou « cat:<nom> ». */
+    private var selKey = "all"
+    private var smartCounts: Map<String, Int> = emptyMap()
+    private var pendingPick: Job? = null
+    /** Position d'affiche à retrouver (mémoire de navigation), -1 sinon. */
+    private var restorePos = -1
+    private var focusGridAfterLoad = false
+    private var lastGridId: String? = null
+    private var span = 5
+    private var pickStarted = 0L
+    private val navPrefs by lazy { getSharedPreferences("tvp_vod_nav", MODE_PRIVATE) }
+
     private val tab get() = if (kind == VodEntity.MOVIE) Nav.Tab.MOVIES else Nav.Tab.SERIES
     private val label get() = if (kind == VodEntity.MOVIE) "Films" else "Séries"
     private val one get() = if (kind == VodEntity.MOVIE) "film" else "série"
@@ -90,6 +111,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         saved[kind]?.let { query = it }
         // Simplifié : ni filtres ni tri, ordre alphabétique (pas de « derniers ajouts » mis en avant).
         if (simple) query = Query(kind, category = simpleCat[kind], sort = Sort.TITLE)
+        // TV : la catégorie vient de la colonne (mémorisée par playlist), la recherche de titres de la rubrique Recherche.
+        if (isTv) query = query.copy(text = "", category = null, favoritesOnly = false, smart = null)
 
         // Largeur des affiches calculée pour remplir exactement la grille (3 colonnes sur téléphone),
         // avec un espacement régulier : marge de 5 dp de chaque côté de chaque carte.
@@ -99,8 +122,22 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             else Nav.contentWidthDp(this) - (if (isTv) 96 else 32) + 10
         val span = if (simple && isTv) maxOf(5, contentDp / 150)
             else if (rail) maxOf(5, contentDp / 140) else if (isTv) maxOf(6, contentDp / 150) else maxOf(3, contentDp / 132)
-        val cardWidth = contentDp / span - 10
-        gridAdapter = CardAdapter(onClick = ::open, onLongClick = ::toggleFavorite, widthDp = cardWidth)
+        var cardWidth = contentDp / span - 10
+        this.span = span
+        if (isTv) {
+            // Trois zones : menu compact (Avancé), catégories, puis la plus grande place possible aux affiches.
+            val avail = if (rail) Nav.compactContentWidthDp(this) else Nav.contentWidthDp(this)
+            catDp = (avail * 0.21f).toInt().coerceIn(196, 280)
+            val pads = if (rail) 16 + 24 else 32 + 32
+            val gridDp = avail - pads - catDp - 16
+            this.span = maxOf(5, gridDp / 124)
+            cardWidth = gridDp / this.span - 10
+        }
+        gridAdapter = CardAdapter(
+            onClick = ::open, onLongClick = ::toggleFavorite, widthDp = cardWidth,
+            onFocus = if (isTv) { c -> lastGridId = c.id } else null,
+            focusFrame = if (isTv) R.drawable.bg_poster_focus_red else 0,
+        )
         grid = RecyclerView(this).apply {
             adapter = gridAdapter
             itemAnimator = null
@@ -109,7 +146,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             clipChildren = false
             setHasFixedSize(true)
             setItemViewCacheSize(24)
-            layoutManager = GridLayoutManager(this@VodActivity, span)
+            layoutManager = GridLayoutManager(this@VodActivity, this@VodActivity.span)
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                     val lm = rv.layoutManager as? GridLayoutManager ?: return
@@ -152,7 +189,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val h = Ui.dp(this, if (isTv) 40 else 44)
         val ph = Ui.dp(this, if (isTv) 36 else 34)
         val gap = Ui.dp(this, 8)
-        val content = if (simple) simpleContent(gap) else LinearLayout(this).apply {
+        val content = if (isTv) tvContent(gap) else if (simple) simpleContent(gap) else LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val padH = Ui.dp(this@VodActivity, if (isTv) 48 else 16)
             setPadding(padH, Ui.dp(this@VodActivity, 6), padH, 0)
@@ -199,7 +236,22 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 topMargin = gap / 2; marginStart = -Ui.dp(this@VodActivity, 5); marginEnd = -Ui.dp(this@VodActivity, 5)
             })
         }
-        header = Nav.setContent(this, content, tab)
+        header = Nav.setContent(this, content, tab, compactRail = isTv && !simple)
+        if (isTv) {
+            // RETOUR : affiches → catégorie ouverte ; recherche de catégorie remplie → effacée ;
+            // catégories → menu (Avancé, géré par la navigation commune) ou rubriques (Simplifié).
+            onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val f = currentFocus
+                    if (f != null && grid.findContainingItemView(f) != null) { focusSelectedCategory(); return }
+                    val cs = catSearch
+                    if (f === cs && cs != null && cs.text.isNotEmpty()) { cs.setText(""); return }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            })
+        }
         refreshControls()
     }
 
@@ -218,7 +270,14 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
             showState(s)
             watch()
-            if (!changed && rows.isNotEmpty()) return@launch
+            if (!changed && rows.isNotEmpty()) {
+                // Retour d'une fiche ou du lecteur : seuls les nombres changent (favori, reprise), la grille et le focus restent.
+                if (isTv) {
+                    smartCounts = app.vod.smartCounts(s, kind)
+                    buildTvCategories()
+                }
+                return@launch
+            }
             // Autre playlist : les filtres d'une playlist ne s'appliquent pas à une autre.
             if (srcOf[kind] != null && srcOf[kind] != s.id) {
                 query = Query(kind, sort = query.sort)
@@ -226,8 +285,14 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 searchField.setText("")
             }
             srcOf[kind] = s.id
+            val t0 = SystemClock.uptimeMillis()
             total = app.vod.total(s, kind)
             setFolders(app.vod.categories(s, kind))
+            if (isTv) {
+                smartCounts = app.vod.smartCounts(s, kind)
+                restoreNav(s)
+                perf("ouverture: catégories ${catRows.size}, total $total", t0)
+            }
             refreshControls()
             if (total == 0) {
                 showEmpty(emptyText(s))
@@ -241,6 +306,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (isTv) saveNav()
         watchJob?.cancel()
         super.onPause()
     }
@@ -371,6 +437,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             val page = app.vod.browse(s, query, 0, PAGE)
             rows.addAll(page)
             endReached = page.size < PAGE
+            // Mémoire de navigation : on recharge jusqu'à l'affiche où l'on s'était arrêté (au plus 10 pages).
+            val want = restorePos
+            while (want >= rows.size && !endReached && rows.size < PAGE * 10) {
+                val more = app.vod.browse(s, query, rows.size, PAGE)
+                rows.addAll(more)
+                endReached = more.size < PAGE
+            }
             loading = false
             refreshCount()
             if (rows.isEmpty()) {
@@ -383,7 +456,24 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 grid.visibility = View.VISIBLE
             }
             gridAdapter.submit(rows.map(::card))
+            if (pickStarted > 0) { perf("catégorie $selKey: ${rows.size} affiches sur $matched", pickStarted); pickStarted = 0 }
+            if (isTv && want in rows.indices) {
+                restorePos = -1
+                (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(want, 0)
+                gridFocused = true
+                grid.post {
+                    if (Nav.userIdleSinceShown() || currentFocus == null)
+                        (grid.layoutManager as GridLayoutManager).findViewByPosition(want)?.requestFocus()
+                }
+                return@launch
+            }
+            restorePos = -1
             grid.scrollToPosition(0)
+            if (isTv && focusGridAfterLoad) {
+                focusGridAfterLoad = false
+                if (rows.isNotEmpty()) grid.post { grid.getChildAt(0)?.requestFocus() }
+                return@launch
+            }
             if (isTv && !gridFocused && rows.isNotEmpty()) {
                 // Première page affichée sans aucun appui depuis l'ouverture : le focus va sur la première affiche.
                 // Ouvert depuis l'en-tête, le focus reste sur l'onglet choisi.
@@ -409,6 +499,17 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     private fun refreshCount() {
+        if (isTv) {
+            val n = if (query.isFiltered) matched else total
+            val name = catAdapter?.items?.firstOrNull { it.key == selKey }?.title ?: titleOf(selKey)
+            titleView?.text = name
+            val countText = "${fmt(n)} ${if (n > 1) many else one}"
+            if (simple) {
+                header?.subtitle?.text = "$name · $countText"
+                countView.text = ""
+            } else countView.text = countText + " · ${sortLabel(query.sort).lowercase(Locale.FRANCE)}"
+            return
+        }
         if (simple) {
             val n = if (query.isFiltered) matched else total
             header?.subtitle?.text = "${query.category ?: "Tous les $many"} · ${fmt(n)} ${if (n > 1) many else one}"
@@ -438,6 +539,11 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         filterButton.setTextColor(Ui.color(this, if (active) R.color.on_primary_btn else R.color.text))
         filterButton.compoundDrawablesRelative[0]?.setTint(Ui.color(this, if (active) R.color.on_primary_btn else R.color.text))
         sortButton.text = "Tri : ${sortLabel(query.sort)}"
+        if (isTv) {
+            buildTvCategories()
+            if (!simple) buildActive()
+            return
+        }
         if (simple) { buildSimpleCategories(); return }
         buildFolders()
         buildActive()
@@ -476,10 +582,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             folderScroll.visibility = if (src == null || total == 0) View.GONE else View.VISIBLE
             return
         }
-        val list = listOf(SimpleCategoryAdapter.Item("Tous les $many", null, total)) +
-            catRows.map { SimpleCategoryAdapter.Item(it.title, it.title, it.count) }
-        val sel = list.indexOfFirst { it.category == query.category }.coerceAtLeast(0)
-        if (list != ad.items) ad.submit(list, sel) else if (ad.selected != sel) ad.select(sel)
+        buildTvCategories()
     }
 
     private fun pickCategory(category: String?) {
@@ -511,7 +614,23 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = gap })
         }
-        val ad = SimpleCategoryAdapter { _, item -> if (item.category != query.category) pickCategory(item.category) }
+        return tvContent(gap)
+    }
+
+    // ------------------------------------------------------------------ TV : trois zones
+
+    /**
+     * TV, Avancé et Simplifié (maquettes validées le 28/12) : à gauche la colonne des catégories
+     * (recherche de catégorie, catégories intelligentes, puis toutes celles du serveur avec leur
+     * nombre), à droite la grille d'affiches. En Avancé, le menu principal est réduit aux icônes.
+     */
+    private fun tvContent(gap: Int): View {
+        val c = this
+        fun dp(v: Int) = Ui.dp(c, v)
+        val ad = SimpleCategoryAdapter(
+            onPick = { p, item -> pickFromColumn(p, item, enterGrid = true) },
+            onFocus = { p, item -> followFocus(p, item) },
+        )
         catAdapter = ad
         val list = RecyclerView(c).apply {
             layoutManager = androidx.recyclerview.widget.LinearLayoutManager(c)
@@ -519,23 +638,233 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             itemAnimator = null
             clipToPadding = false
             setPadding(0, 0, 0, dp(16))
+            setItemViewCacheSize(30)
+            isVerticalScrollBarEnabled = false
             tag = "simple_categories"
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
+        catList = list
+        val search = EditText(c).apply {
+            hint = "Rechercher une catégorie"
+            setHintTextColor(Ui.color(c, R.color.text_faint))
+            setTextColor(Ui.color(c, R.color.text))
+            textSize = 14f
+            maxLines = 1
+            isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            background = ContextCompat.getDrawable(c, R.drawable.bg_vod_search)
+            setPadding(dp(12), 0, dp(10), 0)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_nav_search, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
+            compoundDrawablesRelative[0]?.let { d ->
+                d.setBounds(0, 0, dp(16), dp(16)); d.setTint(Ui.color(c, R.color.text_dim))
+                setCompoundDrawablesRelative(d, null, null, null)
+            }
+            tag = "vod_category_search"
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { buildTvCategories() }
+            })
+        }
+        catSearch = search
         val left = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             addView(Ui.text(c, "CATÉGORIES", 12f, R.color.text_faint, bold = true).apply {
                 letterSpacing = 0.08f
-                setPadding(dp(14), dp(4), 0, dp(8))
+                setPadding(dp(12), dp(4), 0, dp(8))
             })
+            addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(10) })
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        val right = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            if (!simple) {
+                // Titre de la catégorie ouverte, nombre réel, puis Recherche, Filtres et Tri (fonctions conservées).
+                val ph = dp(34)
+                titleView = Ui.title(c, "", 20f).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    textDirection = View.TEXT_DIRECTION_ANY_RTL
+                }
+                addView(LinearLayout(c).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(titleView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f).apply {
+                        // Le titre se coupe avant de pousser les boutons hors de l'écran.
+                        width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    })
+                    addView(countView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap * 2 })
+                    addView(Ui.pill(c, R.drawable.ic_nav_search, "Rechercher") {
+                        startActivity(android.content.Intent(c, SearchActivity::class.java))
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
+                    addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
+                    addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+                titleView?.maxWidth = dp(320)
+                addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+            }
+            addView(banner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap / 2 })
+            addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(stateButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = gap
+            })
+            addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        val rail = !simple
         return LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(32), dp(6), dp(32), 0)
+            setPadding(dp(if (rail) 16 else 32), dp(if (rail) 18 else 6), dp(if (rail) 24 else 32), 0)
             addView(left, LinearLayout.LayoutParams(dp(catDp), ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(20) })
+            addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(16) })
         }
     }
+
+    private fun titleOf(key: String): String = when {
+        key == "fav" -> "Favoris"
+        key == "new" -> "Récemment ajoutés"
+        key == "resume" -> "Reprendre la lecture"
+        key == "watched" -> "Récemment regardés"
+        key.startsWith("cat:") -> key.substring(4)
+        else -> "Tous les $many"
+    }
+
+    /** Colonne des catégories : intelligentes (cachées si vides) puis toutes celles du serveur, dans son ordre. */
+    private fun buildTvCategories() {
+        val ad = catAdapter ?: return
+        val filter = Text.norm(catSearch?.text?.toString().orEmpty())
+        val list = ArrayList<SimpleCategoryAdapter.Item>()
+        if (filter.isEmpty()) {
+            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid)
+            for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_restart)) {
+                val n = smartCounts[k] ?: 0
+                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon)
+            }
+            if (catRows.isNotEmpty()) list[list.size - 1] = list.last().copy(lastSmart = true)
+        }
+        for (g in catRows) {
+            if (filter.isEmpty() || Text.norm(g.title).contains(filter)) list += SimpleCategoryAdapter.Item(g.title, "cat:${g.title}", g.count)
+        }
+        val sel = list.indexOfFirst { it.key == selKey }
+        if (list != ad.items) ad.submit(list, sel) else if (ad.selected != sel) ad.select(sel)
+    }
+
+    private fun queryFor(key: String): Query {
+        val base = query.copy(category = null, favoritesOnly = false, smart = null, text = "")
+        return when {
+            key == "fav" -> base.copy(favoritesOnly = true)
+            key.startsWith("cat:") -> base.copy(category = key.substring(4))
+            else -> base.copy(smart = Smart.of(key))
+        }
+    }
+
+    /** Focus sur une catégorie : elle s'ouvre après une courte pause (défilement rapide sans recharger à chaque ligne). */
+    private fun followFocus(p: Int, item: SimpleCategoryAdapter.Item) {
+        pendingPick?.cancel()
+        if (item.key == selKey) return
+        pendingPick = lifecycleScope.launch {
+            delay(350)
+            pickFromColumn(p, item, enterGrid = false)
+        }
+    }
+
+    private fun pickFromColumn(p: Int, item: SimpleCategoryAdapter.Item, enterGrid: Boolean) {
+        pendingPick?.cancel()
+        if (item.key == selKey) {
+            if (enterGrid) focusGrid()
+            return
+        }
+        catAdapter?.select(p)
+        selKey = item.key
+        if (simple) simpleCat[kind] = item.category
+        restorePos = -1
+        gridFocused = true
+        focusGridAfterLoad = enterGrid
+        pickStarted = SystemClock.uptimeMillis()
+        apply(queryFor(item.key))
+        saveNav()
+    }
+
+    /** Entre dans la grille : dernière affiche visitée si elle est à l'écran, sinon la première visible. */
+    private fun focusGrid(): Boolean {
+        if (rows.isEmpty() || grid.visibility != View.VISIBLE) return false
+        val lm = grid.layoutManager as? GridLayoutManager ?: return false
+        val first = lm.findFirstVisibleItemPosition()
+        val last = lm.findLastCompletelyVisibleItemPosition()
+        val mem = lastGridId?.let { id -> gridAdapter.items.indexOfFirst { it.id == id } } ?: -1
+        val pos = if (mem in first..last) mem else first
+        val v = lm.findViewByPosition(pos.coerceAtLeast(0)) ?: grid.getChildAt(0) ?: return false
+        return v.requestFocus()
+    }
+
+    /** Retour rapide sur la catégorie ouverte, sans remonter la grille. */
+    private fun focusSelectedCategory() {
+        val list = catList ?: return
+        val ad = catAdapter ?: return
+        val sel = ad.selected.coerceAtLeast(0)
+        ad.rowAt(list, sel)?.let { if (it.requestFocus()) return }
+        list.scrollToPosition(sel)
+        list.post { ad.rowAt(list, sel)?.requestFocus() }
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (isTv && e.action == KeyEvent.ACTION_DOWN) {
+            val f = currentFocus
+            val list = catList
+            if (f != null && list != null) {
+                // DROITE depuis une catégorie : vers la grille (dernière affiche visitée), jamais vers un bouton du haut.
+                val row = list.findContainingItemView(f)
+                if (e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && row != null) {
+                    // Catégorie encore en attente d'ouverture : on l'ouvre tout de suite et on entre dans sa grille.
+                    val p = list.getChildAdapterPosition(row)
+                    val item = catAdapter?.items?.getOrNull(p)
+                    if (item != null && item.key != selKey) { pickFromColumn(p, item, enterGrid = true); return true }
+                    if (focusGrid()) return true
+                    return true
+                }
+                // GAUCHE depuis la première colonne d'affiches : retour sur la catégorie ouverte.
+                if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    val item = grid.findContainingItemView(f)
+                    if (item != null) {
+                        val pos = grid.getChildAdapterPosition(item)
+                        if (pos >= 0 && pos % span == 0) { focusSelectedCategory(); return true }
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    private fun navKey(s: SourceEntity, what: String) = "${s.id}_${kind}_$what"
+
+    /** Mémoire de navigation (par playlist et par rubrique) : catégorie ouverte et première affiche visible. */
+    private fun saveNav() {
+        val s = src ?: return
+        val lm = grid.layoutManager as? GridLayoutManager
+        val pos = lm?.findFirstVisibleItemPosition() ?: 0
+        navPrefs.edit().putString(navKey(s, "cat"), selKey).putInt(navKey(s, "pos"), pos.coerceAtLeast(0)).apply()
+    }
+
+    private fun restoreNav(s: SourceEntity) {
+        var key = navPrefs.getString(navKey(s, "cat"), null) ?: if (simple) simpleCat[kind]?.let { "cat:$it" } ?: "all" else "all"
+        val ok = when {
+            key == "all" -> true
+            key.startsWith("cat:") -> catRows.any { it.title == key.substring(4) }
+            else -> (smartCounts[key] ?: 0) > 0
+        }
+        if (!ok) key = "all"
+        restorePos = if (ok) navPrefs.getInt(navKey(s, "pos"), 0) else 0
+        if (restorePos <= 0) restorePos = -1
+        selKey = key
+        query = queryFor(key)
+    }
+
+    private fun perf(what: String, since: Long) {
+        Log.i("TVP-PERF", "${if (kind == VodEntity.MOVIE) "films" else "series"} ${if (simple) "simplifie" else "avance"} $what : ${SystemClock.uptimeMillis() - since} ms")
+    }
+
 
     private fun buildActive() {
         activeRow.removeAllViews()
@@ -543,7 +872,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
         query.genre?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(genre = null)) }, lp()) }
         query.language?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(language = null)) }, lp()) }
-        query.category?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(category = null)) }, lp()) }
+        if (!isTv) query.category?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(category = null)) }, lp()) }
         query.year?.let { activeRow.addView(Ui.activeChip(this, "Sorti en $it") { apply(query.copy(year = null)) }, lp()) }
         query.addedYear?.let { activeRow.addView(Ui.activeChip(this, "Ajouté en $it") { apply(query.copy(addedYear = null)) }, lp()) }
         if (activeRow.childCount > 0) {
@@ -552,7 +881,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         } else activeScroll.visibility = View.GONE
     }
 
-    private fun clearFilters() = apply(query.copy(genre = null, language = null, category = null, year = null, addedYear = null, favoritesOnly = false))
+    private fun clearFilters() = if (isTv) apply(query.copy(genre = null, language = null, year = null, addedYear = null))
+        else apply(query.copy(genre = null, language = null, category = null, year = null, addedYear = null, favoritesOnly = false))
 
     private fun openFilters() {
         val s = src ?: return
@@ -648,6 +978,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         lifecycleScope.launch {
             val fav = app.catalog.toggleFavorite(s.id, v.itemKey)
             Toast.makeText(this@VodActivity, if (fav) "Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+            if (isTv) { smartCounts = app.vod.smartCounts(s, kind); buildTvCategories() }
             if (query.favoritesOnly) reload()
         }
     }

@@ -59,4 +59,8 @@
     <color name="benditv_separateur">#2A4055</color>
     <color name="benditv_action">#108CFF</color>
     <color name="benditv_logo_rouge">#108CFF</color>
+    <!-- TVPlayer One : rouge de sélection des écrans Films et Séries TV (maquettes validées le 28/12). -->
+    <color name="tvp_red">#E5202E</color>
+    <color name="tvp_red_dim">#3A0F14</color>
+    <color name="tvp_cat_bg">#0B0E13</color>
 </resources>

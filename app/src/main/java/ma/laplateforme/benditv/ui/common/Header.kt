@@ -32,7 +32,15 @@ import ma.laplateforme.benditv.util.Device
  * - TV, mode Simplifié : barre haute compacte (logo, rubrique, playlist, Réglages), sans Accueil.
  * - Téléphone : en-tête haut (logo, playlist, Réglages) ; les onglets sont dans la barre du bas.
  */
-class Header(private val activity: Activity, private val current: Nav.Tab) {
+class Header(
+    private val activity: Activity,
+    private val current: Nav.Tab,
+    /**
+     * Menu latéral compact (Films / Séries TV, maquettes validées le 28/12) : icônes seules, qui
+     * s'élargit par-dessus le contenu quand le focus y entre, sans redisposer la grille d'affiches.
+     */
+    val compact: Boolean = false,
+) {
     private val tv = Device.isTv(activity)
     private val simple = ma.laplateforme.benditv.simple.AppMode.isSimple(activity)
     /** Vrai : menu latéral (TV, mode Avancé). */
@@ -117,6 +125,25 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
     }
 
     /** Entrée du menu latéral : icône + libellé ; fond bleu si rubrique ouverte, anneau clair au focus. */
+    private val railLabels = ArrayList<View>()
+    private val symbol by lazy { LogoView(activity, withWordmark = false) }
+    var expanded = true
+        private set
+
+    /** Menu compact : ouvert (libellés) quand le focus y est, réduit aux icônes sinon. */
+    fun setExpanded(e: Boolean) {
+        if (!compact || e == expanded) return
+        expanded = e
+        railLabels.forEach { it.visibility = if (e) View.VISIBLE else View.GONE }
+        logo.visibility = if (e) View.VISIBLE else View.GONE
+        symbol.visibility = if (e) View.GONE else View.VISIBLE
+        view.layoutParams?.let { lp ->
+            lp.width = if (e) TvColumns.menu(activity.resources.displayMetrics.widthPixels, activity.resources.displayMetrics.density)
+                else Ui.dp(activity, COMPACT_DP)
+            view.layoutParams = lp
+        }
+    }
+
     private fun railItem(icon: Int, label: String, on: Boolean, click: () -> Unit): View = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -141,6 +168,7 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             ellipsize = TextUtils.TruncateAt.END
             isDuplicateParentStateEnabled = true
             setPadding(Ui.dp(activity, 10), 0, 0, 0)
+            railLabels += this
         })
         setOnClickListener { click() }
     }
@@ -171,6 +199,12 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 26)).apply {
                 marginStart = Ui.dp(a, 8); bottomMargin = Ui.dp(a, 24)
             })
+            if (compact) {
+                view.addView(symbol, LinearLayout.LayoutParams(Ui.dp(a, 30), Ui.dp(a, 26)).apply {
+                    marginStart = Ui.dp(a, 8); bottomMargin = Ui.dp(a, 24)
+                })
+                view.elevation = Ui.dp(a, 8).toFloat()
+            }
             fun add(t: Nav.Tab, v: View) {
                 tabs += v; tabViews[t] = v
                 view.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 42)).apply { bottomMargin = Ui.dp(a, 4) })
@@ -184,8 +218,12 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
             }
             add(Nav.Tab.SETTINGS, settings)
             view.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
-            view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 38)))
-            view.addView(premiumBlock)
+            // Menu compact : ni playlist ni Premium (accessibles depuis l'Accueil), place aux affiches.
+            if (!compact) {
+                view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 38)))
+                view.addView(premiumBlock)
+            }
+            if (compact) setExpanded(false)
         } else {
             view.orientation = LinearLayout.HORIZONTAL
             view.gravity = Gravity.CENTER_VERTICAL
@@ -234,6 +272,11 @@ class Header(private val activity: Activity, private val current: Nav.Tab) {
         (activity as? LifecycleOwner)?.lifecycle?.addObserver(LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) { load(); keepFocus() }
         })
+    }
+
+    companion object {
+        /** Largeur du menu compact replié (icônes seules). */
+        const val COMPACT_DP = 64
     }
 
     /** Vue de l'entrée de cet écran dans le menu (ou Réglages), si elle existe. */

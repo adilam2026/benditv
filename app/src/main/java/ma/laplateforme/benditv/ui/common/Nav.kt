@@ -110,9 +110,9 @@ object Nav {
      * sur TV en mode Simplifié, barre haute compacte ; sur téléphone, en-tête en haut et barre en bas
      * (sans barre en mode Simplifié : Retour ramène aux quatre rubriques).
      */
-    fun setContent(activity: Activity, content: View, current: Tab, backToRail: Boolean = true): Header {
+    fun setContent(activity: Activity, content: View, current: Tab, backToRail: Boolean = true, compactRail: Boolean = false): Header {
         val tv = Device.isTv(activity)
-        val header = Header(activity, current)
+        val header = Header(activity, current, compact = compactRail && hasRail(activity))
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(activity, R.color.bg))
@@ -120,7 +120,16 @@ object Nav {
                 addView(simpleReturnBar(activity), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         }
-        if (header.rail) {
+        if (header.rail && header.compact) {
+            // Menu compact posé au-dessus du contenu : il s'élargit sans redisposer la grille.
+            val frame = android.widget.FrameLayout(activity)
+            frame.addView(content, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                marginStart = dp(activity, Header.COMPACT_DP)
+            })
+            frame.addView(header.view, android.widget.FrameLayout.LayoutParams(dp(activity, Header.COMPACT_DP), ViewGroup.LayoutParams.MATCH_PARENT))
+            frame.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> header.setExpanded(now != null && inside(header.view, now)) }
+            column.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else if (header.rail) {
             // Le contenu suit immédiatement le menu dans le même parent (recherche du focus par défaut).
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(header.view, LinearLayout.LayoutParams(TvColumns.menu(activity.resources.displayMetrics.widthPixels, activity.resources.displayMetrics.density), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -258,6 +267,12 @@ object Nav {
 
     /** Vrai si cet écran a le menu latéral (TV en mode Avancé). */
     fun hasRail(activity: Activity): Boolean = Device.isTv(activity) && !ma.laplateforme.benditv.simple.AppMode.isSimple(activity)
+
+    /** Largeur utile du contenu en dp avec le menu compact (Films / Séries TV). */
+    fun compactContentWidthDp(activity: Activity): Int {
+        val dm = activity.resources.displayMetrics
+        return (dm.widthPixels / dm.density).toInt() - if (hasRail(activity)) Header.COMPACT_DP else 0
+    }
 
     /** Largeur utile du contenu en dp (écran moins le menu latéral). */
     fun contentWidthDp(activity: Activity): Int {

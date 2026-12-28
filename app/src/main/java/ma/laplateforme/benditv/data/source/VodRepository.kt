@@ -55,9 +55,24 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
         val language: String? = null,
         val sort: Sort = Sort.PROVIDER,
         val favoritesOnly: Boolean = false,
+        /** Catégorie intelligente (TV) : calculée sur la base locale, jamais codée en dur. */
+        val smart: Smart? = null,
     ) {
-        val isFiltered: Boolean get() = text.isNotBlank() || category != null || genre != null || year != null || addedYear != null || language != null || favoritesOnly
+        val isFiltered: Boolean get() = text.isNotBlank() || category != null || genre != null || year != null || addedYear != null || language != null || favoritesOnly || smart != null
     }
+
+    /** Catégories intelligentes. Pas de « Tendances » tant que le fournisseur ne donne pas de donnée fiable. */
+    enum class Smart(val key: String) {
+        NEW("new"), RESUME("resume"), WATCHED("watched");
+        companion object { fun of(k: String?) = values().firstOrNull { it.key == k } }
+    }
+
+    /** Ajouts des 30 derniers jours (seulement si la playlist communique la date d'ajout). */
+    private val newSince get() = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+
+    /** Clé de l'œuvre dans la reprise : la série pour un épisode, sinon le film. */
+    private val progressKey = "COALESCE(p.seriesKey, p.itemKey)"
+    private val inProgress = "p.positionMs > 30000 AND (p.durationMs = 0 OR p.positionMs < p.durationMs * 95 / 100)"
 
     private suspend fun where(src: SourceEntity, q: Query, args: MutableList<Any?>): String {
         val sb = StringBuilder("v.sourceId = ? AND v.generation = ? AND v.kind = ?")
@@ -80,6 +95,18 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
             }
             sb.append(" AND (").append(parts.joinToString(" OR ")).append(")")
         }
+        when (q.smart) {
+            Smart.NEW -> { sb.append(" AND v.addedAt >= ?"); args += newSince }
+            Smart.RESUME -> {
+                sb.append(" AND v.itemKey IN (SELECT $progressKey FROM progress p WHERE p.profileId = ? AND p.sourceId = ? AND $inProgress)")
+                args += Session.profileId; args += src.id
+            }
+            Smart.WATCHED -> {
+                sb.append(" AND v.itemKey IN (SELECT $progressKey FROM progress p WHERE p.profileId = ? AND p.sourceId = ?)")
+                args += Session.profileId; args += src.id
+            }
+            null -> {}
+        }
         if (q.favoritesOnly) {
             sb.append(" AND v.itemKey IN (SELECT channelKey FROM favorites WHERE profileId = ? AND sourceId = ?)")
             args += Session.profileId; args += src.id
@@ -100,7 +127,11 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
     suspend fun browse(src: SourceEntity, q: Query, offset: Int, limit: Int): List<VodRow> = withContext(Dispatchers.IO) {
         val args = ArrayList<Any?>()
         val w = where(src, q, args)
-        val order = when (q.sort) {
+        val lastSeen = "(SELECT MAX(p.updatedAt) FROM progress p WHERE p.profileId = ? AND p.sourceId = ? AND $progressKey = v.itemKey)"
+        val order = if (q.smart == Smart.RESUME || q.smart == Smart.WATCHED) {
+            args += Session.profileId; args += src.id
+            "MAX($lastSeen) DESC, _min"
+        } else if (q.smart == Smart.NEW) "MAX(v.addedAt) DESC, _min" else when (q.sort) {
             Sort.ADDED -> "MAX(v.addedAt) DESC, _min"
             Sort.TITLE -> "COALESCE(NULLIF(v.titleClean, ''), v.name) COLLATE NOCASE, _min"
             Sort.RELEASE -> "(MAX(v.releaseYear) IS NULL), MAX(v.releaseYear) DESC, _min"
@@ -120,6 +151,14 @@ class VodRepository(private val db: ZapDatabase, private val catalog: CatalogRep
         val args = ArrayList<Any?>()
         val w = where(src, q, args)
         vod.count(SimpleSQLiteQuery("SELECT COUNT(*) FROM (SELECT 1 FROM vod v WHERE $w GROUP BY $groupExpr)", args.toTypedArray()))
+    }
+
+    /** Nombre d'œuvres de chaque catégorie intelligente (et des favoris), sur la base locale. */
+    suspend fun smartCounts(src: SourceEntity, kind: Int): Map<String, Int> = withContext(Dispatchers.IO) {
+        val out = HashMap<String, Int>()
+        out["fav"] = countOf(src, Query(kind, favoritesOnly = true))
+        for (sm in Smart.values()) out[sm.key] = countOf(src, Query(kind, smart = sm))
+        out
     }
 
     suspend fun total(src: SourceEntity, kind: Int): Int = withContext(Dispatchers.IO) { vod.total(src.id, src.vodGeneration, kind) }

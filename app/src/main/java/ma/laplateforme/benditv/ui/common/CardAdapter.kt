@@ -38,6 +38,8 @@ class CardAdapter(
     private val onLongClick: ((Card) -> Unit)? = null,
     private val onFocus: ((Card) -> Unit)? = null,
     private val widthDp: Int = 120,
+    /** Contour de focus propre à un écran (rouge TVPlayer One sur Films/Séries TV), sinon celui par défaut. */
+    private val focusFrame: Int = 0,
 ) : RecyclerView.Adapter<CardAdapter.VH>() {
 
     var items: List<Card> = emptyList()
@@ -80,6 +82,7 @@ class CardAdapter(
         val h = (hDp * d).toInt()
         val holder = VH(v)
         holder.frame.layoutParams = holder.frame.layoutParams.apply { width = w; height = h }
+        if (focusFrame != 0 && android.os.Build.VERSION.SDK_INT >= 23) holder.frame.foreground = androidx.core.content.ContextCompat.getDrawable(parent.context, focusFrame)
         // Découpe réelle de l'image aux coins arrondis du fond (pas un simple cadre posé dessus).
         holder.frame.clipToOutline = true
         holder.inset.clipToOutline = true
