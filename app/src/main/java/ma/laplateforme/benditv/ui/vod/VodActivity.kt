@@ -507,7 +507,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             if (simple) {
                 header?.subtitle?.text = "$name · $countText"
                 countView.text = ""
-            } else countView.text = countText + " · ${sortLabel(query.sort).lowercase(Locale.FRANCE)}"
+            } else countView.text = countText  // le tri est déjà écrit sur son bouton
             return
         }
         if (simple) {
@@ -704,18 +704,17 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 addView(LinearLayout(c).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(titleView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f).apply {
-                        // Le titre se coupe avant de pousser les boutons hors de l'écran.
-                        width = ViewGroup.LayoutParams.WRAP_CONTENT
-                    })
-                    addView(countView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap * 2 })
+                    // Le titre prend la place restante et se coupe : les boutons restent toujours entiers à l'écran.
+                    addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    countView.maxLines = 1
+                    countView.ellipsize = android.text.TextUtils.TruncateAt.END
+                    addView(countView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap; marginEnd = gap })
                     addView(Ui.pill(c, R.drawable.ic_nav_search, "Rechercher") {
                         startActivity(android.content.Intent(c, SearchActivity::class.java))
                     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                     addView(filterButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                     addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
-                titleView?.maxWidth = dp(320)
                 addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
             }
             addView(banner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap / 2 })
