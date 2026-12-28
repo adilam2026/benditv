@@ -198,7 +198,9 @@ class ModeTest {
             assertNotNull("barre Simplifié (retour)", root.findViewWithTag<View>("simple_back"))
         }
         shot("04-simplifie-films", 1500)
+        // 4.1.0 TV : RETOUR depuis la grille ramène d'abord sur la catégorie, un second RETOUR quitte Films.
         key(KeyEvent.KEYCODE_BACK, 600)
+        if (tv && top() is MoviesActivity) key(KeyEvent.KEYCODE_BACK, 600)
         waitTop(SimpleMenuActivity::class.java)
         focusOk("Retour : focus sur Films", "simple_movies")
 

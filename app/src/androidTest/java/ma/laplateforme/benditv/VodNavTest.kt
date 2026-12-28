@@ -267,7 +267,7 @@ class VodNavTest {
         if (!focusInCategories(a)) key(KeyEvent.KEYCODE_BACK, 500)
         assertTrue("focus dans les catégories", focusInCategories(a))
         val list = byTag(a, "simple_categories") as RecyclerView
-        fun cur(): Int { var p = -1; instr.runOnMainSync { focus()?.let { f -> list.findContainingItemView(f)?.let { p = list.getChildAdapterPosition(it) } } }; return p }
+        fun cur(): Int { var p = -1; instr.runOnMainSync { topOnMain()?.currentFocus?.let { f -> list.findContainingItemView(f)?.let { p = list.getChildAdapterPosition(it) } } }; return p }
         var guard = 0
         while (cur() != target && guard++ < 120) key(if (cur() < target) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, 60)
         assertEquals("focus sur $title", target, cur())
@@ -360,13 +360,13 @@ class VodNavTest {
         pickCategory(a, "FR| DRAME")
         repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN, 120) }
         var firstBefore = -1
-        instr.runOnMainSync { firstBefore = (grid(a).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
+        val ga = grid(a); instr.runOnMainSync { firstBefore = (ga.layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
         instr.runOnMainSync { a.finish() }
         Thread.sleep(800)
         val b = open(MoviesActivity::class.java)
         Thread.sleep(800)
         var firstAfter = -1
-        instr.runOnMainSync { firstAfter = (grid(b).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
+        val gb = grid(b); instr.runOnMainSync { firstAfter = (gb.layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
         var sel = ""
         instr.runOnMainSync {
             val ad = (b.window.decorView.findViewWithTag<View>("simple_categories") as RecyclerView).adapter as ma.laplateforme.benditv.ui.vod.SimpleCategoryAdapter

@@ -661,6 +661,17 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 setCompoundDrawablesRelative(d, null, null, null)
             }
             tag = "vod_category_search"
+            // Télécommande : le clavier ne s'ouvre que sur OK, jamais au simple passage du focus.
+            showSoftInputOnFocus = false
+            setOnClickListener { v ->
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            setOnEditorActionListener { v, _, _ ->
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .hideSoftInputFromWindow(v.windowToken, 0)
+                focusSelectedCategory(); true
+            }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
@@ -668,6 +679,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             })
         }
         catSearch = search
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         val left = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             addView(Ui.text(c, "CATÉGORIES", 12f, R.color.text_faint, bold = true).apply {
