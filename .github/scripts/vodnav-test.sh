@@ -34,7 +34,7 @@ for c in "ModeTest#choixPuisSimplifie" "ModeTest#changementVersAvance" "VodNavTe
   adb shell am force-stop "$APP"
   adb logcat -c
   if t "$c"; then ok "$c"; else ko "$c"; fi
-  adb logcat -d | tr -d '\r' | grep -E "TVP-PERF" | head -40 || true
+  adb logcat -d | tr -d '\r' | grep -E "TVP-PERF|TVP-VODNAV" | head -120 || true
 done
 
 adb shell dumpsys meminfo "$APP" | tr -d '\r' | grep -E "TOTAL PSS|TOTAL:|Java Heap|Native Heap" | head -5 || true
