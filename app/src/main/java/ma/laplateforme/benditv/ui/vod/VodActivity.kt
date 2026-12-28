@@ -426,6 +426,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     private fun reload() {
+        pendingGridTarget = -1
         val s = src ?: return
         refreshControls()
         loadJob?.cancel()
@@ -815,6 +816,18 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     /** Retour rapide sur la catégorie ouverte, sans remonter la grille. */
+    /** Affiche visée par une flèche alors qu'elle n'était pas encore affichée (-1 : aucune). */
+    private var pendingGridTarget = -1
+
+    private fun moveGridFocus(p: Int, tries: Int = 0) {
+        val v = grid.findViewHolderForAdapterPosition(p)?.itemView
+        if (v != null && v.isAttachedToWindow && v.requestFocus()) { pendingGridTarget = -1; return }
+        pendingGridTarget = p
+        if (tries == 0) grid.scrollToPosition(p)
+        if (tries < 8) grid.post { if (pendingGridTarget == p) moveGridFocus(p, tries + 1) }
+        else pendingGridTarget = -1
+    }
+
     /** Focus sur l'affiche [p], après défilement si elle n'est pas encore affichée. */
     private fun focusGridPosition(p: Int) {
         grid.findViewHolderForAdapterPosition(p)?.itemView?.let { if (it.requestFocus()) return }
@@ -863,19 +876,20 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                         if (pos >= 0 && pos % span == 0) { focusSelectedCategory(); return true }
                     }
                 }
-                // BAS dans la grille : le focus ne la quitte jamais (fin de page en cours de chargement,
-                // dernière rangée incomplète) ; on charge la suite au lieu de sauter vers un autre élément.
-                if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    val item = grid.findContainingItemView(f)
-                    val pos = if (item != null) grid.getChildAdapterPosition(item) else -1
-                    if (pos >= 0) {
+                // BAS / HAUT dans la grille : on déplace le focus nous-mêmes, rangée par rangée, pour qu'il ne
+                // quitte jamais la grille (rangée pas encore affichée, page en cours de chargement, touche maintenue).
+                if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || e.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    val base = if (pendingGridTarget >= 0) pendingGridTarget
+                        else grid.findContainingItemView(f)?.let { grid.getChildAdapterPosition(it) } ?: -1
+                    if (base >= 0) {
                         val last = (grid.adapter?.itemCount ?: 0) - 1
-                        if (pos / span == last / span) { loadMore(); return true }
-                        val target = minOf(pos + span, last)
-                        if (pos + span > last) { focusGridPosition(target); return true }
-                        val handled = super.dispatchKeyEvent(e)
-                        if (grid.findContainingItemView(currentFocus ?: grid) == null) focusGridPosition(target)
-                        return handled
+                        if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            if (base / span >= last / span) { loadMore(); return true }
+                            moveGridFocus(minOf(base + span, last)); return true
+                        }
+                        // HAUT depuis la première rangée : boutons du haut (comportement normal).
+                        if (base >= span) { moveGridFocus(base - span); return true }
+                        pendingGridTarget = -1
                     }
                 }
             }
