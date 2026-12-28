@@ -836,6 +836,15 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             val f = currentFocus
             val list = catList
             if (f != null && list != null) {
+                // BAS depuis la recherche de catégorie : première catégorie de la liste.
+                if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && f === catSearch) {
+                    val ad = catAdapter
+                    if (ad != null && ad.itemCount > 0) {
+                        list.scrollToPosition(0)
+                        ad.rowAt(list, 0)?.requestFocus() ?: list.post { ad.rowAt(list, 0)?.requestFocus() }
+                    }
+                    return true
+                }
                 // DROITE depuis une catégorie : vers la grille (dernière affiche visitée), jamais vers un bouton du haut.
                 val row = list.findContainingItemView(f)
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && row != null) {
