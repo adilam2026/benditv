@@ -355,6 +355,8 @@ class VodNavTest {
         key(KeyEvent.KEYCODE_BACK, 400) // ferme le clavier si ouvert
         instr.runOnMainSync { if (search.text.isNotEmpty()) search.setText("") }
         Thread.sleep(300)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 400) // du champ de recherche vers la liste des catégories
+        assertTrue("BAS depuis la recherche : catégories", focusInCategories(a))
 
         // Mémoire de navigation : catégorie et position retrouvées à la réouverture.
         pickCategory(a, "FR| DRAME")
