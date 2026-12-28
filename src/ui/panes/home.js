@@ -15,7 +15,7 @@ function strip(title, items, render, onOk) {
   row.appendChild(s); return row;
 }
 const chipRow = (c) => { const n = channelRow(c, { noNum: true, logoCls: 'lg2' }); n.classList.add('glass', 'chcard'); return n; };
-function openResume(r) {
+export function openResume(r) {
   const src = app.source; const ref = r.ref || {};
   if (!ref.item) return;
   playVod(src, ref.item, { startAt: r.pos, episode: ref.ep || null });

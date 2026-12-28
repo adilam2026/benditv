@@ -50,6 +50,7 @@ registerScreen('advanced', () => {
     if (cur !== id) {
       if (cur && panes[cur]) { const p = panes[cur]; p.lastFocus = nav.cur && p.el.contains(nav.cur) ? nav.cur : p.lastFocus; if (p.hide) p.hide(); if (p.leave) p.leave(); p.el.style.display = 'none'; }
       cur = id; side.select(id); side.el.__last = side.items[id];
+      root.classList.toggle('vodmode', id === 'movie' || id === 'series'); // menu réduit à des icônes
       if (!panes[id]) { panes[id] = makePane(id, ctx); content.appendChild(panes[id].el); }
       panes[id].el.style.display = '';
       const p = panes[id];
@@ -59,6 +60,9 @@ registerScreen('advanced', () => {
     }
     if (focus) { const p = panes[id]; if (p.lastFocus && p.el.contains(p.lastFocus) && document.body.contains(p.lastFocus)) nav.focus(p.lastFocus); else if (p.enter) p.enter(); else nav.enterZone(p.el); }
   }
+  // Menu réduit (Films, Séries) : il se déploie avec ses libellés dès que le focus y entre.
+  const sideHook = (n) => { side.el.classList.toggle('open', !!n && side.el.contains(n)); };
+  nav.hooks.push(sideHook);
   function toMenu() { const p = panes[cur]; if (p) p.lastFocus = nav.cur && p.el.contains(nav.cur) ? nav.cur : p.lastFocus; nav.focus(side.items[cur]); }
   return {
     el: root,
@@ -71,11 +75,13 @@ registerScreen('advanced', () => {
       else if (last && root.contains(last)) nav.focus(last);
     },
     leave() { const p = panes[cur]; if (p) { p.lastFocus = nav.cur && p.el.contains(nav.cur) ? nav.cur : p.lastFocus; if (p.leave) p.leave(); } },
-    destroy() { offSrc(); Object.keys(panes).forEach((k) => { const p = panes[k]; if (p.hide) p.hide(); if (p.destroy) p.destroy(); }); },
+    destroy() { offSrc(); const hi = nav.hooks.indexOf(sideHook); if (hi >= 0) nav.hooks.splice(hi, 1); Object.keys(panes).forEach((k) => { const p = panes[k]; if (p.hide) p.hide(); if (p.destroy) p.destroy(); }); },
     key(a, k) {
       const inMenu = nav.cur && side.el.contains(nav.cur);
       if (inMenu) {
         if (a === 'RIGHT' || a === 'OK') { const id = Object.keys(side.items).find((x) => side.items[x] === nav.cur); if (id === 'guide') { if (a === 'OK') openGuide(); return true; } show(id, true); return true; }
+        // Retour depuis le menu en Films ou Séries : on revient à la catégorie, jamais sur Accueil.
+        if (a === 'BACK' && (cur === 'movie' || cur === 'series')) { show(cur, true); return true; }
         if (a === 'BACK') { if (cur !== 'home') { show('home', false); nav.focus(side.items.home); return true; } return false; }
         return false;
       }

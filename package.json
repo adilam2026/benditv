@@ -1,6 +1,6 @@
 {
   "name": "tvplayerone-tv",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "description": "TVPlayer One pour Samsung Smart TV (Tizen) et LG Smart TV (webOS) : socle commun HTML/CSS/JS",
   "scripts": {

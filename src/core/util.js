@@ -35,6 +35,11 @@ export function perfNow() { return (typeof performance !== 'undefined' && perfor
 export function norm(s) {
   return String(s || '').toLowerCase().normalize ? String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : String(s || '').toLowerCase();
 }
+/** Forme de recherche qui ignore accents, voyelles arabes, variantes de alif, tatweel et chiffres arabes. */
+export function fold(s) {
+  return norm(s).replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064A')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6F0));
+}
 export function channelKey(name, group) { return norm(group) + '|' + norm(name); }
 
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];

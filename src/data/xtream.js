@@ -49,8 +49,8 @@ export class XtreamClient {
     return out;
   }
   /** Films d'une catégorie (chargement progressif : jamais tout le catalogue d'un coup). */
-  async movies(catId) {
-    const j = await getJson(this.api('get_vod_streams', catId != null ? { category_id: catId } : null), { timeout: 60000 });
+  async movies(catId, timeout) {
+    const j = await getJson(this.api('get_vod_streams', catId != null ? { category_id: catId } : null), { timeout: timeout || 60000 });
     if (!Array.isArray(j)) return [];
     const out = [];
     for (const m of j) {
@@ -60,8 +60,8 @@ export class XtreamClient {
     }
     return out;
   }
-  async series(catId) {
-    const j = await getJson(this.api('get_series', catId != null ? { category_id: catId } : null), { timeout: 60000 });
+  async series(catId, timeout) {
+    const j = await getJson(this.api('get_series', catId != null ? { category_id: catId } : null), { timeout: timeout || 60000 });
     if (!Array.isArray(j)) return [];
     const out = [];
     for (const m of j) {

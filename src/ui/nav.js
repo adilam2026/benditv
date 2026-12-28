@@ -4,7 +4,7 @@ import { perfNow } from '../core/util.js';
 
 const DIRS = { LEFT: [-1, 0], RIGHT: [1, 0], UP: [0, -1], DOWN: [0, 1] };
 export const nav = {
-  layers: [], cur: null, pointer: false, lastKeyMs: 0, onMeasure: null,
+  layers: [], hooks: [], cur: null, pointer: false, lastKeyMs: 0, onMeasure: null,
   root() { return this.layers[this.layers.length - 1] || document.body; },
   pushLayer(el) { this.layers.push({ el, prev: this.cur }); },
   popLayer() { const l = this.layers.pop(); if (l && l.prev && document.body.contains(l.prev)) this.focus(l.prev); },
@@ -20,6 +20,7 @@ export const nav = {
     if (zone) zone.__last = el;
     if (!(opts && opts.noScroll)) keepVisible(el);
     if (el.__focus) el.__focus(el);
+    for (let i = 0; i < this.hooks.length; i++) this.hooks[i](el, prev);
   },
   /** Donne le focus à une zone : dernier élément mémorisé, sinon le premier. */
   enterZone(zone, fromRect) {
@@ -110,9 +111,10 @@ export class VirtualGrid {
     this.items = items || [];
     if (prevKey != null) { const i = this.items.findIndex((x) => this.o.key(x) === prevKey); this.sel = i >= 0 ? i : Math.min(this.sel, this.items.length - 1); } else if (!keepSel) { this.sel = 0; this.top = 0; }
     if (this.sel < 0) this.sel = 0;
+    const had = !!(nav.cur && this.el.contains(nav.cur)); // le focus était ici : il y reste, sur le même élément
     Object.keys(this.pool).forEach((k) => { this.pool[k].remove(); }); this.pool = {};
     this.layout(); this.render();
-    if (nav.cur && this.el.contains(nav.cur)) this.focusSel();
+    if (had) { if (nav.cur && !document.body.contains(nav.cur)) nav.cur = null; this.focusSel(); }
   }
   rowsVisible() { const h = (this.el.clientHeight ? this.el.clientHeight - 2 * (this.o.pad || 0) : 0) || this.o.height || 400; return Math.max(1, Math.floor((h + this.o.gap) / (this.o.rowH + this.o.gap))); }
   layout() { const rows = Math.ceil(this.items.length / this.o.cols); this.inner.style.height = Math.max(0, rows * (this.o.rowH + this.o.gap) - this.o.gap) + 'px'; }
@@ -130,7 +132,7 @@ export class VirtualGrid {
       keep[i] = 1;
       let n = this.pool[i];
       if (!n) {
-        n = this.o.render(this.items[i], i); n.classList.add('f', 'vitem'); n.__vi = i;
+        n = this.o.render(this.items[i], i); n.classList.add('vitem'); if (!this.skips(i)) n.classList.add('f'); n.__vi = i;
         n.style.position = 'absolute'; n.style.top = (Math.floor(i / cols) * (rowH + gap)) + 'px';
         if (cols > 1) { n.style.left = 'calc(' + ((i % cols) * 100 / cols) + '% + ' + ((i % cols) * gap / cols) + 'px)'; n.style.width = 'calc(' + (100 / cols) + '% - ' + (gap * (cols - 1) / cols) + 'px)'; } else { n.style.left = '0'; n.style.right = '0'; }
         n.style.height = rowH + 'px';
@@ -141,20 +143,24 @@ export class VirtualGrid {
     }
     Object.keys(this.pool).forEach((k) => { if (!keep[k]) { if (nav.cur === this.pool[k]) nav.cur = null; this.pool[k].remove(); delete this.pool[k]; } });
   }
-  focusSel() { if (!this.items.length) return; this.ensureVisible(); this.render(); const n = this.pool[this.sel]; if (n) nav.focus(n, { noScroll: true }); }
+  /** Lignes non focalisables (intertitres d'une liste) : opts.skip(item) renvoie vrai. */
+  skips(i) { return !!(this.o.skip && this.items[i] && this.o.skip(this.items[i])); }
+  firstOk(i, step) { const n = this.items.length; while (i >= 0 && i < n && this.skips(i)) i += step; return i >= 0 && i < n ? i : -1; }
+  focusSel() { if (!this.items.length) return; if (this.skips(this.sel)) { const j = this.firstOk(this.sel, 1); const k = j < 0 ? this.firstOk(this.sel, -1) : j; if (k < 0) return; this.sel = k; } this.ensureVisible(); this.render(); const n = this.pool[this.sel]; if (n) nav.focus(n, { noScroll: true }); }
   select(i, focus) { this.sel = Math.max(0, Math.min(this.items.length - 1, i)); if (focus) this.focusSel(); else { this.ensureVisible(); this.render(); } }
   enter() { if (!this.items.length) return false; this.focusSel(); return true; }
   move(dir) {
     const c = this.o.cols, n = this.items.length; if (!n) return false;
     let s = this.sel;
+    if (this.o.skip && c === 1 && (dir === 'UP' || dir === 'DOWN')) { const j = this.firstOk(s + (dir === 'UP' ? -1 : 1), dir === 'UP' ? -1 : 1); if (j < 0) { if (dir === 'UP' && s > 0) { this.top = 0; this.el.scrollTop = 0; this.render(); } return false; } this.select(j, true); return true; }
     if (dir === 'UP') { if (s - c < 0) return this.o.wrap ? (this.select(n - 1, true), true) : false; s -= c; }
     else if (dir === 'DOWN') { if (s + c >= n) { if (Math.floor(s / c) < Math.floor((n - 1) / c)) s = n - 1; else return this.o.wrap ? (this.select(0, true), true) : false; } else s += c; }
     else if (dir === 'LEFT') { if (c === 1 || s % c === 0) return false; s -= 1; }
     else if (dir === 'RIGHT') { if (c === 1 || s % c === c - 1 || s === n - 1) return false; s += 1; }
     this.select(s, true); return true;
   }
-  page(delta) { this.select(this.sel + delta * this.rowsVisible() * this.o.cols, true); }
+  page(delta) { let i = Math.max(0, Math.min(this.items.length - 1, this.sel + delta * this.rowsVisible() * this.o.cols)); if (this.skips(i)) { const j = this.firstOk(i, delta > 0 ? 1 : -1); i = j < 0 ? this.firstOk(i, delta > 0 ? -1 : 1) : j; } if (i >= 0) this.select(i, true); }
   scrollBy(rows) { this.top = Math.max(0, Math.min(this.top + rows, Math.ceil(this.items.length / this.o.cols) - this.rowsVisible())); this.el.scrollTop = this.top * (this.o.rowH + this.o.gap); this.render(); }
-  refreshItem(i) { const n = this.pool[i]; if (n) { const m = this.o.render(this.items[i], i); n.innerHTML = m.innerHTML; n.className = m.className + ' f vitem' + (nav.cur === n ? ' focused' : ''); } }
+  refreshItem(i) { const n = this.pool[i]; if (n) { const m = this.o.render(this.items[i], i); n.innerHTML = m.innerHTML; n.className = m.className + (this.skips(i) ? '' : ' f') + ' vitem' + (nav.cur === n ? ' focused' : ''); } }
   refreshAll() { Object.keys(this.pool).forEach((k) => this.refreshItem(+k)); }
 }

@@ -33,7 +33,36 @@ export function longNames() {
   CH[1].name = 'Chaîne Internationale d\'Information Continue Édition Spéciale HD';
   CATS[1].category_name = 'Documentaires, Découverte et Grands Reportages du Monde';
 }
-export const stats = { open: 0, maxOpen: 0, refused: 0, opened: [], requests: 0 };
+export const stats = { open: 0, maxOpen: 0, refused: 0, opened: [], requests: 0, api: {}, apiOpen: 0, apiMax: 0, posters: 0 };
+
+/**
+ * Gros catalogue (test des Films et Séries) : 480 catégories de films dans l'ordre du serveur, dont des noms arabes,
+ * des noms très longs et quelques catégories vides ; 30 000 films ; 120 catégories et 6 000 séries.
+ */
+const AR_CATS = ['أفلام مغربية', 'أفلام عربية', 'أفلام مصرية كلاسيكية', 'أفلام هندية مدبلجة', 'أفلام تركية', 'أفلام أكشن', 'أفلام كوميدية', 'أفلام وثائقية', 'أفلام الأطفال والعائلة', 'أفلام رمضان ٢٠٢٦'];
+export function bigCatalog(base) {
+  const B = base || ('http://localhost:' + PORT);
+  const vc = [];
+  for (let i = 0; i < 480; i++) {
+    let n = i < AR_CATS.length ? AR_CATS[i] : i % 37 === 5 ? 'FR| Films français — Grands classiques du cinéma restaurés en haute définition (' + i + ')' : ['FR|', 'MA|', 'AR|', 'EN|', 'DE|', 'ES|', 'IT|', 'TR|'][i % 8] + ' Catégorie ' + (i + 1);
+    if (i === 12) n = 'MA| Films marocains';
+    vc.push({ category_id: String(1000 + i), category_name: n });
+  }
+  VCATS.splice(0, VCATS.length, ...vc);
+  const mv = [];
+  for (let i = 0; i < 30000; i++) {
+    const c = i % 470; // les 10 dernières catégories restent vides
+    const name = c < AR_CATS.length && i % 3 === 0 ? 'فيلم رقم ' + (i + 1) + ' (' + (1990 + (i % 36)) + ')' : 'Film ' + (i + 1) + (i % 11 === 0 ? ' : une histoire au titre particulièrement long pour tester l\u2019affichage' : '');
+    mv.push({ stream_id: 100000 + i, name, category_id: String(1000 + c), container_extension: 'mp4', added: String(1760000000 + i * 1200), rating: '7', year: String(1990 + (i % 36)), stream_icon: B + '/poster/' + (100000 + i) + '.svg' });
+  }
+  MOVIES.splice(0, MOVIES.length, ...mv);
+  const sc = []; for (let i = 0; i < 120; i++) sc.push({ category_id: String(2000 + i), category_name: i < 3 ? AR_CATS[i].replace('أفلام', 'مسلسلات') : 'Séries ' + (i + 1) });
+  SCATS.splice(0, SCATS.length, ...sc);
+  const sr = []; for (let i = 0; i < 6000; i++) sr.push({ series_id: 300000 + i, name: 'Série ' + (i + 1), category_id: String(2000 + (i % 120)), cover: B + '/poster/' + (300000 + i) + '.svg', rating: '8', last_modified: String(1760000000 + i * 600), releaseDate: String(2000 + (i % 26)) + '-01-01' });
+  SERIES.splice(0, SERIES.length, ...sr);
+}
+if (process.env.BIGVOD) bigCatalog();
+const API_DELAY = +(process.env.API_DELAY || 0);
 const live = new Set();
 
 function json(res, o) { const b = JSON.stringify(o); res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(b); }
@@ -89,15 +118,25 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 export function start(port) {
   const srv = http.createServer((req, res) => {
     stats.requests++;
-    const u = new URL(req.url, 'http://x'); const p = u.pathname;
-    if (p === '/player_api.php') return api(u.searchParams, res);
-    let m = /^\/live\/([^/]+)\/([^/]+)\/(\d+)\.(ts|m3u8)$/.exec(p);
+    const u = new URL(req.url, 'http://x'); const p = u.pathname; let m;
+    if (p === '/player_api.php') {
+      const a = u.searchParams.get('action') || 'login'; stats.api[a] = (stats.api[a] || 0) + 1;
+      stats.apiOpen++; stats.apiMax = Math.max(stats.apiMax, stats.apiOpen); res.on('finish', () => { stats.apiOpen--; });
+      return API_DELAY ? setTimeout(() => api(u.searchParams, res), API_DELAY) : api(u.searchParams, res);
+    }
+    m = /^\/poster\/(\d+)\.svg$/.exec(p);
+    if (m) {
+      stats.posters++; const h = (+m[1] * 47) % 360;
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400', 'access-control-allow-origin': '*' });
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(' + h + ',45%,38%)"/><stop offset="1" stop-color="hsl(' + ((h + 40) % 360) + ',50%,14%)"/></linearGradient></defs><rect width="200" height="300" fill="url(#g)"/><circle cx="150" cy="70" r="46" fill="rgba(255,255,255,.12)"/><rect x="18" y="226" width="120" height="10" rx="5" fill="rgba(255,255,255,.55)"/><rect x="18" y="246" width="80" height="8" rx="4" fill="rgba(255,255,255,.3)"/></svg>');
+    }
+    m = /^\/live\/([^/]+)\/([^/]+)\/(\d+)\.(ts|m3u8)$/.exec(p);
     if (m) { if (m[1] !== USER || m[2] !== PASS) { res.writeHead(401); return res.end(); } const ch = CH.find((c) => c.id === +m[3]); if (!ch || !ch.file) { res.writeHead(404); return res.end(); } return streamLive(req, res, ch); }
     m = /^\/(movie|series)\/[^/]+\/[^/]+\/(\d+)\.mp4$/.exec(p);
     if (m) return serveFile(req, res, join(FX, 'film.mp4'), 'video/mp4');
     if (p === '/playlist.m3u') { const base = 'http://' + (req.headers.host || ('localhost:' + (port || PORT))); res.writeHead(200, { 'content-type': 'audio/x-mpegurl', 'access-control-allow-origin': '*' }); return res.end('#EXTM3U\n' + CH.slice(0, 8).map((c) => '#EXTINF:-1 tvg-id="ch' + c.id + '" tvg-chno="' + c.num + '" group-title="' + CATS.find((k) => k.category_id === c.cat).category_name + '",' + c.name + '\n' + base + '/live/' + USER + '/' + PASS + '/' + c.id + '.ts').join('\n') + '\n'); }
     if (p === '/__stats') return json(res, stats);
-    if (p === '/__reset') { stats.maxOpen = stats.open; stats.refused = 0; stats.opened = []; return json(res, stats); }
+    if (p === '/__reset') { stats.maxOpen = stats.open; stats.refused = 0; stats.opened = []; stats.api = {}; stats.apiMax = stats.apiOpen; stats.posters = 0; return json(res, stats); }
     const f = join(WEB, p === '/' ? 'index.html' : decodeURIComponent(p));
     if (!f.startsWith(WEB)) { res.writeHead(403); return res.end(); }
     return serveFile(req, res, f, TYPES[extname(f)] || 'application/octet-stream');
