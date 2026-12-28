@@ -512,7 +512,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         }
         if (simple) {
             val n = if (query.isFiltered) matched else total
-            header?.subtitle?.text = "${query.category ?: "Tous les $many"} · ${fmt(n)} ${if (n > 1) many else one}"
+            header?.subtitle?.text = "${query.category ?: allLabel()} · ${fmt(n)} ${if (n > 1) many else one}"
             countView.text = ""
             return
         }
@@ -529,7 +529,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Commandes
 
-    private fun filterCount(q: Query = query) = listOfNotNull(q.genre, q.language, q.category, q.year, q.addedYear).size
+    // TV : la catégorie se choisit dans la colonne, elle ne compte pas comme un filtre.
+    private fun filterCount(q: Query = query) = listOfNotNull(q.genre, q.language, q.category.takeUnless { isTv }, q.year, q.addedYear).size
 
     private fun refreshControls() {
         val n = filterCount()
@@ -733,13 +734,16 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         }
     }
 
+    /** « Tous les films », « Toutes les séries ». */
+    private fun allLabel() = if (many == "séries") "Toutes les séries" else "Tous les $many"
+
     private fun titleOf(key: String): String = when {
         key == "fav" -> "Favoris"
         key == "new" -> "Récemment ajoutés"
         key == "resume" -> "Reprendre la lecture"
         key == "watched" -> "Récemment regardés"
         key.startsWith("cat:") -> key.substring(4)
-        else -> "Tous les $many"
+        else -> allLabel()
     }
 
     /** Colonne des catégories : intelligentes (cachées si vides) puis toutes celles du serveur, dans son ordre. */
