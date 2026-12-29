@@ -78,9 +78,15 @@ class PhoneCatTest {
         return false
     }
 
-    private fun <T> main(f: () -> T): T { var r: T? = null; instr.runOnMainSync { r = f() }; @Suppress("UNCHECKED_CAST") return r as T }
+    /** Exécute [f] sur le fil principal ; appel direct si l'on y est déjà (appels imbriqués). */
+    private fun <T> main(f: () -> T): T {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return f()
+        var r: T? = null; instr.runOnMainSync { r = f() }; @Suppress("UNCHECKED_CAST") return r as T
+    }
 
-    private fun grid(a: Activity): RecyclerView = main {
+    private fun grid(a: Activity): RecyclerView = gridOrNull(a)!!
+
+    private fun gridOrNull(a: Activity): RecyclerView? = main {
         var g: RecyclerView? = null
         fun walk(v: View) {
             if (g != null) return
@@ -88,7 +94,7 @@ class PhoneCatTest {
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(a.window.decorView)
-        g!!
+        g
     }
 
     private fun sheetOf(a: Activity): CategorySheet = main {
@@ -132,7 +138,7 @@ class PhoneCatTest {
         assertTrue("ligne présente : $key", idx >= 0)
         main { (s.testList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(idx, 0) }
         assertTrue("ligne affichée : $key", waitUntil(3000) { main { s.testList.findViewHolderForAdapterPosition(idx) } != null })
-        val g = grid(a)
+        val g = gridOrNull(a) ?: main { a.findViewById<RecyclerView>(R.id.channelList) }
         val before = main { g.adapter?.itemCount to (g.getChildAt(0) as? View)?.let { g.getChildAdapterPosition(it) } }
         val t = SystemClock.uptimeMillis()
         main { s.testList.findViewHolderForAdapterPosition(idx)!!.itemView.performClick() }
