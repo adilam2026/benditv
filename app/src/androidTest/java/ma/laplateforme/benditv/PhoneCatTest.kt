@@ -297,7 +297,7 @@ class PhoneCatTest {
         }
         log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter, " + main {
             val g = grid(b)
-            "écran ${System.identityHashCode(b)} haut=${top() === b}, grille ${g.adapter?.itemCount} titres, ${g.childCount} vues, h=${g.height}, décalage ${g.computeVerticalScrollOffset()} px, " +
+            "écran ${System.identityHashCode(b)} haut=${topOnMain() === b}, grille ${g.adapter?.itemCount} titres, ${g.childCount} vues, h=${g.height}, décalage ${g.computeVerticalScrollOffset()} px, " +
                 "première vue n°${g.getChildAt(0)?.let { g.getChildAdapterPosition(it) }}"
         })
         shot("cat-08-memoire-sombre")
