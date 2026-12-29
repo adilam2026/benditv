@@ -24,6 +24,7 @@ import androidx.media3.ui.PlayerView
 import ma.laplateforme.benditv.data.db.ChannelRow
 import ma.laplateforme.benditv.player.PlaybackIssue
 import ma.laplateforme.benditv.player.ZapEngine
+import ma.laplateforme.benditv.ui.common.CategorySheet
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Sheet
 import ma.laplateforme.benditv.ui.common.Ui
@@ -82,6 +83,15 @@ class MainActivity : AppCompatActivity() {
     private var channelsOpen = false
     private var channelQuery = ""
     private var tvDefaultPicked = false
+    // ---- Téléphone (maquettes validées le 29/12) : la liste des chaînes s'ouvre d'emblée,
+    // les bouquets se choisissent avec le bouton flottant « Catégories » et son panneau.
+    private var catSheet: CategorySheet? = null
+    private val sheetCategories = HashMap<String, MainViewModel.Category>()
+    private var recentCount: Int? = null
+    private var phoneRestored = false
+    private var phoneRestorePos = -1
+    private var phoneRestoreFilter: ChannelFilter? = null
+    private val liveNav by lazy { getSharedPreferences("tvp_live_nav", MODE_PRIVATE) }
     private val backToBouquets = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showBouquets()
     }
@@ -115,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         val g = pendingGroup ?: return false
         if (!s.loaded) return false
         pendingGroup = null
+        phoneRestored = true
         initialFocusDone = true
         tvDefaultPicked = true
         val filter = if (g == FAVORITES_GROUP) ChannelFilter.FAVORITES else ChannelFilter.group(g)
@@ -183,6 +194,7 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)),
         )
         if (!isTv && savedInstanceState?.getBoolean("channels_open") == true) setChannelsOpen(true)
+        if (!isTv) setupPhoneSheet(content as FrameLayout)
 
         setupCategories()
         setupChannels()
@@ -234,7 +246,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setChannelsOpen(open: Boolean) {
         channelsOpen = open
-        backToBouquets.isEnabled = open && !isTv
+        backToBouquets.isEnabled = open && !isTv && catSheet == null
         if (isTv) return
         bouquetPane?.visibility = if (open) View.GONE else View.VISIBLE
         listPane.visibility = if (open) View.VISIBLE else View.GONE
@@ -506,6 +518,7 @@ class MainActivity : AppCompatActivity() {
         statusText.visibility = if (status == null) View.GONE else View.VISIBLE
 
         if (!s.hasSource) {
+            catSheet?.setFabVisible(false)
             listPane.visibility = View.GONE
             bouquetPane?.visibility = View.GONE
             categoryList.visibility = View.GONE
@@ -516,6 +529,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (isTv) listPane.visibility = View.VISIBLE else setChannelsOpen(channelsOpen)
+        catSheet?.setFabVisible(true)
         categoryList.visibility = View.VISIBLE
         emptyAction.visibility = View.GONE
 
@@ -523,8 +537,10 @@ class MainActivity : AppCompatActivity() {
         val selectedIndex = if (isTv) s.categories.indexOfFirst { it.filter == s.browseFilter }.coerceAtLeast(0) else -1
         if (s.categories != categoryAdapter.items) categoryAdapter.submit(s.categories, selectedIndex)
         renderChannelHeader(s)
+        renderPhoneSheet(s)
 
         if (openPendingGroup(s)) return
+        if (restorePhoneFilter(s)) return
 
         // TV : sans favori, on ouvre d'emblée le premier bouquet plutôt qu'une liste vide.
         if (isTv && !tvDefaultPicked && s.loaded && s.categories.size > 1) {
@@ -538,7 +554,11 @@ class MainActivity : AppCompatActivity() {
         if (s.listVersion != renderedVersion) {
             renderedVersion = s.listVersion
             channelAdapter.submit(visibleChannels(s), s.favorites)
-            if (pendingFocusChannelId == null && s.filter != renderedFilter) channelList.scrollToPosition(0)
+            val restore = phoneRestorePos
+            if (restore >= 0 && !s.loadingList && s.filter == phoneRestoreFilter) {
+                phoneRestorePos = -1
+                (channelList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(restore.coerceAtMost(maxOf(0, s.channels.size - 1)), 0)
+            } else if (pendingFocusChannelId == null && s.filter != renderedFilter) channelList.scrollToPosition(0)
             renderedFilter = s.filter
             restorePendingFocus()
             if (pendingFocusFirst && !s.loadingList) {
@@ -841,6 +861,111 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopPreview()
+        savePhoneNav()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // « Vues récemment » n'apparaît dans le panneau que si la liste n'est pas vide.
+        if (!isTv) lifecycleScope.launch {
+            val src = vm.state.value.source ?: return@launch
+            recentCount = app.catalog.rows(src, ChannelFilter.RESUME).size
+            renderPhoneSheet(vm.state.value)
+        }
+    }
+
+    // ------------------------------------------------------------------ Téléphone : panneau Catégories
+
+    private fun setupPhoneSheet(root: FrameLayout) {
+        channelsOpen = true
+        findViewById<ImageButton?>(R.id.backButton)?.visibility = View.GONE
+        // L'état (actualisation, échec) passe au-dessus de la liste des chaînes.
+        (statusText.parent as? ViewGroup)?.removeView(statusText)
+        (listPane as LinearLayout).addView(statusText, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@MainActivity, 4)
+        })
+        (listPane as LinearLayout).addView(Ui.title(this, "Direct", 26f), 0)
+        groupTitle?.setTextColor(Ui.color(this, R.color.tvp_red))
+        groupTitle?.textSize = 17f
+        groupTitle?.setOnClickListener { catSheet?.open() }
+        val sheet = CategorySheet(this, root, "live",
+            onPick = { item -> pickFromSheet(item) },
+            onLongPress = { item -> sheetCategories[item.key]?.let { showBouquetOptions(it) } },
+            extra = "Filtres" to { showBouquetFilters() },
+        )
+        catSheet = sheet
+        sheet.follow(channelList)
+        sheet.setFabVisible(false)
+        channelList.setPadding(channelList.paddingLeft, channelList.paddingTop, channelList.paddingRight,
+            Ui.dp(this, 12) + sheet.fabSpace)
+        backToBouquets.isEnabled = false
+    }
+
+    /** Raccourcis (Toutes, Favoris, Vues récemment), puis les bouquets du serveur : épinglés d'abord, ordre de la playlist ou A–Z. */
+    private fun renderPhoneSheet(s: MainViewModel.UiState) {
+        val sheet = catSheet ?: return
+        val src = s.source ?: return
+        sheetCategories.clear()
+        val items = ArrayList<CategorySheet.Item>()
+        items += CategorySheet.Item(ChannelFilter.ALL.encode(), "Toutes les chaînes", src.channelCount, R.drawable.ic_view_grid, section = "Raccourcis", smart = true)
+        if (s.favorites.isNotEmpty() || s.filter.kind == ChannelFilter.Kind.FAVORITES)
+            items += CategorySheet.Item(ChannelFilter.FAVORITES.encode(), "Mes chaînes favorites", s.favorites.size, R.drawable.ic_heart, smart = true)
+        val recent = recentCount
+        if ((recent != null && recent > 0) || s.filter.kind == ChannelFilter.Kind.RESUME)
+            items += CategorySheet.Item(ChannelFilter.RESUME.encode(), "Vues récemment", recent, R.drawable.ic_restart, smart = true)
+        var first = true
+        for (c in s.categories) {
+            if (c.filter.kind != ChannelFilter.Kind.GROUP) continue
+            val key = c.filter.encode()
+            sheetCategories[key] = c
+            val section = when {
+                c.pinned && first -> "Épinglés"
+                !c.pinned && (first || c.section != null) -> "Bouquets du serveur"
+                else -> null
+            }
+            items += CategorySheet.Item(key, c.title, c.count, section = section, pinned = c.pinned)
+            first = false
+        }
+        sheet.setItems(items, s.filter.encode())
+    }
+
+    private fun pickFromSheet(item: CategorySheet.Item) {
+        val f = ChannelFilter.decode(item.key)
+        if (searchField.text.isNotEmpty()) searchField.setText("")
+        vm.select(f)
+        liveNav.edit().putString(navKeyLive("filter"), f.encode()).putInt(navKeyLive("pos"), 0).apply()
+    }
+
+    private fun navKeyLive(what: String) = "${vm.state.value.source?.id ?: 0}_$what"
+
+    private fun savePhoneNav() {
+        if (catSheet == null || !phoneRestored) return
+        val s = vm.state.value
+        if (s.source == null || s.filter.kind == ChannelFilter.Kind.SEARCH) return
+        val pos = (channelList.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+        liveNav.edit().putString(navKeyLive("filter"), s.filter.encode()).putInt(navKeyLive("pos"), pos.coerceAtLeast(0)).apply()
+    }
+
+    /** Première ouverture : dernier bouquet ouvert et position dans sa liste ; sinon Favoris, ou le premier bouquet. */
+    private fun restorePhoneFilter(s: MainViewModel.UiState): Boolean {
+        if (catSheet == null || phoneRestored || !s.loaded || s.source == null) return false
+        phoneRestored = true
+        val saved = liveNav.getString(navKeyLive("filter"), null)?.let { ChannelFilter.decode(it) }
+        val valid = saved != null && when (saved.kind) {
+            ChannelFilter.Kind.GROUP -> s.categories.any { it.filter == saved }
+            ChannelFilter.Kind.SEARCH -> false
+            else -> true
+        }
+        val target = if (valid) saved!! else if (s.favorites.isNotEmpty()) ChannelFilter.FAVORITES
+            else s.categories.firstOrNull { it.filter.kind == ChannelFilter.Kind.GROUP }?.filter ?: ChannelFilter.ALL
+        if (valid) {
+            phoneRestorePos = liveNav.getInt(navKeyLive("pos"), 0).takeIf { it > 0 } ?: -1
+            phoneRestoreFilter = target
+        }
+        // Même liste déjà chargée : la position est reprise juste après, au dessin de la liste.
+        if (target == s.filter) return false
+        vm.select(target)
+        return true
     }
 
     override fun onDestroy() {

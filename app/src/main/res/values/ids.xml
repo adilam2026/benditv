@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="filterButton" type="id" />
+    <item name="categoryFab" type="id" />
+    <item name="categoryName" type="id" />
+    <item name="categorySheet" type="id" />
 </resources>

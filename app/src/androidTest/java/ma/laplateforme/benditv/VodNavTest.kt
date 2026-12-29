@@ -188,19 +188,10 @@ class VodNavTest {
         0xFF5A3A8A to 0xFF241C33, 0xFF8A6A1F to 0xFF2E2418, 0xFF3A4A8A to 0xFF1C2033, 0xFF8A2E2E to 0xFF2A1818,
     ).map { it.first.toInt() to it.second.toInt() }
 
-    private val movieCats = listOf(
-        "FR| NOUVEAUTÉS CINÉMA", "FR| ACTION", "FR| COMÉDIE", "FR| DRAME", "FR| THRILLER", "FR| SCIENCE-FICTION",
-        "FR| ANIMATION", "FR| FAMILLE", "FR| DOCUMENTAIRES", "FR| HORREUR", "FR| ROMANCE", "FR| POLICIER",
-        "FR| AVENTURE", "FR| GUERRE", "FR| WESTERN", "FR| CLASSIQUES", "FR| SAGAS", "FR| 4K UHD",
-        "AR| أفلام عربية", "AR| أفلام مصرية", "AR| أفلام مغربية", "AR| FILMS ARABES ÉDITION SPÉCIALE MAXIMUM 4K MULTI AUDIO",
-        "AR| أفلام كوميدية", "AR| أفلام أكشن", "EN| ACTION", "EN| COMEDY", "EN| DRAMA", "EN| HORROR", "EN| SCI-FI",
-        "EN| NETFLIX ORIGINALS", "EN| AMAZON PRIME VIDEO ORIGINALS", "EN| DISNEY+", "EN| APPLE TV+", "EN| HBO MAX",
-        "TR| TÜRK FİLMLERİ", "ES| PELÍCULAS", "DE| FILME", "IT| FILM", "IN| BOLLYWOOD", "KIDS| DESSINS ANIMÉS",
-        "MULTI| VOSTFR", "MULTI| CONCERTS & SPECTACLES",
-    )
-    private val seriesCats = listOf("FR| SÉRIES FRANÇAISES", "AR| مسلسلات رمضان", "EN| NETFLIX SERIES", "TR| DİZİLER", "KIDS| SÉRIES", "AR| SÉRIES MAROCAINES TRÈS LONGUE CATÉGORIE")
+    private val movieCats get() = MOVIE_CATS
+    private val seriesCats get() = SERIES_CATS
 
-    private fun seed(mode: AppMode.Mode) = runBlocking {
+    internal fun seed(mode: AppMode.Mode) = runBlocking {
         Thread.sleep(1500)
         SimpleMode.get(app).enabled = false
         AppMode.set(app, mode)
@@ -429,5 +420,18 @@ class VodNavTest {
         log("BILAN simplifie OK")
     }
 
-    companion object { const val NAME = "Navigation Films Séries" }
+    companion object {
+        const val NAME = "Navigation Films Séries"
+        val MOVIE_CATS = listOf(
+            "FR| NOUVEAUTÉS CINÉMA", "FR| ACTION", "FR| COMÉDIE", "FR| DRAME", "FR| THRILLER", "FR| SCIENCE-FICTION",
+            "FR| ANIMATION", "FR| FAMILLE", "FR| DOCUMENTAIRES", "FR| HORREUR", "FR| ROMANCE", "FR| POLICIER",
+            "FR| AVENTURE", "FR| GUERRE", "FR| WESTERN", "FR| CLASSIQUES", "FR| SAGAS", "FR| 4K UHD",
+            "AR| أفلام عربية", "AR| أفلام مصرية", "AR| أفلام مغربية", "AR| FILMS ARABES ÉDITION SPÉCIALE MAXIMUM 4K MULTI AUDIO",
+            "AR| أفلام كوميدية", "AR| أفلام أكشن", "EN| ACTION", "EN| COMEDY", "EN| DRAMA", "EN| HORROR", "EN| SCI-FI",
+            "EN| NETFLIX ORIGINALS", "EN| AMAZON PRIME VIDEO ORIGINALS", "EN| DISNEY+", "EN| APPLE TV+", "EN| HBO MAX",
+            "TR| TÜRK FİLMLERİ", "ES| PELÍCULAS", "DE| FILME", "IT| FILM", "IN| BOLLYWOOD", "KIDS| DESSINS ANIMÉS",
+            "MULTI| VOSTFR", "MULTI| CONCERTS & SPECTACLES",
+        )
+        val SERIES_CATS = listOf("FR| SÉRIES FRANÇAISES", "AR| مسلسلات رمضان", "EN| NETFLIX SERIES", "TR| DİZİLER", "KIDS| SÉRIES", "AR| SÉRIES MAROCAINES TRÈS LONGUE CATÉGORIE")
+    }
 }

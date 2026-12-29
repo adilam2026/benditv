@@ -34,6 +34,7 @@ import ma.laplateforme.benditv.data.source.VodRepository.Smart
 import ma.laplateforme.benditv.util.Text
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
+import ma.laplateforme.benditv.ui.common.CategorySheet
 import ma.laplateforme.benditv.ui.common.Fmt
 import ma.laplateforme.benditv.ui.common.Nav
 import ma.laplateforme.benditv.ui.common.Sheet
@@ -97,6 +98,10 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private var span = 5
     private var pickStarted = 0L
     private val navPrefs by lazy { getSharedPreferences("tvp_vod_nav", MODE_PRIVATE) }
+
+    // ---- Téléphone (maquettes validées le 29/12) : bouton « Catégories » et panneau à trois positions.
+    private var catSheet: CategorySheet? = null
+    private var catNameView: TextView? = null
 
     private val tab get() = if (kind == VodEntity.MOVIE) Nav.Tab.MOVIES else Nav.Tab.SERIES
     private val label get() = if (kind == VodEntity.MOVIE) "Films" else "Séries"
@@ -219,10 +224,12 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 addView(LinearLayout(this@VodActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.BOTTOM
-                    setPadding(0, gap / 2, 0, gap)
+                    setPadding(0, gap / 2, 0, 0)
                     addView(Ui.title(this@VodActivity, label, 26f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(countView)
                 })
+                // Catégorie ouverte, en rouge, juste sous le titre (choisie avec le bouton « Catégories »).
+                addView(phoneCategoryName(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
                 addView(searchField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
                 // Filtres et Tri compacts, côte à côte, sans occuper toute la largeur.
                 addView(LinearLayout(this@VodActivity).apply {
@@ -232,7 +239,6 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                     addView(sortButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ph).apply { marginStart = gap })
                 })
             }
-            addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
             addView(activeScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
             addView(banner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap / 2 })
             addView(emptyView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -243,7 +249,19 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 topMargin = gap / 2; marginStart = -Ui.dp(this@VodActivity, 5); marginEnd = -Ui.dp(this@VodActivity, 5)
             })
         }
-        header = Nav.setContent(this, content, tab, compactRail = isTv && !simple)
+        val shown = if (isTv) content else android.widget.FrameLayout(this).apply {
+            addView(content, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        header = Nav.setContent(this, shown, tab, compactRail = isTv && !simple)
+        if (!isTv) {
+            val sheet = CategorySheet(this, shown as android.widget.FrameLayout, "vod_${kind}_${if (simple) "s" else "a"}",
+                onPick = { item -> pickFromSheet(item) })
+            catSheet = sheet
+            sheet.follow(grid)
+            sheet.setFabVisible(false)
+            // Le bouton flottant ne cache jamais la dernière rangée d'affiches.
+            grid.setPadding(grid.paddingLeft, grid.paddingTop, grid.paddingRight, Ui.dp(this, 16) + sheet.fabSpace)
+        }
         if (isTv) {
             // RETOUR : affiches → catégorie ouverte ; recherche de catégorie remplie → effacée ;
             // catégories → menu (Avancé, géré par la navigation commune) ou rubriques (Simplifié).
@@ -282,6 +300,9 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 if (isTv) {
                     smartCounts = app.vod.smartCounts(s, kind)
                     buildTvCategories()
+                } else {
+                    smartCounts = app.vod.smartCounts(s, kind)
+                    buildPhoneCategories()
                 }
                 return@launch
             }
@@ -299,6 +320,10 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 smartCounts = app.vod.smartCounts(s, kind)
                 restoreNav(s)
                 perf("ouverture: catégories ${catRows.size}, total $total", t0)
+            } else {
+                smartCounts = app.vod.smartCounts(s, kind)
+                restorePhoneNav(s)
+                perf("ouverture téléphone: catégories ${catRows.size}, total $total", t0)
             }
             refreshControls()
             if (total == 0) {
@@ -313,7 +338,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (isTv) saveNav()
+        saveNav()
         watchJob?.cancel()
         super.onPause()
     }
@@ -465,6 +490,11 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
             gridAdapter.submit(rows.map(::card))
             if (pickStarted > 0) { perf("catégorie $selKey: ${rows.size} affiches sur $matched", pickStarted); pickStarted = 0 }
+            if (!isTv && want in rows.indices) {
+                restorePos = -1
+                (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(want, 0)
+                return@launch
+            }
             if (isTv && want in rows.indices) {
                 restorePos = -1
                 (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(want, 0)
@@ -518,9 +548,10 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             } else countView.text = countText  // le tri est déjà écrit sur son bouton
             return
         }
+        val catN = if (query.isFiltered) matched else total
+        catNameView?.text = "${titleOf(selKey)} · ${fmt(catN)}"
         if (simple) {
-            val n = if (query.isFiltered) matched else total
-            header?.subtitle?.text = "${query.category ?: allLabel()} · ${fmt(n)} ${if (n > 1) many else one}"
+            header?.subtitle?.text = if (isTv) "${query.category ?: allLabel()} · ${fmt(catN)} ${if (catN > 1) many else one}" else label
             countView.text = ""
             return
         }
@@ -538,7 +569,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     // ------------------------------------------------------------------ Commandes
 
     // TV : la catégorie se choisit dans la colonne, elle ne compte pas comme un filtre.
-    private fun filterCount(q: Query = query) = listOfNotNull(q.genre, q.language, q.category.takeUnless { isTv }, q.year, q.addedYear).size
+    private fun filterCount(q: Query = query) = listOfNotNull(q.genre, q.language, q.year, q.addedYear).size
 
     private fun refreshControls() {
         val n = filterCount()
@@ -553,51 +584,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             if (!simple) buildActive()
             return
         }
-        if (simple) { buildSimpleCategories(); return }
-        buildFolders()
-        buildActive()
-    }
-
-    private fun buildFolders() {
-        folderRow.removeAllViews()
-        val h = Ui.dp(this, if (isTv) 40 else 34)
-        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
-        folderRow.addView(Sheet.chip(this, "Tout", query.category == null && !query.favoritesOnly) {
-            if (query.category != null || query.favoritesOnly) apply(query.copy(category = null, favoritesOnly = false))
-        }, lp())
-        folderRow.addView(Sheet.chip(this, "Favoris", query.favoritesOnly) { apply(query.copy(favoritesOnly = !query.favoritesOnly)) }, lp())
-        folders.take(MAX_FOLDER_CHIPS).forEach { f ->
-            folderRow.addView(Sheet.chip(this, f, query.category == f) {
-                apply(query.copy(category = if (query.category == f) null else f))
-            }, lp())
-        }
-        folderScroll.visibility = if (src == null || total == 0) View.GONE else View.VISIBLE
+        buildPhoneCategories()
+        if (!simple) buildActive()
     }
 
     private fun setFolders(cats: List<ma.laplateforme.benditv.data.db.GroupRow>) {
         catRows = cats
         folders = cats.map { it.title }
-    }
-
-    /** Simplifié : colonne de catégories (TV) ou rangée de catégories (téléphone), sans Favoris ni filtres. */
-    private fun buildSimpleCategories() {
-        val ad = catAdapter
-        if (ad == null) {
-            folderRow.removeAllViews()
-            val h = Ui.dp(this, 34)
-            val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
-            folderRow.addView(Sheet.chip(this, "Tous", query.category == null) { if (query.category != null) pickCategory(null) }, lp())
-            folders.forEach { f -> folderRow.addView(Sheet.chip(this, f, query.category == f) { if (query.category != f) pickCategory(f) }, lp()) }
-            folderScroll.visibility = if (src == null || total == 0) View.GONE else View.VISIBLE
-            return
-        }
-        buildTvCategories()
-    }
-
-    private fun pickCategory(category: String?) {
-        simpleCat[kind] = category
-        gridFocused = true
-        apply(query.copy(category = category))
     }
 
     private fun simpleContent(gap: Int): View {
@@ -620,7 +613,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         if (!isTv) return LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(2), dp(16), 0)
-            addView(folderScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(phoneCategoryName(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap / 2 })
             addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = gap })
         }
         return tvContent(gap)
@@ -933,13 +926,76 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
 
+    // ------------------------------------------------------------------ Téléphone : panneau Catégories
+
+    /** Nom de la catégorie ouverte, en rouge, avec son nombre de titres. */
+    private fun phoneCategoryName(): TextView = Ui.text(this, "", 15f, R.color.tvp_red, bold = true).apply {
+        id = R.id.categoryName
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        textDirection = View.TEXT_DIRECTION_ANY_RTL
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        setPadding(0, Ui.dp(this@VodActivity, 2), 0, 0)
+        setOnClickListener { catSheet?.open() }
+        catNameView = this
+    }
+
+    /** Raccourcis (cachés s'ils sont vides), puis toutes les catégories du serveur dans son ordre, avec leur nombre. */
+    private fun buildPhoneCategories() {
+        val sheet = catSheet ?: return
+        val list = ArrayList<CategorySheet.Item>()
+        list += CategorySheet.Item("all", titleOf("all"), total, R.drawable.ic_view_grid, section = "Raccourcis", smart = true)
+        for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_restart)) {
+            val n = smartCounts[k] ?: 0
+            if (n > 0 || selKey == k) list += CategorySheet.Item(k, titleOf(k), n, icon, smart = true)
+        }
+        catRows.forEachIndexed { i, g ->
+            list += CategorySheet.Item("cat:${g.title}", g.title, g.count, section = if (i == 0) "Catégories du serveur" else null)
+        }
+        sheet.setItems(list, selKey)
+        sheet.setFabVisible(src != null && total > 0)
+    }
+
+    private fun phoneQueryFor(key: String) = queryFor(key).copy(text = query.text)
+
+    private fun pickFromSheet(item: CategorySheet.Item) {
+        if (item.key == selKey) return
+        selKey = item.key
+        if (simple) simpleCat[kind] = if (item.key.startsWith("cat:")) item.key.substring(4) else null
+        restorePos = -1
+        pickStarted = SystemClock.uptimeMillis()
+        apply(phoneQueryFor(item.key))
+        saveNav()
+    }
+
+    /** Dernière catégorie et dernière position dans la grille, par playlist et par rubrique. */
+    private fun restorePhoneNav(s: SourceEntity) {
+        val fromQuery = when {
+            query.favoritesOnly -> "fav"
+            query.smart != null -> query.smart!!.key
+            query.category != null -> "cat:${query.category}"
+            else -> "all"
+        }
+        var key = navPrefs.getString(navKey(s, "cat"), null) ?: fromQuery
+        val ok = when {
+            key == "all" -> true
+            key.startsWith("cat:") -> catRows.any { it.title == key.substring(4) }
+            else -> (smartCounts[key] ?: 0) > 0
+        }
+        if (!ok) key = "all"
+        restorePos = if (ok) navPrefs.getInt(navKey(s, "pos"), 0) else 0
+        if (restorePos <= 0) restorePos = -1
+        selKey = key
+        query = phoneQueryFor(key)
+        saved[kind] = query
+    }
+
     private fun buildActive() {
         activeRow.removeAllViews()
         val h = Ui.dp(this, if (isTv) 38 else 32)
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, h).apply { marginEnd = Ui.dp(this@VodActivity, 8) } }
         query.genre?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(genre = null)) }, lp()) }
         query.language?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(language = null)) }, lp()) }
-        if (!isTv) query.category?.let { activeRow.addView(Ui.activeChip(this, it) { apply(query.copy(category = null)) }, lp()) }
         query.year?.let { activeRow.addView(Ui.activeChip(this, "Sorti en $it") { apply(query.copy(year = null)) }, lp()) }
         query.addedYear?.let { activeRow.addView(Ui.activeChip(this, "Ajouté en $it") { apply(query.copy(addedYear = null)) }, lp()) }
         if (activeRow.childCount > 0) {
@@ -948,8 +1004,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         } else activeScroll.visibility = View.GONE
     }
 
-    private fun clearFilters() = if (isTv) apply(query.copy(genre = null, language = null, year = null, addedYear = null))
-        else apply(query.copy(genre = null, language = null, category = null, year = null, addedYear = null, favoritesOnly = false))
+    // La catégorie (et Favoris) se choisit dans la colonne (TV) ou le panneau (téléphone) : les filtres ne l'effacent pas.
+    private fun clearFilters() = apply(query.copy(genre = null, language = null, year = null, addedYear = null))
 
     private fun openFilters() {
         val s = src ?: return
@@ -973,7 +1029,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
             if (genres.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Genre", genres, draft.genre) { draft = draft.copy(genre = it); updateSee() })
             if (langs.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Langue", langs, draft.language) { draft = draft.copy(language = it); updateSee() })
-            if (folders.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Dossier du fournisseur", folders, draft.category) { draft = draft.copy(category = it); updateSee() })
+            // TV : inchangé. Téléphone : la catégorie se choisit dans le panneau « Catégories ».
+            if (isTv && folders.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Dossier du fournisseur", folders, draft.category) { draft = draft.copy(category = it); updateSee() })
             if (years.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Année de sortie", years.map { it.toString() }, draft.year?.toString()) { draft = draft.copy(year = it?.toIntOrNull()); updateSee() })
             if (added.isNotEmpty()) sheet.body.addView(Sheet.chipGroup(ctx, "Année d'ajout", added.map { it.toString() }, draft.addedYear?.toString()) { draft = draft.copy(addedYear = it?.toIntOrNull()); updateSee() })
             sheet.body.addView(Sheet.note(ctx, "Un groupe n'apparaît que si la playlist donne l'information."))
@@ -1045,7 +1102,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         lifecycleScope.launch {
             val fav = app.catalog.toggleFavorite(s.id, v.itemKey)
             Toast.makeText(this@VodActivity, if (fav) "Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
-            if (isTv) { smartCounts = app.vod.smartCounts(s, kind); buildTvCategories() }
+            smartCounts = app.vod.smartCounts(s, kind)
+            if (isTv) buildTvCategories() else buildPhoneCategories()
             if (query.favoritesOnly) reload()
         }
     }
@@ -1062,7 +1120,6 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
 
     companion object {
         private const val PAGE = 120
-        private const val MAX_FOLDER_CHIPS = 12
         private const val DAY_MS = 24L * 3600 * 1000
         private val DAY = SimpleDateFormat("d MMM yyyy", Locale.FRANCE)
         /** Filtres conservés pendant la session (retour depuis une fiche, changement d'onglet). */
