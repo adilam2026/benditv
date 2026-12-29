@@ -259,8 +259,23 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             catSheet = sheet
             sheet.follow(grid)
             sheet.setFabVisible(false)
-            // Le bouton flottant ne cache jamais la dernière rangée d'affiches.
-            grid.setPadding(grid.paddingLeft, grid.paddingTop, grid.paddingRight, Ui.dp(this, 16) + sheet.fabSpace)
+            // Le bouton flottant ne cache jamais la dernière rangée d'affiches. Les marges du haut et du bas sont
+            // données à la première et à la dernière rangée, pas à la grille : avec une marge intérieure non coupée,
+            // chaque nouveau dessin remontait la grille d'une rangée et la position retrouvée était perdue.
+            val top = Ui.dp(this, 2)
+            val bottom = Ui.dp(this, 16) + sheet.fabSpace
+            grid.setPadding(grid.paddingLeft, 0, grid.paddingRight, 0)
+            grid.clipToPadding = true
+            grid.addItemDecoration(object : RecyclerView.ItemDecoration() {
+                override fun getItemOffsets(out: android.graphics.Rect, v: View, rv: RecyclerView, st: RecyclerView.State) {
+                    val pos = rv.getChildAdapterPosition(v).takeIf { it >= 0 } ?: return
+                    val n = st.itemCount
+                    val cols = (rv.layoutManager as GridLayoutManager).spanCount
+                    val lastRowStart = if (n % cols == 0) n - cols else n - n % cols
+                    out.top = if (pos < cols) top else 0
+                    out.bottom = if (pos >= lastRowStart) bottom else 0
+                }
+            })
         }
         if (isTv) {
             // RETOUR : affiches → catégorie ouverte ; recherche de catégorie remplie → effacée ;
