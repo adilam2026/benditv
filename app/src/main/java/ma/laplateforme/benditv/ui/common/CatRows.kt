@@ -198,18 +198,20 @@ object CatRows {
             head.addView(TextView(c).apply {
                 text = hd.title
                 isAllCaps = true
-                letterSpacing = 0.08f
+                letterSpacing = 0.05f
                 setTextColor(tint)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
-                maxLines = 1
+                // Colonne étroite sur TV : le titre passe sur deux lignes plutôt que d'être coupé.
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             hd.end?.let { end ->
                 head.addView(TextView(c).apply {
                     text = end
                     setTextColor(Ui.color(c, R.color.text_faint))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setPadding(dp(c, 6), 0, 0, 0)
                     setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1
                 })
