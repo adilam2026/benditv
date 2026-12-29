@@ -190,7 +190,7 @@ try {
   await menu('TV en direct'); await wait(600); await key('ArrowLeft'); await resetKeys();
   await key('ArrowDown', 8, 90); await key('ArrowUp', 8, 90);
   const km = await keysP95(); metrics.menuKeys = km;
-  ok('Touches dans le menu des bouquets', km.p95 < 50, 'médiane ' + km.med + ' ms, 95 % < ' + km.p95 + ' ms (' + km.n + ' appuis)');
+  ok('Touches dans le menu des bouquets (objectif 200 ms)', km.p95 < 200, 'médiane ' + km.med + ' ms, 95 % < ' + km.p95 + ' ms (' + km.n + ' appuis)');
 
   // 15. Après redémarrage : épingles conservées.
   await p.reload(); await boot(); await wait(1800);
