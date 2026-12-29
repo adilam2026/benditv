@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -27,6 +28,8 @@ class Tabs(c: Context, private val onPick: (String) -> Unit) : HorizontalScrollV
     private var tabs: List<Tab> = emptyList()
     var active: String? = null
         private set
+    /** GAUCHE sur le premier onglet : retour au volet des catégories (sinon le focus resterait bloqué). */
+    var onLeftEdge: (() -> Boolean)? = null
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -57,6 +60,10 @@ class Tabs(c: Context, private val onPick: (String) -> Unit) : HorizontalScrollV
                     isClickable = true
                     setPadding(Ui.dp(context, 12), 0, Ui.dp(context, 12), 0)
                     setOnClickListener { onPick(t.key) }
+                    setOnKeyListener { v, code, e ->
+                        code == KeyEvent.KEYCODE_DPAD_LEFT && e.action == KeyEvent.ACTION_DOWN &&
+                            (v.parent as? ViewGroup)?.indexOfChild(v) == 0 && onLeftEdge?.invoke() == true
+                    }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(context, 30)).apply { marginEnd = Ui.dp(context, 4) })
             }
         }

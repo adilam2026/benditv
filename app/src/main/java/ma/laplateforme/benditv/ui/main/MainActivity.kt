@@ -287,6 +287,11 @@ class MainActivity : AppCompatActivity() {
         val slot = findViewById<FrameLayout>(R.id.tabsSlot) ?: return
         val tabs = ma.laplateforme.benditv.ui.common.Tabs(this) { key -> pickTab(key) }
         tabs.tag = "live_tabs"
+        tabs.onLeftEdge = {
+            val cats = vm.state.value.categories
+            val i = lastBouquet?.let { lf -> cats.indexOfFirst { it.filter == lf } }?.takeIf { it >= 0 } ?: 0
+            if (cats.isEmpty()) false else { focusCategory(i); true }
+        }
         slot.addView(tabs, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         tvTabs = tabs
     }

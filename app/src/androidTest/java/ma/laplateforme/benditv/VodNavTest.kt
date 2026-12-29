@@ -288,7 +288,9 @@ class VodNavTest {
         val target = titles.indexOf(title)
         assertTrue("catégorie présente : $title", target >= 0)
         if (!focusInCategories(a)) key(KeyEvent.KEYCODE_BACK, 500)
-        if (!focusInCategories(a)) { val list0 = byTag(a, "simple_categories") as RecyclerView; instr.runOnMainSync { list0.findViewHolderForAdapterPosition(0)?.itemView?.findViewById<View>(ma.laplateforme.benditv.R.id.row)?.requestFocus() }; SystemClock.sleep(500) }
+        // Après un onglet, RETOUR ramène sur l'onglet actif : GAUCHE (télécommande) revient au volet.
+        var g = 0
+        while (!focusInCategories(a) && g++ < 8) key(KeyEvent.KEYCODE_DPAD_LEFT, 250)
         assertTrue("focus dans les catégories", focusInCategories(a))
         val list = byTag(a, "simple_categories") as RecyclerView
         fun cur(): Int { var p = -1; instr.runOnMainSync { topOnMain()?.currentFocus?.let { f -> list.findContainingItemView(f)?.let { p = list.getChildAdapterPosition(it) } } }; return p }

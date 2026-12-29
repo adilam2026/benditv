@@ -843,7 +843,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(2); bottomMargin = dp(8) })
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        val tabs = ma.laplateforme.benditv.ui.common.Tabs(c) { key -> pickTab(key) }.apply { tag = "vod_tabs" }
+        val tabs = ma.laplateforme.benditv.ui.common.Tabs(c) { key -> pickTab(key) }.apply { tag = "vod_tabs"; onLeftEdge = { focusPanelRow() } }
         tvTabs = tabs
         val right = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -1022,6 +1022,19 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         grid.findViewHolderForAdapterPosition(p)?.itemView?.let { if (it.requestFocus()) return }
         grid.scrollToPosition(p)
         grid.post { grid.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus() }
+    }
+
+    /** Depuis les onglets : première catégorie visible du volet (la dernière ouverte si elle est à l'écran). */
+    private fun focusPanelRow(): Boolean {
+        val list = catList ?: return false
+        val ad = catAdapter ?: return false
+        if (ad.itemCount == 0) return false
+        val lm = list.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+        val first = lm?.findFirstCompletelyVisibleItemPosition()?.takeIf { it >= 0 } ?: 0
+        ad.rowAt(list, first)?.let { if (it.requestFocus()) return true }
+        list.scrollToPosition(0)
+        list.post { ad.rowAt(list, 0)?.requestFocus() }
+        return true
     }
 
     private fun focusSelectedCategory() {
