@@ -513,8 +513,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 // Encore une fois après le premier dessin : la grille vient d'être mesurée.
                 grid.post {
                     if (lm.findFirstVisibleItemPosition() == 0) lm.scrollToPositionWithOffset(want, 0)
-                    Log.i("TVP-PERF", "téléphone position après dessin ${lm.findFirstVisibleItemPosition()} (écran ${System.identityHashCode(this@VodActivity)})")
-                    traceGrid(SystemClock.uptimeMillis() + 6000)
+                    Log.i("TVP-PERF", "téléphone position après dessin ${lm.findFirstVisibleItemPosition()}")
                 }
                 return@launch
             }
@@ -558,37 +557,6 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             loading = false
             gridAdapter.submit(rows.map(::card))
         }
-    }
-
-    /** Diagnostic temporaire : ce qui déplace la grille juste après la reprise de position. */
-    private fun traceGrid(until: Long) {
-        val lm = grid.layoutManager as GridLayoutManager
-        fun stack(n: Int) = Log.getStackTraceString(Throwable()).lines().drop(2).take(n).joinToString(" | ") { it.trim() }
-        val obs = object : RecyclerView.AdapterDataObserver() {
-            override fun onChanged() {
-                if (SystemClock.uptimeMillis() < until) Log.i("TVP-PERF", "téléphone trace : grille rechargée, ${gridAdapter.itemCount} titres, première ${lm.findFirstVisibleItemPosition()} : ${stack(8)}")
-            }
-        }
-        gridAdapter.registerAdapterDataObserver(obs)
-        val l = object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
-                if (SystemClock.uptimeMillis() > until) return
-                val c0 = grid.getChildAt(0)
-                val p = grid.parent as? View
-                Log.i("TVP-PERF", "téléphone trace : dy=$dy, première ${lm.findFirstVisibleItemPosition()}, enfant0 n°${c0?.let { grid.getChildAdapterPosition(it) }} haut ${c0?.top} h ${c0?.height}, ${grid.childCount} vues, grille y=${grid.top} h=${grid.height} pad=${grid.paddingTop}/${grid.paddingBottom}, parent h=${p?.height}, focus ${currentFocus?.javaClass?.simpleName}, glisse ${grid.scrollState}")
-            }
-        }
-        grid.addOnScrollListener(l)
-        val root = window.decorView
-        val req = android.view.ViewTreeObserver.OnGlobalLayoutListener {
-            if (SystemClock.uptimeMillis() < until) {
-                val f = currentFocus
-                Log.i("TVP-PERF", "téléphone trace : mise en page globale, focus ${f?.javaClass?.simpleName} ${f?.let { runCatching { resources.getResourceEntryName(it.id) }.getOrNull() }}")
-            }
-        }
-        root.viewTreeObserver.addOnGlobalLayoutListener(req)
-        grid.postDelayed({ root.viewTreeObserver.removeOnGlobalLayoutListener(req) }, (until - SystemClock.uptimeMillis()).coerceAtLeast(0))
-        grid.postDelayed({ grid.removeOnScrollListener(l); gridAdapter.unregisterAdapterDataObserver(obs) }, (until - SystemClock.uptimeMillis()).coerceAtLeast(0))
     }
 
     private fun refreshCount() {
