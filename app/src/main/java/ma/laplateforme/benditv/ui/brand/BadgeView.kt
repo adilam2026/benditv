@@ -19,7 +19,7 @@ import ma.laplateforme.benditv.R
 class BadgeView(context: Context, kind: Kind) : View(context) {
 
     enum class Kind(val glyph: Int, val colors: IntArray) {
-        LIVE(R.drawable.glyph_badge_direct, intArrayOf(0xFF3BB4FF.toInt(), 0xFF0B5FD6.toInt(), 0xFF062A66.toInt())),
+        LIVE(R.drawable.glyph_badge_direct, intArrayOf(0xFFFF5A64.toInt(), 0xFFD3141F.toInt(), 0xFF5A0610.toInt())),
         MOVIES(R.drawable.glyph_badge_films, intArrayOf(0xFFFF8A5C.toInt(), 0xFFE2304A.toInt(), 0xFF6B0B2B.toInt())),
         SERIES(R.drawable.glyph_badge_series, intArrayOf(0xFF52E0C4.toInt(), 0xFF0F9E8A.toInt(), 0xFF05433F.toInt())),
         FAVORITES(R.drawable.glyph_badge_favoris, intArrayOf(0xFFFFE08A.toInt(), 0xFFE8A62E.toInt(), 0xFF7A4A07.toInt())),

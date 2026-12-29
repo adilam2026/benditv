@@ -241,7 +241,7 @@ object Nav {
                     if (on) background = android.graphics.drawable.GradientDrawable().apply {
                         gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
                         gradientRadius = dp(activity, 20).toFloat()
-                        colors = intArrayOf(0x55108CFF, 0x00108CFF)
+                        colors = intArrayOf(0x55E5202E, 0x00E5202E)
                     }
                     addView(ImageView(activity).apply {
                         setImageResource(tab.icon)

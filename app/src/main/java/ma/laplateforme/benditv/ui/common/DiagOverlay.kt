@@ -31,7 +31,7 @@ object DiagOverlay {
         val view = TextView(activity).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setBackgroundColor(0xB3050A11.toInt())
+            setBackgroundColor(0xB3070708.toInt())
             setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
             isFocusable = false
             isClickable = false

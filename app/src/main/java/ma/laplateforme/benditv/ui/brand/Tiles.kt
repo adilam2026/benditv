@@ -28,13 +28,13 @@ object Tiles {
             cornerRadius = r
             setStroke(Ui.dp(c, 1), 0x14FFFFFF)
         }
-        val focused = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x481F8BFF, 0x101F8BFF)).apply {
+        val focused = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x48E5202E, 0x10E5202E)).apply {
             cornerRadius = r
-            setStroke(Ui.dp(c, 3), 0xFFBFE6FF.toInt())
+            setStroke(Ui.dp(c, 3), 0xFFFFFFFF.toInt())
         }
-        val pressed = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x601F8BFF, 0x201F8BFF)).apply {
+        val pressed = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x60E5202E, 0x20E5202E)).apply {
             cornerRadius = r
-            setStroke(Ui.dp(c, 3), 0xFFBFE6FF.toInt())
+            setStroke(Ui.dp(c, 3), 0xFFFFFFFF.toInt())
         }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)

@@ -22,23 +22,27 @@ import ma.laplateforme.benditv.R
 import ma.laplateforme.benditv.ui.main.BouquetVisual
 
 /**
- * Lignes du menu Catégories sur TV (maquettes validées le 29/12), communes à Direct, Films et Séries :
- * trois sections séparées par un trait fin, chacune avec un titre en capitales et une icône —
- * Raccourcis, Bouquets (ou catégories) favoris sur fond teinté avec l'épingle, puis tous les bouquets
- * du serveur, sobres, avec leur nombre. Catégorie ouverte en rouge, focus en contour blanc.
+ * Lignes du volet Catégories sur TV, communes à Direct, Films et Séries. Maquettes validées le 29/12
+ * après la recette 4.3.0 : volet compact, sans raccourcis ni titres de section. Recherche en haut
+ * (posée par l'écran), puis les catégories épinglées de cet appareil (petite épingle, fond à peine
+ * teinté), un trait fin, puis toutes les catégories du serveur avec leur nombre.
  *
- * Les titres de section sont dessinés au-dessus de la ligne qui ouvre la section : les positions de la
- * liste restent celles des catégories, ce qui ne change rien à la navigation existante.
+ * Lignes de 28 dp, texte fin de 13 sp. Focus = fond rouge plein et texte blanc ; catégorie ouverte =
+ * barre rouge à gauche, texte rouge, fond teinté. Au focus, un nom long s'affiche en entier sur
+ * plusieurs lignes au lieu d'être coupé par des points de suspension (arabe et français).
  */
 object CatRows {
     const val SHORTCUT = 0
     const val PINNED = 1
     const val SERVER = 2
 
-    /** Titre de section au-dessus d'une ligne. [note] : encadré sous le titre (aucun favori épinglé). */
+    /**
+     * Séparation au-dessus d'une ligne. Sur TV, un titre vide ne dessine que le trait fin entre les
+     * épinglées et les autres catégories. [note] : texte discret sous le trait.
+     */
     data class Head(val title: String, val icon: Int, val zone: Int, val end: String? = null, val note: String? = null, val sep: Boolean = true)
 
-    /** Réorganisation : [GRIP] = bouquet favori déplaçable, [MOVING] = bouquet en cours de déplacement. */
+    /** Réorganisation : [GRIP] = catégorie épinglée déplaçable, [MOVING] = catégorie en cours de déplacement. */
     const val NONE = 0
     const val GRIP = 1
     const val MOVING = 2
@@ -51,46 +55,84 @@ object CatRows {
         val mini: BouquetVisual.Box,
         val title: TextView,
         val count: TextView,
+        val pin: ImageView,
+        val blank: View,
     )
 
     private fun dp(c: Context, v: Int) = Ui.dp(c, v)
 
+    private val RED_TEXT = 0xFFFF4A55.toInt()
+
+    /**
+     * Nom de catégorie : une ligne coupée au repos, le nom entier au focus (jusqu'à trois lignes).
+     * Le changement suit l'état « focus » de la ligne, sans écouteur supplémentaire.
+     */
+    private class NameView(c: Context) : TextView(c) {
+        private var open = false
+        init { apply(false) }
+        private fun apply(full: Boolean) {
+            open = full
+            maxLines = if (full) 3 else 1
+            ellipsize = if (full) null else TextUtils.TruncateAt.END
+            setHorizontallyScrolling(false)
+        }
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            val f = drawableState.contains(android.R.attr.state_focused)
+            if (f != open) apply(f)
+        }
+    }
+
     fun create(c: Context): Holder {
         val onRow = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf(android.R.attr.state_focused), intArrayOf()),
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), Ui.color(c, R.color.text)),
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_activated), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+            intArrayOf(0xFFFFFFFF.toInt(), Ui.color(c, R.color.text), RED_TEXT, Ui.color(c, R.color.text)),
         )
         val dim = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf(android.R.attr.state_focused), intArrayOf()),
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), Ui.color(c, R.color.text_faint)),
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(0xE6FFFFFF.toInt(), Ui.color(c, R.color.text_faint)),
         )
-        val icon = ImageView(c).apply { isDuplicateParentStateEnabled = true }
+        val icon = ImageView(c).apply { isDuplicateParentStateEnabled = true; visibility = View.GONE }
         val mini = BouquetVisual.Box(c).apply {
             clipToOutline = true
-            outlineProvider = Hero.rounded(Ui.dpf(c, 3f))
+            outlineProvider = Hero.rounded(Ui.dpf(c, 2f))
             visibility = View.GONE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val title = TextView(c).apply {
+        val blank = View(c).apply {
+            background = GradientDrawable().apply { cornerRadius = Ui.dpf(c, 2f); setColor(0xFF3A3D44.toInt()) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val title = NameView(c).apply {
             setTextColor(onRow)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textDirection = TextView.TEXT_DIRECTION_ANY_RTL
             textAlignment = TextView.TEXT_ALIGNMENT_VIEW_START
+            includeFontPadding = true
             isDuplicateParentStateEnabled = true
+        }
+        val pin = ImageView(c).apply {
+            setImageResource(R.drawable.ic_pin)
+            imageTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(0xFFFFFFFF.toInt(), RED_TEXT),
+            )
+            isDuplicateParentStateEnabled = true
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val count = TextView(c).apply {
             setTextColor(dim)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
             fontFeatureSettings = "tnum"
             isDuplicateParentStateEnabled = true
         }
         val lead = FrameLayout(c).apply {
-            addView(icon, FrameLayout.LayoutParams(dp(c, 19), dp(c, 19), Gravity.CENTER))
-            addView(mini, FrameLayout.LayoutParams(dp(c, 26), dp(c, 17), Gravity.CENTER))
+            addView(blank, FrameLayout.LayoutParams(dp(c, 18), dp(c, 12), Gravity.CENTER))
+            addView(icon, FrameLayout.LayoutParams(dp(c, 15), dp(c, 15), Gravity.CENTER))
+            addView(mini, FrameLayout.LayoutParams(dp(c, 18), dp(c, 12), Gravity.CENTER))
             isDuplicateParentStateEnabled = true
         }
         val row = LinearLayout(c).apply {
@@ -100,12 +142,13 @@ object CatRows {
             background = ContextCompat.getDrawable(c, R.drawable.bg_cat_row)
             isFocusable = true
             isClickable = true
-            minimumHeight = dp(c, 40)
-            setPadding(dp(c, 12), dp(c, 4), dp(c, 12), dp(c, 4))
-            addView(lead, LinearLayout.LayoutParams(dp(c, 26), dp(c, 20)).apply { marginEnd = dp(c, 11) })
+            minimumHeight = dp(c, 28)
+            setPadding(dp(c, 9), dp(c, 3), dp(c, 8), dp(c, 3))
+            addView(lead, LinearLayout.LayoutParams(dp(c, 18), dp(c, 15)).apply { marginEnd = dp(c, 8) })
             addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pin, LinearLayout.LayoutParams(dp(c, 11), dp(c, 11)).apply { marginStart = dp(c, 5) })
             addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(c, 8)
+                marginStart = dp(c, 6)
             })
         }
         val heads = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -113,18 +156,18 @@ object CatRows {
             orientation = LinearLayout.VERTICAL
             addView(heads, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(c, 4); marginEnd = dp(c, 4)
+                marginStart = dp(c, 2); marginEnd = dp(c, 2)
             })
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(c, 2)
+                bottomMargin = dp(c, 1)
             }
         }
-        return Holder(wrap, heads, row, icon, mini, title, count)
+        return Holder(wrap, heads, row, icon, mini, title, count, pin, blank)
     }
 
     /**
-     * [icon] : raccourci (icône grise) ; pour un favori épinglé, mini drapeau si le bouquet en a un,
-     * sinon épingle rouge ; en réorganisation, poignée ou flèches. Les bouquets du serveur n'ont ni icône ni visuel.
+     * Petit drapeau devant le nom quand la catégorie en a un, sinon un repère gris discret.
+     * En réorganisation, poignée ou flèches à la place. [icon] (catégorie intelligente) : icône grise.
      */
     fun bind(h: Holder, title: String, count: Int?, icon: Int, zone: Int, heads: List<Head>, selected: Boolean, reorder: Int = NONE) {
         val c = h.row.context
@@ -134,40 +177,41 @@ object CatRows {
         h.count.text = if (count != null && count > 0) ma.laplateforme.benditv.util.Text.thousands(count) else ""
         h.row.isSelected = selected
         h.row.isActivated = reorder == MOVING
-        h.title.setTypeface(null, if (selected || zone == SHORTCUT) Typeface.BOLD else Typeface.NORMAL)
+        val bg = if (zone == PINNED) R.drawable.bg_cat_row_pinned else R.drawable.bg_cat_row
+        if (h.row.getTag(R.id.catZone) != bg) {
+            h.row.background = ContextCompat.getDrawable(c, bg)
+            h.row.setTag(R.id.catZone, bg)
+        }
+        h.title.typeface = Typeface.create(if (selected) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
         h.mini.visibility = View.GONE
-        h.icon.visibility = View.VISIBLE
+        h.icon.visibility = View.GONE
+        h.blank.visibility = View.GONE
+        h.pin.visibility = if (zone == PINNED && reorder == NONE) View.VISIBLE else View.GONE
         when {
             zone == PINNED && reorder != NONE -> {
+                h.icon.visibility = View.VISIBLE
                 h.icon.setImageResource(if (reorder == MOVING) R.drawable.ic_updown else R.drawable.ic_grip)
-                h.icon.imageTintList = ColorStateList.valueOf(Ui.color(c, if (reorder == MOVING) R.color.tvp_red else R.color.text_faint))
+                h.icon.imageTintList = ColorStateList.valueOf(if (reorder == MOVING) RED_TEXT else Ui.color(c, R.color.text_faint))
             }
-            zone == PINNED && BouquetVisual.look(title).kind == BouquetVisual.Kind.FLAG -> {
-                h.icon.visibility = View.GONE
+            icon != 0 -> {
+                h.icon.visibility = View.VISIBLE
+                h.icon.setImageResource(icon)
+                h.icon.imageTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                    intArrayOf(0xFFFFFFFF.toInt(), Ui.color(c, R.color.text_faint)),
+                )
+            }
+            BouquetVisual.look(title).kind == BouquetVisual.Kind.FLAG -> {
                 h.mini.visibility = View.VISIBLE
                 h.mini.bind(title)
             }
-            zone == PINNED -> {
-                h.icon.setImageResource(R.drawable.ic_pin)
-                h.icon.imageTintList = if (selected) ColorStateList.valueOf(0xFFFFFFFF.toInt()) else ColorStateList.valueOf(Ui.color(c, R.color.tvp_red))
-            }
-            icon != 0 -> {
-                h.icon.setImageResource(icon)
-                h.icon.imageTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                    intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), Ui.color(c, R.color.text_faint)),
-                )
-            }
-            else -> h.icon.visibility = View.GONE
+            else -> h.blank.visibility = View.VISIBLE
         }
-        (h.icon.parent as View).visibility = if (h.icon.visibility == View.GONE && h.mini.visibility == View.GONE) View.GONE else View.VISIBLE
-        h.row.minimumHeight = dp(c, if (zone == SERVER) 40 else 44)
-        h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (zone == SERVER) 15f else 15.5f)
         h.row.contentDescription = buildString {
             append(title)
-            if (zone == PINNED) append(", favori épinglé")
+            if (zone == PINNED) append(", épinglée")
             if (count != null && count > 0) append(", ").append(count)
-            if (selected) append(", ouvert")
+            if (selected) append(", ouverte")
             if (reorder == MOVING) append(", en cours de déplacement")
         }
     }
@@ -178,55 +222,27 @@ object CatRows {
         box.visibility = if (heads.isEmpty()) View.GONE else View.VISIBLE
         for (hd in heads) {
             if (hd.sep) {
-                box.addView(View(c).apply { setBackgroundColor(Ui.color(c, R.color.line)) },
+                box.addView(View(c).apply { setBackgroundColor(Ui.color(c, R.color.line)); tag = "cat_separator" },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1))).apply {
-                        topMargin = dp(c, 6); bottomMargin = dp(c, 6); marginStart = dp(c, 10); marginEnd = dp(c, 10)
+                        topMargin = dp(c, 4); bottomMargin = dp(c, 4); marginStart = dp(c, 8); marginEnd = dp(c, 8)
                     })
             }
-            val tint = if (hd.zone == PINNED) Ui.color(c, R.color.tvp_red) else Ui.color(c, R.color.text_faint)
-            val head = LinearLayout(c).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 5))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                contentDescription = hd.title
-            }
-            head.addView(ImageView(c).apply {
-                setImageResource(hd.icon)
-                imageTintList = ColorStateList.valueOf(tint)
-            }, LinearLayout.LayoutParams(dp(c, 15), dp(c, 15)).apply { marginEnd = dp(c, 8) })
-            head.addView(TextView(c).apply {
-                text = hd.title
-                isAllCaps = true
-                letterSpacing = 0.05f
-                setTextColor(tint)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(typeface, Typeface.BOLD)
-                // Colonne étroite sur TV : le titre passe sur deux lignes plutôt que d'être coupé.
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            hd.end?.let { end ->
-                head.addView(TextView(c).apply {
-                    text = end
+            if (hd.title.isNotEmpty()) {
+                box.addView(TextView(c).apply {
+                    text = hd.title
                     setTextColor(Ui.color(c, R.color.text_faint))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setPadding(dp(c, 6), 0, 0, 0)
-                    setTypeface(typeface, Typeface.BOLD)
-                    maxLines = 1
+                    setPadding(dp(c, 10), dp(c, 2), dp(c, 10), dp(c, 4))
+                    maxLines = 2
                 })
             }
-            box.addView(head)
             hd.note?.let { note ->
                 box.addView(TextView(c).apply {
                     text = note
-                    setTextColor(Ui.color(c, R.color.text_dim))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10))
-                    background = pinBoxDrawable(c)
+                    setTextColor(Ui.color(c, R.color.text_faint))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setPadding(dp(c, 10), dp(c, 2), dp(c, 10), dp(c, 6))
                     tag = "cat_pin_empty"
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(c, 8); marginEnd = dp(c, 8); topMargin = dp(c, 2); bottomMargin = dp(c, 4)
                 })
             }
         }

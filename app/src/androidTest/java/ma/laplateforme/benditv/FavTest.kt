@@ -272,8 +272,11 @@ class FavTest {
 
     private fun reorganiserTv() {
         val a = open(MainActivity::class.java)
-        assertTrue("sections du menu Direct", waitUntil(10_000) { texts(a).let { "BOUQUETS FAVORIS" in it.map(String::uppercase) && it.any { t -> t.uppercase().startsWith("TOUS LES BOUQUETS DU SERVEUR") } } })
-        assertTrue("raccourcis", texts(a).any { it.uppercase() == "RACCOURCIS" })
+        // Volet compact (4.4.0) : plus de titres de section ni de raccourcis ; épinglés, trait fin, puis le reste.
+        assertTrue("volet Direct chargé", waitUntil(10_000) { byTag(a, "cat_separator") != null })
+        assertTrue("pas de titre de section", texts(a).none { val u = it.uppercase(); u == "RACCOURCIS" || u == "BOUQUETS FAVORIS" || u.startsWith("TOUS LES BOUQUETS DU SERVEUR") })
+        assertNotNull("onglets au-dessus des chaînes", byTag(a, "live_tabs"))
+        assertNotNull("recherche de bouquet", byTag(a, "live_bouquet_search"))
         shot("fav-09-tv-direct-trois-sections")
         call(a, "startReorder", MAROC)
         assertNotNull("aide de réorganisation", byTag(a, "live_reorder_hint"))
@@ -289,7 +292,8 @@ class FavTest {
         assertNull("aide fermée", byTag(a, "live_reorder_hint"))
 
         val m = open(MoviesActivity::class.java)
-        assertTrue("sections du menu Films", waitUntil(10_000) { texts(m).map(String::uppercase).let { "CATÉGORIES ÉPINGLÉES" in it && it.any { t -> t.startsWith("TOUTES LES CATÉGORIES DU SERVEUR") } } })
+        assertTrue("volet Films compact", waitUntil(10_000) { byTag(m, "cat_separator") != null && byTag(m, "vod_tabs") != null })
+        assertTrue("pas de titre de section Films", texts(m).map(String::uppercase).none { it == "CATÉGORIES ÉPINGLÉES" || it.startsWith("TOUTES LES CATÉGORIES DU SERVEUR") || it == "CATÉGORIES" })
         shot("fav-11-tv-films-trois-sections")
         call(m, "startReorder", ACTION)
         key(KeyEvent.KEYCODE_DPAD_DOWN, 500)

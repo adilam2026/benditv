@@ -19,7 +19,7 @@ object BouquetArt {
 
     private val COUNTRY = mapOf(
         "Maroc" to Art(c("#8A1520"), c("#0D2A1E"), c("#C1272D"), "MA"),
-        "France" to Art(c("#1B2F6E"), c("#3A0F18"), c("#3C5BD6"), "FR"),
+        "France" to Art(c("#484141"), c("#3A0F18"), c("#D63C46"), "FR"),
         "Algérie" to Art(c("#0E5434"), c("#2A0B10"), c("#14A35E"), "DZ"),
         "Tunisie" to Art(c("#8E1220"), c("#22080C"), c("#E70013"), "TN"),
         "Égypte" to Art(c("#7A1620"), c("#14141A"), c("#C09B3A"), "EG"),
@@ -29,8 +29,8 @@ object BouquetArt {
         "Turquie" to Art(c("#861220"), c("#1A0A0C"), c("#E30A17"), "TR"),
         "Espagne" to Art(c("#7E1418"), c("#3A2A08"), c("#F1BF00"), "ES"),
         "Italie" to Art(c("#0F4A2C"), c("#3E1016"), c("#2BA35A"), "IT"),
-        "Royaume-Uni" to Art(c("#14275E"), c("#3A0E16"), c("#4363C8"), "UK"),
-        "États-Unis" to Art(c("#172A5C"), c("#3A0E16"), c("#4A68C8"), "US"),
+        "Royaume-Uni" to Art(c("#3C3636"), c("#3A0E16"), c("#8C7F7F"), "UK"),
+        "États-Unis" to Art(c("#3C3737"), c("#3A0E16"), c("#8F8383"), "US"),
         "Arabie saoudite" to Art(c("#0D4A2C"), c("#081A12"), c("#1FA060"), "SA"),
         "Qatar" to Art(c("#5A1430"), c("#1A0A12"), c("#A6305E"), "QA"),
         "Liban" to Art(c("#0E4A2C"), c("#3A0E12"), c("#2AAE62"), "LB"),
@@ -38,16 +38,16 @@ object BouquetArt {
     private val THEME = mapOf(
         "Sport" to Art(c("#0E5530"), c("#06180F"), c("#20C46A"), "⚽"),
         "Cinéma" to Art(c("#5C1030"), c("#14070D"), c("#D6335E"), "▶"),
-        "Séries" to Art(c("#2A1A5E"), c("#0C0818"), c("#6A4FD8"), "▣"),
+        "Séries" to Art(c("#3F3939"), c("#110F0F"), c("#D84F58"), "▣"),
         "Enfants" to Art(c("#8A4A0E"), c("#221205"), c("#F2A23A"), "★"),
-        "Documentaires" to Art(c("#0E4A50"), c("#061A1C"), c("#22A8B0"), "◐"),
-        "Information" to Art(c("#163A6A"), c("#08142A"), c("#3A7AD6"), "≡"),
+        "Documentaires" to Art(c("#312D2D"), c("#121010"), c("#22A8B0"), "◐"),
+        "Information" to Art(c("#433D3D"), c("#1A1818"), c("#D63A44"), "≡"),
         "Musique" to Art(c("#4A1670"), c("#130820"), c("#A24FE0"), "♪"),
         "Religion" to Art(c("#5A4612"), c("#181206"), c("#D2A93A"), "☾"),
     )
-    private val GENERIC = Art(c("#1B2C40"), c("#0D1722"), c("#4E6680"), "")
-    val FAVORITES = Art(c("#0E3A6A"), c("#07152A"), c("#39B7FF"), "★")
-    val ALL = Art(c("#1B2C40"), c("#0D1722"), c("#5D7690"), "∞")
+    private val GENERIC = Art(c("#1D1F23"), c("#121316"), c("#4E6680"), "")
+    val FAVORITES = Art(c("#3F3939"), c("#1A1717"), c("#FF4A55"), "★")
+    val ALL = Art(c("#1D1F23"), c("#121316"), c("#5D7690"), "∞")
 
     /** Visuel d'un bouquet : thème d'abord (plus parlant), sinon pays, sinon générique. */
     fun of(title: String): Art {

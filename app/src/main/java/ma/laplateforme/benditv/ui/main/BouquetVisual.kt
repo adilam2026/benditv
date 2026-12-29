@@ -121,7 +121,7 @@ object BouquetVisual {
         val needsLogos: Boolean get() = look(title).kind == Kind.MOSAIC
     }
 
-    private val CELL = intArrayOf(0xFF1B2C40.toInt(), 0xFF22374F.toInt(), 0xFF22374F.toInt(), 0xFF1B2C40.toInt())
+    private val CELL = intArrayOf(0xFF1D1F23.toInt(), 0xFF26282D.toInt(), 0xFF26282D.toInt(), 0xFF1D1F23.toInt())
 
     /** Dessin vectoriel dans un cadre 150 × 100, recadré pour remplir la vue (comme les maquettes). */
     private class ArtView(c: Context) : android.view.View(c) {

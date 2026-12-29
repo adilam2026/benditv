@@ -169,6 +169,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cats = ArrayList<Category>(groupsCache.size + 4)
         val filtering = bf.count > 0 || q.isNotEmpty()
         val tv = ma.laplateforme.benditv.util.Device.isTv(app)
+        if (tv) {
+            // Volet compact TV (maquettes validées le 29/12 après la recette 4.3.0) : ni raccourcis ni
+            // titres. Les bouquets épinglés de cet appareil, un trait fin, puis les autres bouquets.
+            // Toutes les chaînes, Mes favoris et Vues récemment passent en onglets au-dessus de la liste.
+            pinnedVisible.forEach { t -> cats += cat(t, null).copy(zone = CatRows.PINNED) }
+            val sep = listOf(CatRows.Head("", 0, CatRows.SERVER))
+            rest.forEachIndexed { i, g ->
+                cats += cat(g.title, null).copy(heads = if (i == 0 && pinnedVisible.isNotEmpty()) sep else emptyList())
+            }
+            _state.update { it.copy(categories = cats, bouquetsTotal = groupsCache.size, bouquetsShown = ordered.size) }
+            return
+        }
         val pinHead = CatRows.Head("Bouquets favoris", R.drawable.ic_pin, CatRows.PINNED,
             end = if (pinnedVisible.size > 1 && !filtering) "Réorganiser" else null, sep = !filtering)
         val serverHead = CatRows.Head(if (filtering) "Bouquets trouvés" else "Tous les bouquets du serveur", R.drawable.ic_layers, CatRows.SERVER,

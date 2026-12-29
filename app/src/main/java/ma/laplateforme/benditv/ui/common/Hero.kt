@@ -26,7 +26,7 @@ import ma.laplateforme.benditv.R
  * aucun calcul de flou en continu, rien de coûteux sur une petite box TV.
  */
 object Hero {
-    private val BG = Color.parseColor("#080F18")
+    private val BG = Color.parseColor("#0B0B0D")
 
     /** Fond seul (image large ou composition d'affiche), sans texte. Le parent ajoute son contenu. */
     fun visual(

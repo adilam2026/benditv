@@ -81,6 +81,10 @@ class MainActivity : AppCompatActivity() {
     private var orderSlot: FrameLayout? = null
     private var channelOrderRow: LinearLayout? = null
     private var filterButtonSlot: FrameLayout? = null
+    /** TV : onglets fins au-dessus des chaînes et recherche de bouquet en tête du volet (maquettes du 29/12). */
+    private var tvTabs: ma.laplateforme.benditv.ui.common.Tabs? = null
+    private var tvBouquetSearch: android.widget.EditText? = null
+    private var tvFilterIcon: android.widget.ImageButton? = null
     /** Téléphone : la liste des chaînes d'un bouquet est ouverte (sinon la liste des bouquets). */
     private var channelsOpen = false
     private var channelQuery = ""
@@ -273,7 +277,119 @@ class MainActivity : AppCompatActivity() {
         categoryList.layoutManager = LinearLayoutManager(this)
         categoryList.adapter = categoryAdapter
         categoryList.itemAnimator = null
-        if (isTv) categoryList.addItemDecoration(ma.laplateforme.benditv.ui.common.CatRows.PinBox(this))
+        if (isTv) setupTvTabs()
+    }
+
+    // ------------------------------------------------------------------ Onglets et recherche (TV)
+
+    /** Onglets fins au-dessus des chaînes : ils remplacent les raccourcis retirés du volet (recette du 29/12). */
+    private fun setupTvTabs() {
+        val slot = findViewById<FrameLayout>(R.id.tabsSlot) ?: return
+        val tabs = ma.laplateforme.benditv.ui.common.Tabs(this) { key -> pickTab(key) }
+        tabs.tag = "live_tabs"
+        slot.addView(tabs, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        tvTabs = tabs
+    }
+
+    private fun tabKey(f: ChannelFilter): String? = when (f.kind) {
+        ChannelFilter.Kind.GROUP -> "bouquets"
+        ChannelFilter.Kind.ALL -> "all"
+        ChannelFilter.Kind.FAVORITES -> "fav"
+        ChannelFilter.Kind.RESUME -> "resume"
+        else -> null
+    }
+
+    private fun renderTvTabs(s: MainViewModel.UiState) {
+        val t = tvTabs ?: return
+        val src = s.source
+        t.set(listOf(
+            ma.laplateforme.benditv.ui.common.Tabs.Tab("bouquets", "Bouquets"),
+            ma.laplateforme.benditv.ui.common.Tabs.Tab("all", "Toutes les chaînes", src?.channelCount),
+            ma.laplateforme.benditv.ui.common.Tabs.Tab("fav", "Mes favoris", s.favorites.size),
+            ma.laplateforme.benditv.ui.common.Tabs.Tab("resume", "Vues récemment"),
+        ), tabKey(s.browseFilter))
+    }
+
+    /** Dernier bouquet ouvert, pour que l'onglet « Bouquets » y revienne. */
+    private var lastBouquet: ChannelFilter? = null
+
+    private fun pickTab(key: String) {
+        val s = vm.state.value
+        if (key == "bouquets") {
+            val f = lastBouquet?.takeIf { lf -> s.categories.any { it.filter == lf } }
+                ?: s.categories.firstOrNull { it.filter.kind == ChannelFilter.Kind.GROUP }?.filter ?: return
+            val i = s.categories.indexOfFirst { it.filter == f }
+            selectCategory(i, s.categories[i])
+            focusCategory(i)
+            return
+        }
+        val filter = when (key) {
+            "all" -> ChannelFilter.ALL
+            "fav" -> ChannelFilter.FAVORITES
+            else -> ChannelFilter.RESUME
+        }
+        focusSelectRunnable?.let { handler.removeCallbacks(it) }
+        val alreadyShown = s.filter == filter && !s.loadingList && s.loaded
+        categoryAdapter.setSelected(-1)
+        tvTabs?.setActive(key)
+        if (searchField.text.isNotEmpty()) searchField.setText("")
+        vm.select(filter)
+        if (alreadyShown) focusChannelAt(0) else pendingFocusFirst = true
+    }
+
+    /** Recherche de bouquet en tête du volet, avec la petite icône des filtres (pays, langue, thème, ordre). */
+    private fun buildTvBouquetSearch(slot: FrameLayout) {
+        val c = this
+        fun dp(v: Int) = Ui.dp(c, v)
+        val search = android.widget.EditText(c).apply {
+            hint = "Rechercher un bouquet"
+            setHintTextColor(Ui.color(c, R.color.text_faint))
+            setTextColor(Ui.color(c, R.color.text))
+            textSize = 13f
+            maxLines = 1
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            background = androidx.core.content.ContextCompat.getDrawable(c, R.drawable.bg_vod_search)
+            setPadding(dp(10), 0, dp(8), 0)
+            androidx.core.content.ContextCompat.getDrawable(c, R.drawable.ic_nav_search)?.mutate()?.let { d ->
+                d.setBounds(0, 0, dp(14), dp(14)); d.setTint(Ui.color(c, R.color.text_dim))
+                setCompoundDrawablesRelative(d, null, null, null)
+            }
+            compoundDrawablePadding = dp(7)
+            tag = "live_bouquet_search"
+            // Télécommande : le clavier ne s'ouvre que sur OK, jamais au simple passage du focus.
+            showSoftInputOnFocus = false
+            setOnClickListener { v -> (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT) }
+            setOnEditorActionListener { v, _, _ ->
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                focusCategory(0); true
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
+                override fun afterTextChanged(e: Editable?) { vm.searchBouquets(e?.toString().orEmpty()) }
+            })
+        }
+        val filter = android.widget.ImageButton(c).apply {
+            id = R.id.filterButton
+            setImageResource(R.drawable.ic_filter)
+            setColorFilter(Ui.color(c, R.color.text_dim))
+            background = androidx.core.content.ContextCompat.getDrawable(c, R.drawable.bg_vod_search)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            val p = dp(8); setPadding(p, p, p, p)
+            contentDescription = "Filtrer les bouquets"
+            setOnClickListener { showBouquetFilters() }
+        }
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(search, LinearLayout.LayoutParams(0, dp(32), 1f))
+            addView(filter, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(6) })
+        }
+        slot.removeAllViews()
+        slot.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        tvBouquetSearch = search
+        tvFilterIcon = filter
     }
 
     // ------------------------------------------------------------------ Bouquets (filtres, ordre, épingles)
@@ -307,11 +423,11 @@ class MainActivity : AppCompatActivity() {
         val h = Ui.dp(this, if (isTv) 40 else 36)
         val gap = Ui.dp(this, 8)
         if (isTv) {
-            filterButtonSlot?.let { slot ->
-                slot.removeAllViews()
-                val label = if (f.count > 0) "Filtrer les bouquets · ${f.count}" else "Filtrer les bouquets"
-                slot.addView(Ui.pill(this, R.drawable.ic_filter, label, f.count > 0) { showBouquetFilters() }.apply { id = R.id.filterButton },
-                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)))
+            filterButtonSlot?.let { slot -> if (tvBouquetSearch == null) buildTvBouquetSearch(slot) }
+            tvFilterIcon?.let { b ->
+                b.isActivated = f.count > 0
+                b.setColorFilter(if (f.count > 0) 0xFFFF4A55.toInt() else Ui.color(this, R.color.text_dim))
+                b.contentDescription = if (f.count > 0) "Filtrer les bouquets, ${f.count} filtre(s) actif(s)" else "Filtrer les bouquets"
             }
             filterLabel(f).forEach { (t, without) ->
                 row.addView(Ui.activeChip(this, t) { vm.setBouquetFilter(without); focusCategory(0) },
@@ -414,6 +530,7 @@ class MainActivity : AppCompatActivity() {
     /** Appui long (ou touche Menu) sur un bouquet : épingler, ordre des chaînes. */
     private fun showBouquetOptions(c: MainViewModel.Category) {
         if (c.filter.kind != ChannelFilter.Kind.GROUP) return
+        if (isTv) { showTvBouquetMenu(c); return }
         val group = c.filter.value
         val b = Sheet.build(this, "${c.title} · ${c.count ?: 0} chaînes")
         val az = vm.isAz(group)
@@ -435,6 +552,37 @@ class MainActivity : AppCompatActivity() {
         b.body.addView(Sheet.label(this, "Ordre des chaînes"))
         b.body.addView(Sheet.option(this, "Ordre du fournisseur", "Numérotation de la playlist", !az) { vm.setChannelsAz(group, false); b.dialog.dismiss() })
         b.body.addView(Sheet.option(this, "Alphabétique (A–Z)", null, az) { vm.setChannelsAz(group, true); b.dialog.dismiss() })
+        b.dialog.show()
+    }
+
+    /**
+     * TV, appui long sur OK (maquettes du 29/12) : Épingler ou Retirer, Déplacer (bouquets épinglés),
+     * Ouvrir, l'ordre des chaînes, et Annuler. Le bouton « Réorganiser » du volet n'existe plus.
+     */
+    private fun showTvBouquetMenu(c: MainViewModel.Category) {
+        val group = c.filter.value
+        val b = Sheet.build(this, c.title)
+        val pinnedShown = vm.state.value.categories.count { it.zone == ma.laplateforme.benditv.ui.common.CatRows.PINNED }
+        b.body.addView(Sheet.option(this,
+            if (c.pinned) "Retirer des épinglés" else "Épingler en haut du volet",
+            if (c.pinned) "Le bouquet reprend sa place dans la liste" else "Sur cette TV uniquement", false) {
+            b.dialog.dismiss(); togglePin(group)
+        })
+        if (c.pinned && pinnedShown > 1) {
+            b.body.addView(Sheet.option(this, "Déplacer", "▲▼ pour déplacer, OK pour poser, RETOUR pour annuler", false) {
+                b.dialog.dismiss(); startReorder(group)
+            })
+        }
+        b.body.addView(Sheet.option(this, "Ouvrir", "${c.count ?: 0} chaînes", false) {
+            b.dialog.dismiss()
+            val i = vm.state.value.categories.indexOfFirst { it.filter == c.filter }
+            if (i >= 0) { selectCategory(i, vm.state.value.categories[i]); pendingFocusFirst = true }
+        })
+        val az = vm.isAz(group)
+        b.body.addView(Sheet.label(this, "Ordre des chaînes"))
+        b.body.addView(Sheet.option(this, "Ordre du fournisseur", null, !az) { vm.setChannelsAz(group, false); b.dialog.dismiss() })
+        b.body.addView(Sheet.option(this, "Alphabétique (A–Z)", null, az) { vm.setChannelsAz(group, true); b.dialog.dismiss() })
+        b.body.addView(Sheet.option(this, "Annuler", null, false) { b.dialog.dismiss() })
         b.dialog.show()
     }
 
@@ -511,7 +659,7 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER
             setPadding(Ui.dp(c, 24), Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF20D1722.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
+                setColor(0xF2121316.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
             }
             elevation = Ui.dpf(c, 12f)
             tag = "live_reorder_hint"
@@ -591,6 +739,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectCategory(i: Int, c: MainViewModel.Category) {
+        if (c.filter.kind == ChannelFilter.Kind.GROUP) lastBouquet = c.filter
         categoryAdapter.setSelected(i)
         if (searchField.text.isNotEmpty()) searchField.setText("")
         vm.select(c.filter)
@@ -607,7 +756,7 @@ class MainActivity : AppCompatActivity() {
             onLeftEdge = {
                 if (isTv) {
                     // Gauche depuis la liste : retour sur la catégorie active, jamais ailleurs.
-                    focusCategory(categoryAdapter.selected); true
+                    if (categoryAdapter.selected < 0 && tvTabs?.focusActive() == true) true else { focusCategory(categoryAdapter.selected.coerceAtLeast(0)); true }
                 } else false
             },
             onFocus = if (isTv) { item -> onChannelFocus(item) } else null,
@@ -676,8 +825,10 @@ class MainActivity : AppCompatActivity() {
         emptyAction.visibility = View.GONE
 
         renderBouquetControls(s)
-        val selectedIndex = if (isTv) s.categories.indexOfFirst { it.filter == s.browseFilter }.coerceAtLeast(0) else -1
+        val selectedIndex = if (isTv) s.categories.indexOfFirst { it.filter == s.browseFilter } else -1
         if (s.categories != categoryAdapter.items) categoryAdapter.submit(s.categories, selectedIndex)
+        else if (isTv && categoryAdapter.selected != selectedIndex && reorder == null) categoryAdapter.setSelected(selectedIndex)
+        if (isTv) renderTvTabs(s)
         renderChannelHeader(s)
         renderPhoneSheet(s)
 
@@ -729,7 +880,7 @@ class MainActivity : AppCompatActivity() {
 
         if (s.loaded && !initialFocusDone && s.categories.isNotEmpty()) {
             initialFocusDone = true
-            if (isTv) focusCategory(selectedIndex)
+            if (isTv) { if (selectedIndex >= 0) focusCategory(selectedIndex) else tvTabs?.let { t -> t.post { t.focusActive() } } }
         }
         if (s.loaded && !autoStartChecked && src != null) {
             autoStartChecked = true

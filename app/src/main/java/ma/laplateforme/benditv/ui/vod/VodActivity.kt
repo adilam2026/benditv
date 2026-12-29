@@ -644,8 +644,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val where = if (isTv) "cette TV" else "ce téléphone"
         val b = Sheet.build(this, title)
         b.body.addView(Sheet.option(this,
-            if (pinned) "Retirer des catégories épinglées" else "Épingler cette catégorie",
-            if (pinned) "Elle reste dans « Toutes les catégories du serveur »" else "En tête du menu des $many, sur $where uniquement", pinned) {
+            if (pinned) "Retirer des épinglées" else "Épingler en haut du volet",
+            if (pinned) "Elle reprend sa place dans la liste" else "En tête du volet des $many, sur $where uniquement", false) {
             b.dialog.dismiss()
             lifecycleScope.launch {
                 val on = app.catalog.toggleVodPin(s.id, kind, title)
@@ -655,10 +655,20 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             }
         })
         if (pinned && isTv && pinnedShown().size > 1) {
-            b.body.addView(Sheet.option(this, "Réorganiser les catégories épinglées", "▲▼ pour déplacer, OK pour valider, RETOUR pour annuler", false) {
+            b.body.addView(Sheet.option(this, "Déplacer", "▲▼ pour déplacer, OK pour poser, RETOUR pour annuler", false) {
                 b.dialog.dismiss()
                 startReorder(title)
             })
+        }
+        if (isTv) {
+            // Appui long sur OK (maquettes du 29/12) : Retirer ou Épingler, Déplacer, Ouvrir, Annuler.
+            b.body.addView(Sheet.option(this, "Ouvrir", null, false) {
+                b.dialog.dismiss()
+                val ad = catAdapter ?: return@option
+                val p = ad.items.indexOfFirst { it.key == "cat:$title" }
+                if (p >= 0) pickFromColumn(p, ad.items[p], enterGrid = true)
+            })
+            b.body.addView(Sheet.option(this, "Annuler", null, false) { b.dialog.dismiss() })
         }
         b.dialog.show()
     }
@@ -728,7 +738,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(Ui.dp(c, 24), Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF20D1722.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
+                setColor(0xF2121316.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
             }
             elevation = Ui.dpf(c, 12f)
             tag = "vod_reorder_hint"
@@ -790,14 +800,13 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             tag = "simple_categories"
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            addItemDecoration(CatRows.PinBox(c))
         }
         catList = list
         val search = EditText(c).apply {
             hint = "Rechercher une catégorie"
             setHintTextColor(Ui.color(c, R.color.text_faint))
             setTextColor(Ui.color(c, R.color.text))
-            textSize = 14f
+            textSize = 13f
             maxLines = 1
             isSingleLine = true
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
@@ -831,21 +840,20 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         val left = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            addView(Ui.text(c, "CATÉGORIES", 12f, R.color.text_faint, bold = true).apply {
-                letterSpacing = 0.08f
-                setPadding(dp(12), dp(4), 0, dp(8))
-            })
-            addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(10) })
+            addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(2); bottomMargin = dp(8) })
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        val tabs = ma.laplateforme.benditv.ui.common.Tabs(c) { key -> pickTab(key) }.apply { tag = "vod_tabs" }
+        tvTabs = tabs
         val right = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            addView(tabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap / 2 })
             if (!simple) {
                 // Titre de la catégorie ouverte, nombre réel, puis Recherche, Filtres et Tri (fonctions conservées).
                 val ph = dp(34)
-                titleView = Ui.title(c, "", 20f).apply {
+                titleView = Ui.title(c, "", 17f).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     textDirection = View.TEXT_DIRECTION_ANY_RTL
@@ -882,6 +890,34 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         }
     }
 
+    /** Onglets fins au-dessus des affiches (TV) : les catégories intelligentes, retirées du volet. */
+    private var tvTabs: ma.laplateforme.benditv.ui.common.Tabs? = null
+
+    private fun renderTabs() {
+        val t = tvTabs ?: return
+        val tabs = ArrayList<ma.laplateforme.benditv.ui.common.Tabs.Tab>()
+        tabs += ma.laplateforme.benditv.ui.common.Tabs.Tab("all", allLabel(), total)
+        for ((k, label) in listOf("fav" to "Favoris", "new" to "Récemment ajoutés", "resume" to "Reprendre", "watched" to "Déjà vus")) {
+            val n = smartCounts[k] ?: 0
+            if (n > 0 || selKey == k) tabs += ma.laplateforme.benditv.ui.common.Tabs.Tab(k, label, if (k == "fav") n else null)
+        }
+        t.set(tabs, if (selKey.startsWith("cat:")) null else selKey)
+    }
+
+    private fun pickTab(key: String) {
+        pendingPick?.cancel()
+        if (key == selKey) { focusGrid(); return }
+        catAdapter?.select(-1)
+        selKey = key
+        tvTabs?.setActive(key)
+        restorePos = -1
+        gridFocused = true
+        focusGridAfterLoad = true
+        pickStarted = SystemClock.uptimeMillis()
+        apply(queryFor(key))
+        saveNav()
+    }
+
     /** « Tous les films », « Toutes les séries ». */
     private fun allLabel() = if (many == "séries") "Toutes les séries" else "Tous les $many"
 
@@ -902,34 +938,19 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val ad = catAdapter ?: return
         val filter = Text.norm(catSearch?.text?.toString().orEmpty())
         val list = ArrayList<SimpleCategoryAdapter.Item>()
-        if (filter.isEmpty()) {
-            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid, zone = CatRows.SHORTCUT,
-                heads = listOf(CatRows.Head("Raccourcis", R.drawable.ic_bolt, CatRows.SHORTCUT, sep = false)))
-            for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_history)) {
-                val n = smartCounts[k] ?: 0
-                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon, zone = CatRows.SHORTCUT)
-            }
-        }
+        // Volet compact (maquettes validées le 29/12 après la recette 4.3.0) : ni raccourcis ni titres.
+        // Catégories épinglées de cette TV, un trait fin, puis les autres. Tous, Favoris, Récemment
+        // ajoutés, Reprendre et Déjà vus passent en onglets au-dessus des affiches.
         val counts = catRows.associate { it.title to it.count }
         val pins = pinnedShown().filter { filter.isEmpty() || Text.norm(it).contains(filter) }
         val pinSet = pins.toHashSet()
-        val pinHead = CatRows.Head("Catégories épinglées", R.drawable.ic_pin, CatRows.PINNED,
-            end = if (pins.size > 1 && filter.isEmpty()) "Réorganiser" else null, sep = filter.isEmpty())
-        pins.forEachIndexed { i, t ->
-            list += SimpleCategoryAdapter.Item(t, "cat:$t", counts[t] ?: 0, zone = CatRows.PINNED, heads = if (i == 0) listOf(pinHead) else emptyList())
-        }
+        pins.forEach { t -> list += SimpleCategoryAdapter.Item(t, "cat:$t", counts[t] ?: 0, zone = CatRows.PINNED) }
         val server = catRows.filter { it.title !in pinSet && (filter.isEmpty() || Text.norm(it.title).contains(filter)) }
-        val serverHead = CatRows.Head(if (filter.isEmpty()) "Toutes les catégories du serveur" else "Catégories trouvées", R.drawable.ic_layers, CatRows.SERVER,
-            end = Text.thousands(if (filter.isEmpty()) catRows.size else server.size), sep = filter.isEmpty() || pins.isNotEmpty())
-        val emptyNote = "Aucune catégorie épinglée. Restez appuyé sur OK sur une catégorie pour l\u2019épingler."
+        val sep = listOf(CatRows.Head("", 0, CatRows.SERVER))
         server.forEachIndexed { i, g ->
-            val heads = when {
-                i > 0 -> emptyList()
-                pins.isEmpty() && filter.isEmpty() -> listOf(pinHead.copy(note = emptyNote, end = null), serverHead)
-                else -> listOf(serverHead)
-            }
-            list += SimpleCategoryAdapter.Item(g.title, "cat:${g.title}", g.count, heads = heads)
+            list += SimpleCategoryAdapter.Item(g.title, "cat:${g.title}", g.count, heads = if (i == 0 && pins.isNotEmpty()) sep else emptyList())
         }
+        renderTabs()
         val sel = list.indexOfFirst { it.key == selKey }
         if (list != ad.items) ad.submit(list, sel) else if (ad.selected != sel) ad.select(sel)
     }
@@ -961,6 +982,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         }
         catAdapter?.select(p)
         selKey = item.key
+        tvTabs?.setActive(if (item.key.startsWith("cat:")) null else item.key)
         if (simple) simpleCat[kind] = item.category
         restorePos = -1
         gridFocused = true
@@ -1005,6 +1027,8 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private fun focusSelectedCategory() {
         val list = catList ?: return
         val ad = catAdapter ?: return
+        // Onglet actif (Tous, Favoris…) : le focus y revient, pour ne pas ouvrir une autre catégorie au passage.
+        if (ad.selected < 0 && tvTabs?.focusActive() == true) return
         val sel = ad.selected.coerceAtLeast(0)
         ad.rowAt(list, sel)?.let { if (it.requestFocus()) return }
         list.scrollToPosition(sel)

@@ -92,8 +92,8 @@ class CategoryAdapter(
         if (i == selected) return
         val old = selected
         selected = i
-        notifyItemChanged(old)
-        notifyItemChanged(i)
+        if (old in 0 until itemCount) notifyItemChanged(old)
+        if (i in 0 until itemCount) notifyItemChanged(i)
     }
 
     override fun getItemCount() = items.size
@@ -161,7 +161,7 @@ class CategoryAdapter(
             maxLines = 1
         }
         val subtitle = TextView(c).apply {
-            setTextColor(0xFFB7DDFF.toInt())
+            setTextColor(0xFFF2C9CC.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END

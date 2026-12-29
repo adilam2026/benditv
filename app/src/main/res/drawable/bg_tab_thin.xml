@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onglet fin au-dessus des chaînes, films et séries (maquettes validées le 29/12) :
+     focus = fond rouge plein ; onglet actif = trait rouge de 2 dp sous le texte. Aucun bleu. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle"><corners android:radius="7dp" /><solid android:color="@color/tvp_red" /></shape>
+    </item>
+    <item android:state_selected="true">
+        <layer-list>
+            <item android:height="2dp" android:gravity="bottom" android:left="8dp" android:right="8dp">
+                <shape android:shape="rectangle"><corners android:radius="1dp" /><solid android:color="@color/tvp_red" /></shape>
+            </item>
+        </layer-list>
+    </item>
+    <item><shape android:shape="rectangle"><corners android:radius="7dp" /><solid android:color="@color/transparent" /></shape></item>
+</selector>

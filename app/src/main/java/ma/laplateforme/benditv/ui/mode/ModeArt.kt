@@ -51,7 +51,7 @@ object ModeArt {
     fun receiver(c: Context, tv: Boolean): View {
         val frame = FrameLayout(c).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                0xFF14304F.toInt(), 0xFF0B1A2E.toInt(), 0xFF2A1022.toInt(),
+                0xFF342F2F.toInt(), 0xFF1E1B1B.toInt(), 0xFF2A1022.toInt(),
             )).apply { cornerRadius = Ui.dpf(c, 10f) }
             clipToOutline = true
         }
@@ -66,7 +66,7 @@ object ModeArt {
             setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4))
             addView(TextView(c).apply {
                 text = "7"
-                setTextColor(0xFF45C3FF.toInt())
+                setTextColor(0xFFFF5A64.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tv) 18f else 15f)
                 setTypeface(typeface, Typeface.BOLD)
             })
@@ -100,7 +100,7 @@ object ModeArt {
             p.color = 0x10FFFFFF
             r.set(0f, 0f, railW, h); canvas.drawRoundRect(r, 8 * d, 8 * d, p)
             for (i in 0 until 4) {
-                p.color = if (i == 0) 0xFF45C3FF.toInt() else 0xFF8597A9.toInt()
+                p.color = if (i == 0) 0xFFFF5A64.toInt() else 0xFF8E929A.toInt()
                 val cy = 16 * d + i * 22 * d
                 r.set(railW / 2 - 6 * d, cy - 6 * d, railW / 2 + 6 * d, cy + 6 * d)
                 canvas.drawRoundRect(r, 3 * d, 3 * d, p)
@@ -122,10 +122,10 @@ object ModeArt {
             // Rangée de vignettes.
             val top = heroH + gap
             val tw = (w - left - 2 * gap) / 3f
-            val cols = intArrayOf(0xFF1F8BFF.toInt(), 0xFF6A3BD8.toInt(), 0xFF1BA37A.toInt())
+            val cols = intArrayOf(0xFFE5202E.toInt(), 0xFFD83B45.toInt(), 0xFF1BA37A.toInt())
             for (i in 0 until 3) {
                 val x = left + i * (tw + gap)
-                p.shader = LinearGradient(x, top, x + tw, h, cols[i], 0xFF0B1220.toInt(), Shader.TileMode.CLAMP)
+                p.shader = LinearGradient(x, top, x + tw, h, cols[i], 0xFF171414.toInt(), Shader.TileMode.CLAMP)
                 r.set(x, top, x + tw, h); canvas.drawRoundRect(r, 6 * d, 6 * d, p)
             }
             p.shader = null
@@ -141,17 +141,17 @@ object ModeArt {
             val w = width.toFloat(); val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             p.shader = android.graphics.RadialGradient(w * 0.7f, h * 0.35f, w * 0.45f,
-                0x8045C3FF.toInt(), 0x0045C3FF, Shader.TileMode.CLAMP)
+                0x80FF5A64.toInt(), 0x00FF5A64, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, w, h, p)
             p.shader = android.graphics.RadialGradient(w * 0.2f, h * 0.2f, w * 0.35f,
                 0x60EE2E50, 0x00EE2E50, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, w, h, p)
             p.shader = null
             // Silhouette d'un présentateur au bureau.
-            p.color = 0xFF0A1424.toInt()
+            p.color = 0xFF181616.toInt()
             canvas.drawCircle(w * 0.38f, h * 0.34f, h * 0.11f, p)
             canvas.drawRoundRect(RectF(w * 0.26f, h * 0.45f, w * 0.5f, h * 0.78f), 14 * d, 14 * d, p)
-            p.color = 0xFF16253C.toInt()
+            p.color = 0xFF2B2727.toInt()
             canvas.drawRect(0f, h * 0.62f, w, h, p)
             // Bandeau d'information rouge.
             p.color = 0xFFEE2E50.toInt()

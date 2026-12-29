@@ -117,6 +117,37 @@ class VodNavTest {
 
     private fun focusInGrid(a: Activity) = inside(grid(a), focus())
     private fun focusInCategories(a: Activity) = inside(byTag(a, "simple_categories"), focus())
+    /** Volet compact (4.4.0) : une catégorie du volet, ou l'onglet actif (Tous, Favoris…) au-dessus des affiches. */
+    private fun focusInPanel(a: Activity) = focusInCategories(a) || inside(byTag(a, "vod_tabs"), focus())
+
+    /** Onglets fins au-dessus des affiches (catégories intelligentes, retirées du volet en 4.4.0). */
+    private val TAB_KEYS = mapOf("Tous les films" to "all", "Toutes les séries" to "all", "Favoris" to "fav",
+        "Récemment ajoutés" to "new", "Reprendre" to "resume", "Déjà vus" to "watched")
+
+    private fun tabTexts(a: Activity): List<String> {
+        val out = ArrayList<String>()
+        val root = byTag(a, "vod_tabs") ?: return out
+        instr.runOnMainSync {
+            fun walk(v: View) { if (v is TextView && (v.tag as? String)?.startsWith("tab_") == true) out += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(root)
+        }
+        return out
+    }
+
+    /** Ouvre un onglet (OK sur l'onglet) et mesure le temps jusqu'à la nouvelle grille. */
+    private fun pickTab(a: Activity, label: String): Long {
+        val key = TAB_KEYS.getValue(label)
+        val tab = byTag(a, "tab_$key")
+        assertNotNull("onglet présent : $label", tab)
+        val before = (grid(a).adapter as ma.laplateforme.benditv.ui.common.CardAdapter).items
+        val t = SystemClock.uptimeMillis()
+        instr.runOnMainSync { tab!!.requestFocus(); tab.performClick() }
+        assertTrue("grille de $label chargée", waitUntil { (grid(a).adapter as ma.laplateforme.benditv.ui.common.CardAdapter).items !== before && grid(a).childCount > 0 })
+        val ms = SystemClock.uptimeMillis() - t
+        assertTrue("onglet : focus dans la grille", waitUntil(3000) { focusInGrid(a) })
+        log("MESURE onglet « $label » : $ms ms jusqu'à la grille")
+        return ms
+    }
     private fun focusInMenu(a: Activity): Boolean { var r = false; instr.runOnMainSync { r = Nav.focusInHeader(a) }; return r }
 
     /** Titres des catégories affichées dans la colonne (adaptateur complet, pas seulement l'écran). */
@@ -252,10 +283,12 @@ class VodNavTest {
 
     /** Ouvre la catégorie [title] depuis la colonne (Bas / Haut + OK) et mesure le temps jusqu'à la nouvelle grille. */
     private fun pickCategory(a: Activity, title: String): Long {
+        if (title in TAB_KEYS) return pickTab(a, title)
         val titles = categoryTitles(a)
         val target = titles.indexOf(title)
         assertTrue("catégorie présente : $title", target >= 0)
         if (!focusInCategories(a)) key(KeyEvent.KEYCODE_BACK, 500)
+        if (!focusInCategories(a)) { val list0 = byTag(a, "simple_categories") as RecyclerView; instr.runOnMainSync { list0.findViewHolderForAdapterPosition(0)?.itemView?.findViewById<View>(ma.laplateforme.benditv.R.id.row)?.requestFocus() }; SystemClock.sleep(500) }
         assertTrue("focus dans les catégories", focusInCategories(a))
         val list = byTag(a, "simple_categories") as RecyclerView
         fun cur(): Int { var p = -1; instr.runOnMainSync { topOnMain()?.currentFocus?.let { f -> list.findContainingItemView(f)?.let { p = list.getChildAdapterPosition(it) } } }; return p }
@@ -282,7 +315,10 @@ class VodNavTest {
         shot("vod-01-avance-films-ouverture")
         val titles = categoryTitles(a)
         log("colonne : ${titles.size} lignes : ${titles.take(6)}")
-        for (t in listOf("Tous les films", "Favoris", "Récemment ajoutés", "Reprendre la lecture", "Récemment regardés")) assertTrue("catégorie intelligente $t", t in titles)
+        val tabs = tabTexts(a)
+        log("onglets : $tabs")
+        for (t in listOf("Tous les films", "Favoris", "Récemment ajoutés", "Reprendre", "Déjà vus")) assertTrue("onglet $t", tabs.any { it.startsWith(t) })
+        for (t in listOf("Tous les films", "Récemment ajoutés", "Reprendre la lecture", "Récemment regardés")) assertTrue("volet compact sans raccourci $t", t !in titles)
         for (c in movieCats) assertTrue("catégorie du serveur $c", c in titles)
         assertTrue("pas de Tendances sans donnée fiable", titles.none { it.contains("Tendance") })
         checkLayout(a, "Avancé, ouverture")
@@ -293,7 +329,7 @@ class VodNavTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_DOWN)
         shot("vod-02-avance-focus-affiche-rouge", 600)
         key(KeyEvent.KEYCODE_BACK, 500)
-        assertTrue("RETOUR depuis la grille : catégorie ouverte", focusInCategories(a))
+        assertTrue("RETOUR depuis la grille : catégorie ou onglet ouvert", focusInPanel(a))
         shot("vod-03-avance-retour-categorie", 500)
         key(KeyEvent.KEYCODE_BACK, 600)
         assertTrue("RETOUR depuis les catégories : menu principal", focusInMenu(a))
@@ -304,11 +340,11 @@ class VodNavTest {
 
         // Changements de catégorie mesurés.
         val times = ArrayList<Long>()
-        for (c in listOf("FR| ACTION", "AR| أفلام عربية", "AR| FILMS ARABES ÉDITION SPÉCIALE MAXIMUM 4K MULTI AUDIO", "Favoris", "Reprendre la lecture", "Récemment ajoutés", "EN| NETFLIX ORIGINALS", "Tous les films")) {
+        for (c in listOf("FR| ACTION", "AR| أفلام عربية", "AR| FILMS ARABES ÉDITION SPÉCIALE MAXIMUM 4K MULTI AUDIO", "Favoris", "Reprendre", "Récemment ajoutés", "Tous les films", "EN| NETFLIX ORIGINALS")) {
             times += pickCategory(a, c)
             if (c == "AR| أفلام عربية") shot("vod-05-avance-categorie-arabe")
             if (c.startsWith("AR| FILMS ARABES")) { shot("vod-06-avance-categorie-longue"); checkLayout(a, "Avancé, nom très long") }
-            if (c == "Reprendre la lecture") shot("vod-07-avance-reprendre")
+            if (c == "Reprendre") shot("vod-07-avance-reprendre")
         }
         log("MESURE changement de catégorie : médiane ${times.sorted()[times.size / 2]} ms, max ${times.max()} ms (${times.joinToString()})")
 
@@ -389,7 +425,8 @@ class VodNavTest {
         shot("vod-20-simplifie-films")
         val titles = categoryTitles(a)
         for (c in movieCats) assertTrue("toutes les catégories en Simplifié : $c", c in titles)
-        assertTrue("catégories intelligentes en Simplifié", "Favoris" in titles && "Reprendre la lecture" in titles)
+        val tabs = tabTexts(a)
+        assertTrue("onglets en Simplifié : $tabs", tabs.any { it.startsWith("Favoris") } && tabs.any { it.startsWith("Reprendre") })
         var railItems = 0
         instr.runOnMainSync {
             val found = ArrayList<View>()
@@ -410,7 +447,7 @@ class VodNavTest {
         }
         log("MESURE Simplifié changement de catégorie : médiane ${times.sorted()[times.size / 2]} ms, max ${times.max()} ms")
         key(KeyEvent.KEYCODE_BACK, 500)
-        assertTrue("RETOUR depuis la grille : catégorie", focusInCategories(a))
+        assertTrue("RETOUR depuis la grille : catégorie ou onglet", focusInPanel(a))
         shot("vod-22-simplifie-retour-categorie", 400)
         key(KeyEvent.KEYCODE_BACK, 800)
         assertTrue("RETOUR depuis les catégories : quitte Films", top() !is MoviesActivity)

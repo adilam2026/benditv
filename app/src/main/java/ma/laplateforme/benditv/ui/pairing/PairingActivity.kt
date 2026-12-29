@@ -655,16 +655,16 @@ class PairingActivity : AppCompatActivity() {
         private val PIN_RE = Regex("^[0-9]{4}$")
         private const val PORT = 8765
         private const val MAX_BODY = 16 * 1024
-        private const val CSS = "body{margin:0;background:#080F18;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
-            ".brand{margin:-22px -22px 18px;padding:18px 22px;background:linear-gradient(180deg,#121A5A,#080D36);border-bottom:1px solid #1E2670}" +
-            ".brand img{height:58px;width:auto;display:block}.brand h1{margin:0}.brand .tv{color:#108CFF}" +
+        private const val CSS = "body{margin:0;background:#0B0B0D;color:#FFFFFF;font-family:system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px}" +
+            ".brand{margin:-22px -22px 18px;padding:18px 22px;background:linear-gradient(180deg,#393333,#211D1D);border-bottom:1px solid #4B4343}" +
+            ".brand img{height:58px;width:auto;display:block}.brand h1{margin:0}.brand .tv{color:#E5202E}" +
             "h1{color:#FFFFFF;letter-spacing:-.3px;font-size:24px}.dim{color:#A9A9AE}label{display:block;margin:14px 0 4px}input:not([type=radio]){width:100%;box-sizing:border-box;padding:12px;margin-top:6px;" +
-            "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#108CFF}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
-            "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#108CFF;" +
+            "border-radius:10px;border:1px solid #2B2B2E;background:#161618;color:#FFFFFF;font-size:16px}input:focus{outline:none;border-color:#E5202E}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs label{margin:0;" +
+            "background:#161618;border:1px solid #2B2B2E;padding:8px 12px;border-radius:18px}button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:10px;background:#E5202E;" +
             "color:#FFFFFF;font-size:16px;font-weight:700}button:disabled{opacity:.6}a{color:#FF3B45}.lab{margin:14px 0 6px}.card{background:#161618;border:1px solid #2B2B2E;border-radius:12px;padding:12px 14px;margin-top:16px}" +
-            ".chk{margin:0}.chk input{width:auto}.badge{background:#108CFF;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:4px 0}" +
+            ".chk{margin:0}.chk input{width:auto}.badge{background:#E5202E;color:#fff;border-radius:10px;padding:2px 8px;font-size:13px;margin-left:6px}.small{font-size:14px;margin:4px 0}" +
             "details{margin-top:16px}summary{color:#A9A9AE;cursor:pointer}.err{color:#FF3B45;font-weight:600}.ok{color:#3DD68C}.big{font-size:19px;font-weight:700;line-height:1.35}" +
             ".steps{list-style:none;padding:0;margin:16px 0}.steps li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1E1E21}.steps .m{width:18px;text-align:center}" +
-            ".steps .todo{color:#6E6E74}.steps .done .m{color:#3DD68C}.steps .now .m{color:#108CFF}.steps .fail .m{color:#FF3B45}"
+            ".steps .todo{color:#6E6E74}.steps .done .m{color:#3DD68C}.steps .now .m{color:#E5202E}.steps .fail .m{color:#FF3B45}"
     }
 }

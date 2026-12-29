@@ -2,7 +2,7 @@
 <!-- Action bleue TVPlayer One (Ajouter, Valider) : au focus, anneau bleu clair et halo bleu. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
-        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#66108CFF" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#66E5202E" /></shape>
     </item>
     <item android:state_focused="true">
         <layer-list>
@@ -13,7 +13,7 @@
         </layer-list>
     </item>
     <item android:state_pressed="true">
-        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#0A6FD1" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#A80F1B" /></shape>
     </item>
     <item>
         <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="@color/accent" /></shape>

@@ -1,4 +1,4 @@
-name: TVPlayer One 4.2 catégories smartphone et Films Séries TV sur émulateurs
+name: TVPlayer One 4.4 volet compact, onglets, cartes en relief sur émulateurs
 
 # Émulateurs Android TV 11 (1080p) et téléphone Android 11 : ce ne sont pas une Mi Box ni un téléphone physiques.
 # Vérifie la mise à jour 3.6.0 -> 4.0.0 (playlist, favori, reprise conservés), le choix des trois modes
@@ -35,7 +35,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 4.2.0 (version 23) et 4.3.0 (version 24), x86, clé jetable
+      - name: APK 4.3.0 (version 24) et 4.4.0 (version 25), x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -46,13 +46,13 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 23 = le code exact de la 4.2.0 livrée le 29/12 (commit 7718874).
-          git fetch --no-tags --depth=1 origin 7718874aefbf5ee0ad033decff83cd8f8dc1f891
+          # Version 24 = le code exact de la 4.3.0 livrée le 29/12 (commit 051e1f3).
+          git fetch --no-tags --depth=1 origin 051e1f3d45c115c14e85e306512e3a3e8729d50e
           git worktree add "$RUNNER_TEMP/old" FETCH_HEAD
-          (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=23 assemblePlayRelease assemblePlayReleaseAndroidTest)
+          (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=24 assemblePlayRelease assemblePlayReleaseAndroidTest)
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/play/release/app-play-release.apk out/old.apk
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/androidTest/play/release/*.apk out/testold.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=24 assemblePlayRelease assemblePlayReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=25 assemblePlayRelease assemblePlayReleaseAndroidTest
           cp app/build/outputs/apk/play/release/app-play-release.apk out/new.apk
           cp app/build/outputs/apk/androidTest/play/release/*.apk out/testnew.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"
