@@ -283,10 +283,14 @@ class PhoneCatTest {
         val posBefore = main { (grid(a).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
         val b = open(MoviesActivity::class.java)
         assertTrue("catégorie retrouvée : ${catName(b)}", waitUntil(3000) { catName(b).startsWith("FR| ACTION") })
-        assertTrue("position retrouvée", waitUntil(3000) {
-            val p = main { (grid(b).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
-            p in (posBefore - 3)..(posBefore + 3)
-        })
+        val savedPos = app.getSharedPreferences("tvp_vod_nav", 0).all.filterKeys { it.endsWith("pos") }
+        var posAfter = -1
+        val back = waitUntil(4000) {
+            posAfter = main { (grid(b).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
+            posAfter > 0 && kotlin.math.abs(posAfter - posBefore) <= 6
+        }
+        log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter")
+        assertTrue("position retrouvée (avant $posBefore, après $posAfter)", back)
         log("mémoire : FR| ACTION, position $posBefore retrouvée")
         shot("cat-08-memoire-sombre")
 

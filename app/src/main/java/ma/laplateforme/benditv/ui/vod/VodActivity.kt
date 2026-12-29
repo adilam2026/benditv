@@ -492,7 +492,10 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             if (pickStarted > 0) { perf("catégorie $selKey: ${rows.size} affiches sur $matched", pickStarted); pickStarted = 0 }
             if (!isTv && want in rows.indices) {
                 restorePos = -1
-                (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(want, 0)
+                val lm = grid.layoutManager as GridLayoutManager
+                lm.scrollToPositionWithOffset(want, 0)
+                // Encore une fois après le premier dessin : la grille vient d'être mesurée.
+                grid.post { if (lm.findFirstVisibleItemPosition() == 0) lm.scrollToPositionWithOffset(want, 0) }
                 return@launch
             }
             if (isTv && want in rows.indices) {
