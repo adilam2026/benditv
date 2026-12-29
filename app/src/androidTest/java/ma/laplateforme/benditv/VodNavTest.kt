@@ -287,7 +287,7 @@ class VodNavTest {
         val titles = categoryTitles(a)
         val target = titles.indexOf(title)
         assertTrue("catégorie présente : $title", target >= 0)
-        if (!focusInCategories(a)) key(KeyEvent.KEYCODE_BACK, 500)
+        if (focusInGrid(a)) key(KeyEvent.KEYCODE_BACK, 500)
         // Après un onglet, RETOUR ramène sur l'onglet actif : GAUCHE (télécommande) revient au volet.
         var g = 0
         while (!focusInCategories(a) && g++ < 8) key(KeyEvent.KEYCODE_DPAD_LEFT, 250)
