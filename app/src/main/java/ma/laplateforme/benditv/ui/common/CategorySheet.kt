@@ -48,8 +48,17 @@ class CategorySheet(
     private val onLongPress: ((Item) -> Unit)? = null,
     /** Action secondaire dans l'en-tête du panneau (Direct : filtres des bouquets). */
     private val extra: Pair<String, () -> Unit>? = null,
+    /**
+     * Trois sections (maquettes du 29/12) quand ces titres sont donnés : Raccourcis, favoris épinglés de
+     * l'appareil ([pinTitle], fond teinté, « Réorganiser »), puis toutes les catégories du serveur ([serverTitle]).
+     */
+    private val pinTitle: String? = null,
+    private val serverTitle: String? = null,
+    private val emptyPin: String? = null,
+    /** Nouvel ordre des favoris épinglés (clés), après « Réorganiser » puis « Terminé ». */
+    private val onReorder: ((List<String>) -> Unit)? = null,
 ) {
-    /** [section] : titre affiché au-dessus de la ligne s'il change ; [smart] : raccourci avec icône. */
+    /** [section] : titre affiché au-dessus de la ligne s'il change ; [smart] : raccourci avec icône ; [zone] : section. */
     data class Item(
         val key: String,
         val title: String,
@@ -58,7 +67,14 @@ class CategorySheet(
         val section: String? = null,
         val smart: Boolean = false,
         val pinned: Boolean = false,
+        val zone: Int = SERVER,
     )
+
+    companion object {
+        const val SHORTCUT = CatRows.SHORTCUT
+        const val PINNED = CatRows.PINNED
+        const val SERVER = CatRows.SERVER
+    }
 
     enum class Pos { CLOSED, SEMI, FULL }
 
@@ -211,6 +227,8 @@ class CategorySheet(
             setPadding(0, 0, 0, dp(24))
             overScrollMode = View.OVER_SCROLL_NEVER
         }
+        list.addItemDecoration(pinBox)
+        dragHelper.attachToRecyclerView(list)
         // Défilement rapide : réglette à droite, bulle avec la lettre de la catégorie (plein écran, longues listes).
         thumb = View(c).apply { background = GradientDrawable().apply { setColor(pal.ink2); cornerRadius = Ui.dpf(c, 3f) } }
         bubble = TextView(c).apply {
@@ -327,6 +345,20 @@ class CategorySheet(
 
     fun close() = moveTo(Pos.CLOSED)
 
+    /** Ouvre le panneau en grand, sur la section des catégories du serveur (« Choisir mes bouquets »). */
+    fun openFull() {
+        if (items.isEmpty()) return
+        if (pos == Pos.CLOSED) {
+            open()
+            root.post { moveTo(Pos.FULL); scrollToServer() }
+        } else { moveTo(Pos.FULL); scrollToServer() }
+    }
+
+    private fun scrollToServer() {
+        val i = rows.indexOfFirst { it is Row.Header && it.zone == SERVER }
+        if (i >= 0) list.post { (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, 0) }
+    }
+
     // Accès réservés aux tests sur émulateur (même module) : lecture de l'état, aucun effet de bord caché.
     internal val testItems: List<Item> get() = items
     internal val testSelected: String? get() = selectedKey
@@ -338,6 +370,9 @@ class CategorySheet(
     internal fun testCover(): Float = if (root.height <= 0 || root.visibility != View.VISIBLE) 0f
         else ((root.height - (sheet.top + sheet.translationY)) / root.height).coerceIn(0f, 1f)
     internal fun testMove(p: Pos) = moveTo(p)
+    internal val testReordering: Boolean get() = reordering
+    internal fun testToggleReorder() = toggleReorder()
+    internal fun testMovePinned(from: Int, to: Int) = movePinned(from, to)
 
     private fun offsetFor(p: Pos): Float {
         val h = sheet.height.takeIf { it > 0 } ?: (root.height * 0.95f).toInt()
@@ -351,6 +386,7 @@ class CategorySheet(
     private fun moveTo(p: Pos, velocity: Float = 0f) {
         if (p == Pos.CLOSED) {
             hideKeyboard(search)
+            if (reordering) toggleReorder()
             saveScroll()
         }
         val from = sheet.translationY
@@ -442,31 +478,111 @@ class CategorySheet(
     // ------------------------------------------------------------------ Liste
 
     private sealed class Row {
-        data class Header(val text: String) : Row()
+        data class Header(val text: String, val icon: Int = 0, val zone: Int = SERVER, val end: String? = null) : Row()
         data class Entry(val item: Item) : Row()
+        object Sep : Row()
+        data class Note(val text: String) : Row()
     }
+
+    private val zoned get() = pinTitle != null && serverTitle != null
+    private var reordering = false
+    private val pinBox by lazy { CatRows.PinBox(c, whole = true) }
 
     private var rows: List<Row> = emptyList()
 
     private fun rebuild() {
         val q = Text.norm(query)
-        val out = ArrayList<Row>(items.size + 6)
-        var lastSection: String? = null
+        val out = ArrayList<Row>(items.size + 8)
         var shown = 0
-        for (it in items) {
-            if (q.isNotEmpty() && !Text.norm(it.title).contains(q)) continue
-            val section = it.section ?: lastSection
-            if (section != null && section != lastSection) out += Row.Header(section)
-            lastSection = section
-            out += Row.Entry(it)
-            if (!it.smart) shown++
+        if (zoned) {
+            val match = items.filter { q.isEmpty() || Text.norm(it.title).contains(q) }
+            val shortcuts = match.filter { it.smart }
+            val pins = match.filter { !it.smart && it.zone == PINNED }
+            val server = match.filter { !it.smart && it.zone != PINNED }
+            if (shortcuts.isNotEmpty()) {
+                out += Row.Header("Raccourcis", R.drawable.ic_bolt, SHORTCUT)
+                shortcuts.forEach { out += Row.Entry(it) }
+            }
+            if (pins.isNotEmpty() || (q.isEmpty() && emptyPin != null)) {
+                if (out.isNotEmpty()) out += Row.Sep
+                val canReorder = onReorder != null && q.isEmpty() && pins.size > 1
+                out += Row.Header(pinTitle!!, R.drawable.ic_pin, PINNED,
+                    end = if (canReorder) (if (reordering) "Terminé" else "Réorganiser") else null)
+                if (pins.isEmpty()) out += Row.Note(emptyPin!!)
+                pins.forEach { out += Row.Entry(it) }
+            }
+            if (server.isNotEmpty()) {
+                if (out.isNotEmpty()) out += Row.Sep
+                out += Row.Header(serverTitle!!, R.drawable.ic_layers, SERVER,
+                    end = Text.thousands(if (q.isEmpty()) items.count { !it.smart && it.zone != PINNED } else server.size))
+                server.forEach { out += Row.Entry(it) }
+            }
+            shown = pins.size + server.size
+        } else {
+            var lastSection: String? = null
+            for (it in items) {
+                if (q.isNotEmpty() && !Text.norm(it.title).contains(q)) continue
+                val section = it.section ?: lastSection
+                if (section != null && section != lastSection) out += Row.Header(section)
+                lastSection = section
+                out += Row.Entry(it)
+                if (!it.smart) shown++
+            }
         }
         if (q.isNotEmpty()) countLabel.text = "$shown sur ${Text.thousands(totalServer)}"
         else countLabel.text = if (totalServer > 0) Text.thousands(totalServer) else ""
         rows = out
         adapter.notifyDataSetChanged()
-        track.visibility = if (out.size > 40) View.VISIBLE else View.GONE
+        track.visibility = if (out.size > 40 && !reordering) View.VISIBLE else View.GONE
         list.post { placeThumb() }
+    }
+
+    // ------------------------------------------------------------------ Réorganiser les favoris épinglés
+
+    private val dragHelper by lazy { androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.Callback() {
+        override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+            val r = rows.getOrNull(vh.bindingAdapterPosition)
+            return if (reordering && r is Row.Entry && r.item.zone == PINNED && !r.item.smart)
+                makeMovementFlags(androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0) else 0
+        }
+        override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean =
+            movePinned(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+        override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) = Unit
+        override fun isLongPressDragEnabled() = reordering
+        override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(vh, actionState)
+            if (actionState == androidx.recyclerview.widget.ItemTouchHelper.ACTION_STATE_DRAG) vh?.itemView?.let {
+                it.animate().scaleX(1.02f).scaleY(1.02f).translationZ(Ui.dpf(c, 8f)).setDuration(120).start()
+            }
+        }
+        override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+            super.clearView(rv, vh)
+            vh.itemView.animate().scaleX(1f).scaleY(1f).translationZ(0f).setDuration(120).start()
+        }
+    }) }
+
+    private fun movePinned(from: Int, to: Int): Boolean {
+        val a = rows.getOrNull(from) as? Row.Entry ?: return false
+        val b = rows.getOrNull(to) as? Row.Entry ?: return false
+        if (a.item.zone != PINNED || b.item.zone != PINNED || a.item.smart || b.item.smart) return false
+        val r = rows.toMutableList()
+        java.util.Collections.swap(r, from, to)
+        rows = r
+        val it = items.toMutableList()
+        val ia = it.indexOf(a.item)
+        val ib = it.indexOf(b.item)
+        if (ia >= 0 && ib >= 0) java.util.Collections.swap(it, ia, ib)
+        items = it
+        adapter.notifyItemMoved(from, to)
+        return true
+    }
+
+    private fun toggleReorder() {
+        val was = reordering
+        reordering = !reordering
+        if (was) onReorder?.invoke(items.filter { it.zone == PINNED && !it.smart }.map { it.key })
+        else if (pos == Pos.SEMI) moveTo(Pos.FULL)
+        rebuild()
     }
 
     private fun revealSelected() {
@@ -529,25 +645,38 @@ class CategorySheet(
 
     private inner class RowAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = rows.size
-        override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
+        override fun getItemViewType(position: Int) = when (rows[position]) {
+            is Row.Header -> 0
+            is Row.Entry -> 1
+            Row.Sep -> 2
+            is Row.Note -> 3
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            if (viewType == 0) {
-                val t = text("", 12f, pal.ink2, true).apply {
-                    isAllCaps = true
-                    letterSpacing = 0.06f
-                    setPadding(dp(22), dp(14), dp(22), dp(6))
-                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                }
-                return object : RecyclerView.ViewHolder(t) {}
+            when (viewType) {
+                0 -> return HeaderHolder()
+                2 -> return object : RecyclerView.ViewHolder(View(c).apply {
+                    setBackgroundColor(pal.line)
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))).apply {
+                        topMargin = dp(6); bottomMargin = dp(6); marginStart = dp(16); marginEnd = dp(16)
+                    }
+                }) {}
+                3 -> return object : RecyclerView.ViewHolder(text("", 14f, pal.ink2, false).apply {
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = CatRows.pinBoxDrawable(c)
+                    tag = "sheet_pin_empty"
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(12); marginEnd = dp(12); topMargin = dp(2); bottomMargin = dp(4)
+                    }
+                }) {}
             }
             return EntryHolder(LinearLayout(c).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14), 0, dp(16), 0)
-                minimumHeight = dp(50)
-                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply {
-                    marginStart = dp(8); marginEnd = dp(8)
+                minimumHeight = dp(46)
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                    marginStart = dp(12); marginEnd = dp(12)
                 }
                 isClickable = true
                 isFocusable = true
@@ -556,14 +685,60 @@ class CategorySheet(
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
             when (val r = rows[position]) {
-                is Row.Header -> (h.itemView as TextView).text = r.text
+                is Row.Header -> (h as HeaderHolder).bind(r)
                 is Row.Entry -> (h as EntryHolder).bind(r.item)
+                is Row.Note -> (h.itemView as TextView).text = r.text
+                Row.Sep -> Unit
             }
         }
     }
 
-    private inner class EntryHolder(val box: LinearLayout) : RecyclerView.ViewHolder(box) {
+    private inner class HeaderHolder : RecyclerView.ViewHolder(LinearLayout(c)) {
+        private val box = itemView as LinearLayout
         private val icon = ImageView(c)
+        private val label = text("", 12f, pal.ink2, true).apply {
+            isAllCaps = true
+            letterSpacing = 0.08f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        private val end = text("", 13f, pal.ink2, true)
+
+        init {
+            box.orientation = LinearLayout.HORIZONTAL
+            box.gravity = Gravity.CENTER_VERTICAL
+            box.setPadding(dp(22), dp(12), dp(18), dp(6))
+            box.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            box.addView(icon, LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(8) })
+            box.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(end)
+        }
+
+        fun bind(r: Row.Header) {
+            val tint = if (r.zone == PINNED && zoned) red else pal.ink2
+            label.text = r.text
+            label.setTextColor(tint)
+            icon.visibility = if (r.icon != 0) View.VISIBLE else View.GONE
+            if (r.icon != 0) { icon.setImageResource(r.icon); icon.imageTintList = ColorStateList.valueOf(tint) }
+            end.text = r.end ?: ""
+            end.visibility = if (r.end == null) View.GONE else View.VISIBLE
+            val action = r.zone == PINNED && r.end != null && onReorder != null
+            end.setTextColor(if (action) red else pal.ink2)
+            end.setPadding(if (action) dp(10) else 0, if (action) dp(6) else 0, if (action) dp(4) else 0, if (action) dp(6) else 0)
+            end.tag = if (action) "sheet_reorder" else null
+            end.isClickable = action
+            end.contentDescription = if (action) (if (reordering) "Terminer la réorganisation" else "Réorganiser les bouquets favoris") else null
+            end.setOnClickListener(if (action) View.OnClickListener { toggleReorder() } else null)
+        }
+    }
+
+    private inner class EntryHolder(val box: LinearLayout) : RecyclerView.ViewHolder(box) {
+        private val lead = FrameLayout(c)
+        private val icon = ImageView(c)
+        private val mini = ma.laplateforme.benditv.ui.main.BouquetVisual.Box(c).apply {
+            clipToOutline = true
+            outlineProvider = Hero.rounded(Ui.dpf(c, 3f))
+        }
         private val title = text("", 15.5f, pal.ink, false).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -571,45 +746,72 @@ class CategorySheet(
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
         private val pin = ImageView(c).apply { setImageResource(R.drawable.ic_pin); imageTintList = ColorStateList.valueOf(pal.ink2) }
-        private val count = text("", 13f, pal.ink2, false)
+        private val count = text("", 13f, pal.ink2, true)
         private val check = ImageView(c).apply { setImageResource(R.drawable.ic_check) }
-        private val bg = GradientDrawable().apply { cornerRadius = Ui.dpf(c, 12f) }
+        private val grip = ImageView(c).apply {
+            setImageResource(R.drawable.ic_grip)
+            imageTintList = ColorStateList.valueOf(pal.ink2)
+            contentDescription = "Déplacer"
+        }
+        private val bg = GradientDrawable().apply { cornerRadius = Ui.dpf(c, 11f) }
         private var item: Item? = null
 
         init {
             box.background = bg
-            box.addView(icon, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
+            lead.addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            lead.addView(mini, FrameLayout.LayoutParams(dp(26), dp(17), Gravity.CENTER))
+            box.addView(lead, LinearLayout.LayoutParams(dp(26), dp(22)).apply { marginEnd = dp(12) })
             box.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             box.addView(pin, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(6) })
             box.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
             box.addView(check, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(10) })
-            box.setOnClickListener { item?.let { pick(it) } }
+            box.addView(grip, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(8) })
+            box.setOnClickListener { if (!reordering) item?.let { pick(it) } }
             box.setOnLongClickListener {
+                if (reordering) return@setOnLongClickListener false
                 val i = item ?: return@setOnLongClickListener false
                 val cb = onLongPress ?: return@setOnLongClickListener false
                 cb(i); true
+            }
+            grip.setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_DOWN && reordering) { dragHelper.startDrag(this); true } else false
             }
         }
 
         fun bind(it: Item) {
             item = it
-            val on = it.key == selectedKey
-            bg.setColor(if (on) pal.tint else 0)
-            icon.visibility = if (it.icon != 0) View.VISIBLE else View.GONE
-            if (it.icon != 0) {
-                icon.setImageResource(it.icon)
-                icon.imageTintList = ColorStateList.valueOf(if (on) pal.sel else pal.ink2)
+            val pinnedZone = zoned && it.zone == PINNED && !it.smart
+            box.setTag(R.id.catZone, if (pinnedZone) PINNED else if (it.smart) SHORTCUT else SERVER)
+            val on = it.key == selectedKey && !reordering
+            // Catégorie ouverte : fond rouge, texte blanc (maquettes du 29/12).
+            bg.setColor(if (on) (if (zoned) red else pal.tint) else 0)
+            val ink = if (on && zoned) 0xFFFFFFFF.toInt() else if (on) pal.sel else pal.ink
+            val ink2 = if (on && zoned) 0xFFFFFFFF.toInt() else if (on) pal.sel else pal.ink2
+            val flag = pinnedZone && ma.laplateforme.benditv.ui.main.BouquetVisual.look(it.title).kind == ma.laplateforme.benditv.ui.main.BouquetVisual.Kind.FLAG
+            mini.visibility = if (flag) View.VISIBLE else View.GONE
+            if (flag) mini.bind(it.title)
+            val iconRes = when {
+                pinnedZone && !flag -> R.drawable.ic_pin
+                else -> it.icon
             }
+            icon.visibility = if (iconRes != 0 && !flag) View.VISIBLE else View.GONE
+            if (iconRes != 0) {
+                icon.setImageResource(iconRes)
+                icon.imageTintList = ColorStateList.valueOf(if (pinnedZone && !on) red else ink2)
+            }
+            lead.visibility = if (icon.visibility == View.VISIBLE || flag) View.VISIBLE else View.GONE
             title.text = it.title
-            title.setTextColor(if (on) pal.sel else pal.ink)
+            title.setTextColor(ink)
             title.setTypeface(null, if (on || it.smart) Typeface.BOLD else Typeface.NORMAL)
-            pin.visibility = if (it.pinned) View.VISIBLE else View.GONE
+            pin.visibility = if (it.pinned && !zoned) View.VISIBLE else View.GONE
             count.text = it.count?.let { n -> Text.thousands(n) } ?: ""
-            count.setTextColor(if (on) pal.sel else pal.ink2)
-            check.visibility = if (on) View.VISIBLE else View.GONE
+            count.setTextColor(ink2)
+            check.visibility = if (on && !zoned) View.VISIBLE else View.GONE
             check.imageTintList = ColorStateList.valueOf(pal.sel)
+            grip.visibility = if (reordering && pinnedZone) View.VISIBLE else View.GONE
             box.contentDescription = buildString {
                 append(it.title)
+                if (pinnedZone) append(", favori épinglé")
                 it.count?.let { n -> append(", ").append(n) }
                 if (on) append(", sélectionnée")
             }

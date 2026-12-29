@@ -1228,14 +1228,57 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
         if (Session.hideAdult) l.filterNot { Parental.isAdult(it.title) } else l
     }
 
-    suspend fun pinnedGroups(sourceId: Long): List<String> = withContext(Dispatchers.IO) { db.pinned().titles(Session.profileId, sourceId) }
+    /**
+     * Épinglages : propres à cet appareil, au profil et à la playlist (table locale, jamais
+     * sauvegardée ni synchronisée). Les catégories de Films et de Séries partagent la table avec une
+     * clé préfixée, invisible dans Direct : aucune migration, les épingles existantes restent.
+     */
+    suspend fun pinnedGroups(sourceId: Long): List<String> = withContext(Dispatchers.IO) {
+        db.pinned().titles(Session.profileId, sourceId).filterNot { it.startsWith(VOD_PIN) }
+    }
 
     /** Épingle ou désépingle un bouquet ; renvoie le nouvel état. */
     suspend fun togglePin(sourceId: Long, group: String): Boolean = withContext(Dispatchers.IO) {
         val p = Session.profileId
         if (group in db.pinned().titles(p, sourceId)) { db.pinned().unpin(p, sourceId, group); false }
-        else { db.pinned().pin(PinnedGroupEntity(p, sourceId, group, System.currentTimeMillis())); true }
+        else { db.pinned().pin(PinnedGroupEntity(p, sourceId, group, nextPinAt(p, sourceId))); true }
     }
+
+    /** Nouvel épinglage toujours en dernier, même après une réorganisation. */
+    private fun nextPinAt(p: Long, s: Long): Long = maxOf(System.currentTimeMillis(), lastPinAt(p, s) + 1)
+
+    private fun lastPinAt(p: Long, s: Long): Long = pinPrefs.getLong("last_${p}_$s", 0L)
+
+    /** Réordonne les bouquets épinglés de Direct dans l'ordre [ordered]. */
+    suspend fun reorderPins(sourceId: Long, ordered: List<String>) = withContext(Dispatchers.IO) { writeOrder(sourceId, ordered) }
+
+    private suspend fun writeOrder(sourceId: Long, ordered: List<String>) {
+        val p = Session.profileId
+        val base = maxOf(System.currentTimeMillis(), lastPinAt(p, sourceId) + 1)
+        ordered.forEachIndexed { i, g -> db.pinned().setOrder(p, sourceId, g, base + i) }
+        pinPrefs.edit().putLong("last_${p}_$sourceId", base + ordered.size).apply()
+    }
+
+    private fun vodPinKey(kind: Int, cat: String) = "$VOD_PIN$kind\u001F$cat"
+
+    /** Catégories épinglées de Films ([kind] = movie) ou de Séries (series), dans l'ordre choisi. */
+    suspend fun pinnedVod(sourceId: Long, kind: Int): List<String> = withContext(Dispatchers.IO) {
+        val prefix = vodPinKey(kind, "")
+        db.pinned().titles(Session.profileId, sourceId).filter { it.startsWith(prefix) }.map { it.substring(prefix.length) }
+    }
+
+    suspend fun toggleVodPin(sourceId: Long, kind: Int, cat: String): Boolean = withContext(Dispatchers.IO) {
+        val p = Session.profileId
+        val key = vodPinKey(kind, cat)
+        if (key in db.pinned().titles(p, sourceId)) { db.pinned().unpin(p, sourceId, key); false }
+        else { db.pinned().pin(PinnedGroupEntity(p, sourceId, key, nextPinAt(p, sourceId))); true }
+    }
+
+    suspend fun reorderVodPins(sourceId: Long, kind: Int, ordered: List<String>) = withContext(Dispatchers.IO) {
+        writeOrder(sourceId, ordered.map { vodPinKey(kind, it) })
+    }
+
+    private val pinPrefs by lazy { context.getSharedPreferences("pins_order", android.content.Context.MODE_PRIVATE) }
 
     /** Ordre des chaînes dans un bouquet : celui du fournisseur par défaut, A–Z si choisi. */
     fun isAz(sourceId: Long, group: String): Boolean =
@@ -1271,6 +1314,11 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
             }
         }
         if (Session.hideAdult && filter.kind != ChannelFilter.Kind.GROUP) list.filterNot { Parental.isAdult(it.groupTitle) } else list
+    }
+
+    /** Logos des premières chaînes d'un bouquet, pour sa mosaïque (déjà en cache local la plupart du temps). */
+    suspend fun bouquetLogos(src: SourceEntity, group: String, limit: Int = 4): List<ChannelRow> = withContext(Dispatchers.IO) {
+        channels.withLogo(src.id, src.generation, group, limit)
     }
 
     suspend fun channel(id: Long): ChannelEntity? = withContext(Dispatchers.IO) { channels.get(id) }
@@ -1330,6 +1378,8 @@ class CatalogRepository(private val context: Context, private val db: ZapDatabas
     )
 
     companion object {
+        /** Préfixe des épingles de catégories Films / Séries dans pinned_groups (jamais un nom de bouquet). */
+        const val VOD_PIN = "\u001Fv\u001F"
         private const val BATCH = 500
         /** Lots écrits en parallèle de la lecture : plus gros, moins de validations sur le disque. */
         private const val WRITE_BATCH = 1000

@@ -4,4 +4,5 @@
     <item name="categoryFab" type="id" />
     <item name="categoryName" type="id" />
     <item name="categorySheet" type="id" />
+    <item name="catZone" type="id" />
 </resources>

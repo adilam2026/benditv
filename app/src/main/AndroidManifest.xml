@@ -64,6 +64,7 @@
 
         <activity android:name=".ui.mode.ModeChoiceActivity" android:exported="false" />
         <activity android:name=".ui.mode.SimpleMenuActivity" android:exported="false" />
+        <activity android:name=".ui.home.FavoritesActivity" android:exported="false" />
         <activity
             android:name=".ui.playlists.PlaylistPickerActivity"
             android:exported="false" />

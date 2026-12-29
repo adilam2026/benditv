@@ -29,13 +29,16 @@ object Nav {
     enum class Tab(val label: String, val icon: Int, val inBar: Boolean = true, val railLabel: String = label) {
         HOME("Accueil", R.drawable.ic_nav_home), LIVE("Direct", R.drawable.ic_nav_live, railLabel = "TV en direct"),
         MOVIES("Films", R.drawable.ic_nav_movies), SERIES("Séries", R.drawable.ic_nav_series),
-        SEARCH("Recherche", R.drawable.ic_nav_search), FAVORITES("Favoris", R.drawable.ic_heart, inBar = false),
+        // Maquettes du 29/12 : Favoris remplace Recherche dans la barre du bas du téléphone ;
+        // la recherche reste dans chaque rubrique et en haut de l'écran.
+        FAVORITES("Favoris", R.drawable.ic_heart), SEARCH("Recherche", R.drawable.ic_nav_search, inBar = false),
         SETTINGS("Réglages", R.drawable.ic_settings, inBar = false),
     }
 
     private fun target(tab: Tab): Class<out Activity> = when (tab) {
         Tab.HOME -> HomeActivity::class.java
-        Tab.LIVE, Tab.FAVORITES -> MainActivity::class.java
+        Tab.LIVE -> MainActivity::class.java
+        Tab.FAVORITES -> ma.laplateforme.benditv.ui.home.FavoritesActivity::class.java
         Tab.MOVIES -> MoviesActivity::class.java
         Tab.SERIES -> SeriesActivity::class.java
         Tab.SEARCH -> SearchActivity::class.java
@@ -89,11 +92,10 @@ object Nav {
         if (!headerHasFocus(activity)) block()
     }
 
-    /** Favoris du menu latéral : la TV en direct, ouverte sur « Mes chaînes favorites ». */
+    /** Espace Favoris : bouquets épinglés de l'appareil, chaînes, films et séries favoris. */
     fun openFavorites(activity: Activity) {
-        activity.startActivity(Intent(activity, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            .putExtra(MainActivity.EXTRA_GROUP, MainActivity.FAVORITES_GROUP))
+        activity.startActivity(Intent(activity, ma.laplateforme.benditv.ui.home.FavoritesActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         @Suppress("DEPRECATION")
         activity.overridePendingTransition(0, 0)
     }

@@ -35,7 +35,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: APK 4.1.0 (version 22) et 4.2.0 (version 23), x86, clé jetable
+      - name: APK 4.2.0 (version 23) et 4.3.0 (version 24), x86, clé jetable
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -46,13 +46,13 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 30 -storepass:env ZAPTV_KEYSTORE_PASSWORD -keypass:env ZAPTV_KEYSTORE_PASSWORD \
             -dname "CN=Test emulateur" >/dev/null 2>&1
           mkdir -p out
-          # Version 22 = le code exact de la 4.1.0 livrée le 28/12 (commit 5afbe9b).
-          git fetch --no-tags --depth=1 origin 5afbe9bdf47957de8fff1eb0b70eb870707116bb
+          # Version 23 = le code exact de la 4.2.0 livrée le 29/12 (commit 7718874).
+          git fetch --no-tags --depth=1 origin 7718874aefbf5ee0ad033decff83cd8f8dc1f891
           git worktree add "$RUNNER_TEMP/old" FETCH_HEAD
-          (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=22 assemblePlayRelease assemblePlayReleaseAndroidTest)
+          (cd "$RUNNER_TEMP/old" && chmod +x gradlew && ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=23 assemblePlayRelease assemblePlayReleaseAndroidTest)
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/play/release/app-play-release.apk out/old.apk
           cp "$RUNNER_TEMP/old"/app/build/outputs/apk/androidTest/play/release/*.apk out/testold.apk
-          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=23 assemblePlayRelease assemblePlayReleaseAndroidTest
+          ./gradlew --no-daemon -PupgradeTest -PabiX86 -PbenditvVersionCode=24 assemblePlayRelease assemblePlayReleaseAndroidTest
           cp app/build/outputs/apk/play/release/app-play-release.apk out/new.apk
           cp app/build/outputs/apk/androidTest/play/release/*.apk out/testnew.apk
           rm -f "$ZAPTV_KEYSTORE_PATH"

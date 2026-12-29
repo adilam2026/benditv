@@ -60,6 +60,8 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_GROUP = "group"
         /** Valeur de [EXTRA_GROUP] qui ouvre « Mes chaînes favorites » (entrée Favoris du menu). */
         const val FAVORITES_GROUP = "\u0000favoris"
+        /** Posé par l'accueil (« Choisir mes bouquets ») : montrer tous les bouquets du serveur pour en épingler. */
+        const val EXTRA_PICK_BOUQUETS = "pick_bouquets"
         private const val PREVIEW_DELAY_MS = 800L
     }
 
@@ -109,6 +111,12 @@ class MainActivity : AppCompatActivity() {
     private var initialFocusDone = false
     /** Bouquet demandé depuis l'accueil, ouvert dès que la liste des bouquets est prête. */
     private var pendingGroup: String? = null
+    /** Accueil sans favori : aller aux bouquets du serveur dès que la liste est prête. */
+    private var pendingPick = false
+    // ---- Réorganisation des bouquets favoris à la télécommande (TV) : ▲▼ déplace, OK valide, RETOUR annule.
+    private var reorder: MutableList<String>? = null
+    private var reorderMoving: String? = null
+    private var reorderHint: View? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -118,6 +126,29 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra(EXTRA_GROUP)
             if (::categoryAdapter.isInitialized) render(vm.state.value)
         }
+        if (intent.getBooleanExtra(EXTRA_PICK_BOUQUETS, false)) {
+            intent.removeExtra(EXTRA_PICK_BOUQUETS)
+            pendingPick = true
+            if (::categoryAdapter.isInitialized) render(vm.state.value)
+        }
+    }
+
+    /** « Choisir mes bouquets » : TV = focus sur le premier bouquet du serveur ; téléphone = panneau Catégories en grand. */
+    private fun openPendingPick(s: MainViewModel.UiState): Boolean {
+        if (!pendingPick || !s.loaded || s.categories.isEmpty()) return false
+        pendingPick = false
+        phoneRestored = true
+        initialFocusDone = true
+        tvDefaultPicked = true
+        val idx = s.categories.indexOfFirst { it.zone == ma.laplateforme.benditv.ui.common.CatRows.SERVER }
+        if (isTv) {
+            if (idx >= 0) focusCategory(idx)
+            Toast.makeText(this, "Restez appuyé sur OK sur un bouquet pour l\u2019épingler", Toast.LENGTH_LONG).show()
+        } else {
+            catSheet?.openFull()
+            Toast.makeText(this, "Appui long sur un bouquet pour l\u2019épingler", Toast.LENGTH_LONG).show()
+        }
+        return true
     }
 
     /** Ouvre le bouquet demandé par l'accueil : focus sur sa première chaîne (TV) ou sa liste ouverte (téléphone). */
@@ -163,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         Nav.setContent(this, content, Nav.Tab.LIVE)
         autoStartChecked = !intent.getBooleanExtra(EXTRA_AUTOSTART, false)
         pendingGroup = if (savedInstanceState == null) intent.getStringExtra(EXTRA_GROUP) else null
+        pendingPick = savedInstanceState == null && intent.getBooleanExtra(EXTRA_PICK_BOUQUETS, false)
         if (savedInstanceState != null) {
             autoStartChecked = true
             initialFocusDone = true
@@ -212,7 +244,7 @@ class MainActivity : AppCompatActivity() {
         categoryAdapter = CategoryAdapter(
             showChevron = !isTv,
             onFocus = { i, c ->
-                if (isTv) {
+                if (isTv && reorder == null) {
                     // Sur TV, la colonne des chaînes suit le focus (court délai pour défiler sans à-coups).
                     focusSelectRunnable?.let { handler.removeCallbacks(it) }
                     val r = Runnable { selectCategory(i, c) }
@@ -220,7 +252,8 @@ class MainActivity : AppCompatActivity() {
                     handler.postDelayed(r, 180)
                 }
             },
-            onClick = { i, c ->
+            onClick = click@{ i, c ->
+                if (reorder != null) return@click
                 val s = vm.state.value
                 val alreadyShown = s.filter == c.filter && !s.loadingList && s.loaded
                 selectCategory(i, c)
@@ -240,6 +273,7 @@ class MainActivity : AppCompatActivity() {
         categoryList.layoutManager = LinearLayoutManager(this)
         categoryList.adapter = categoryAdapter
         categoryList.itemAnimator = null
+        if (isTv) categoryList.addItemDecoration(ma.laplateforme.benditv.ui.common.CatRows.PinBox(this))
     }
 
     // ------------------------------------------------------------------ Bouquets (filtres, ordre, épingles)
@@ -383,12 +417,21 @@ class MainActivity : AppCompatActivity() {
         val group = c.filter.value
         val b = Sheet.build(this, "${c.title} · ${c.count ?: 0} chaînes")
         val az = vm.isAz(group)
+        val where = if (isTv) "cette TV" else "ce téléphone"
         b.body.addView(Sheet.option(this,
-            if (c.pinned) "Désépingler" else "Épingler en haut de Direct",
-            if (c.pinned) "Le bouquet retourne dans « Bouquets de la playlist »" else "Le bouquet passe dans « Épinglés »", c.pinned) {
+            if (c.pinned) "Retirer des bouquets favoris" else "Épingler dans les bouquets favoris",
+            if (c.pinned) "Le bouquet reste dans « Tous les bouquets du serveur »"
+            else "En tête de l\u2019accueil et du menu, sur $where uniquement", c.pinned) {
             b.dialog.dismiss()
             togglePin(group)
         })
+        val pinnedShown = vm.state.value.categories.count { it.zone == ma.laplateforme.benditv.ui.common.CatRows.PINNED }
+        if (c.pinned && pinnedShown > 1 && isTv) {
+            b.body.addView(Sheet.option(this, "Réorganiser les bouquets favoris", "▲▼ pour déplacer, OK pour valider, RETOUR pour annuler", false) {
+                b.dialog.dismiss()
+                startReorder(group)
+            })
+        }
         b.body.addView(Sheet.label(this, "Ordre des chaînes"))
         b.body.addView(Sheet.option(this, "Ordre du fournisseur", "Numérotation de la playlist", !az) { vm.setChannelsAz(group, false); b.dialog.dismiss() })
         b.body.addView(Sheet.option(this, "Alphabétique (A–Z)", null, az) { vm.setChannelsAz(group, true); b.dialog.dismiss() })
@@ -397,8 +440,107 @@ class MainActivity : AppCompatActivity() {
 
     private fun togglePin(group: String) {
         vm.togglePin(group) { on ->
-            Toast.makeText(this, if (on) "« $group » épinglé en haut de Direct" else "« $group » désépinglé", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (on) "« $group » ajouté aux bouquets favoris" else "« $group » retiré des bouquets favoris", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ------------------------------------------------------------------ Réorganisation (TV)
+
+    private fun pinnedShownTitles() = vm.state.value.categories
+        .filter { it.zone == ma.laplateforme.benditv.ui.common.CatRows.PINNED }.map { it.filter.value }
+
+    private fun startReorder(group: String) {
+        val shown = pinnedShownTitles()
+        if (group !in shown || shown.size < 2) return
+        focusSelectRunnable?.let { handler.removeCallbacks(it) }
+        reorder = shown.toMutableList()
+        reorderMoving = group
+        categoryAdapter.reorderKey = ChannelFilter.group(group).encode()
+        categoryAdapter.reordering = true
+        showReorderHint(true)
+        focusReorderRow()
+    }
+
+    private fun moveReorder(delta: Int) {
+        val l = reorder ?: return
+        val i = l.indexOf(reorderMoving ?: return)
+        val j = i + delta
+        if (i < 0 || j !in l.indices) return
+        java.util.Collections.swap(l, i, j)
+        val hidden = vm.state.value.pinned.filter { it !in l }
+        vm.previewPinOrder(l + hidden)
+    }
+
+    private fun endReorder(save: Boolean) {
+        val l = reorder ?: return
+        val hidden = vm.state.value.pinned.filter { it !in l }
+        reorder = null
+        val moving = reorderMoving
+        reorderMoving = null
+        categoryAdapter.reordering = false
+        categoryAdapter.reorderKey = null
+        showReorderHint(false)
+        vm.commitPinOrder(if (save) l + hidden else null)
+        if (save) Toast.makeText(this, "Ordre enregistré sur cette TV", Toast.LENGTH_SHORT).show()
+        moving?.let { g ->
+            categoryList.post {
+                val idx = vm.state.value.categories.indexOfFirst { it.filter == ChannelFilter.group(g) }
+                if (idx >= 0) focusCategory(idx)
+            }
+        }
+    }
+
+    private fun focusReorderRow() {
+        val g = reorderMoving ?: return
+        val idx = vm.state.value.categories.indexOfFirst { it.filter == ChannelFilter.group(g) }
+        if (idx < 0) return
+        categoryList.scrollToPosition(idx)
+        categoryList.post { categoryList.findViewHolderForAdapterPosition(idx)?.itemView?.findViewById<View>(R.id.row)?.requestFocus() }
+    }
+
+    private fun showReorderHint(show: Boolean) {
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        reorderHint?.let { root.removeView(it) }
+        reorderHint = null
+        if (!show) return
+        val c = this
+        val hint = TextView(c).apply {
+            text = "▲▼  Déplacer      OK  Valider      RETOUR  Annuler\nL\u2019ordre est enregistré sur cette TV uniquement, pour l\u2019accueil et le menu."
+            setTextColor(Ui.color(c, R.color.text))
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setPadding(Ui.dp(c, 24), Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF20D1722.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
+            }
+            elevation = Ui.dpf(c, 12f)
+            tag = "live_reorder_hint"
+        }
+        root.addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = Ui.dp(c, 28) })
+        reorderHint = hint
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (reorder != null) {
+            val handled = when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_MENU -> true
+                else -> false
+            }
+            val vertical = e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+            if (handled && e.action == KeyEvent.ACTION_DOWN && (e.repeatCount == 0 || vertical)) {
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> moveReorder(-1)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> moveReorder(1)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> endReorder(true)
+                    KeyEvent.KEYCODE_BACK -> endReorder(false)
+                }
+            }
+            if (handled) return true
+        }
+        return super.dispatchKeyEvent(e)
     }
 
     /** En-tête de la colonne des chaînes : nom du bouquet, nombre, ordre, épingle (téléphone). */
@@ -539,15 +681,17 @@ class MainActivity : AppCompatActivity() {
         renderChannelHeader(s)
         renderPhoneSheet(s)
 
+        if (reorder != null) { categoryList.post { focusReorderRow() }; return }
         if (openPendingGroup(s)) return
+        if (openPendingPick(s)) return
         if (restorePhoneFilter(s)) return
 
-        // TV : sans favori, on ouvre d'emblée le premier bouquet plutôt qu'une liste vide.
+        // TV : sans favori, on ouvre d'emblée le premier bouquet favori (ou du serveur) plutôt qu'une liste vide.
         if (isTv && !tvDefaultPicked && s.loaded && s.categories.size > 1) {
             tvDefaultPicked = true
             if (s.filter.kind == ChannelFilter.Kind.FAVORITES && s.favorites.isEmpty()) {
-                selectCategory(1, s.categories[1])
-                return
+                val first = s.categories.indexOfFirst { it.filter.kind == ChannelFilter.Kind.GROUP }
+                if (first >= 0) { selectCategory(first, s.categories[first]); return }
             }
         }
 
@@ -892,6 +1036,10 @@ class MainActivity : AppCompatActivity() {
             onPick = { item -> pickFromSheet(item) },
             onLongPress = { item -> sheetCategories[item.key]?.let { showBouquetOptions(it) } },
             extra = "Filtres" to { showBouquetFilters() },
+            pinTitle = "Bouquets favoris",
+            serverTitle = "Tous les bouquets du serveur",
+            emptyPin = "Aucun bouquet épinglé. Appui long sur un bouquet pour l\u2019épingler.",
+            onReorder = { keys -> reorderFromSheet(keys) },
         )
         catSheet = sheet
         sheet.follow(channelList)
@@ -901,7 +1049,10 @@ class MainActivity : AppCompatActivity() {
         backToBouquets.isEnabled = false
     }
 
-    /** Raccourcis (Toutes, Favoris, Vues récemment), puis les bouquets du serveur : épinglés d'abord, ordre de la playlist ou A–Z. */
+    /**
+     * Trois sections (maquettes du 29/12) : Raccourcis, Bouquets favoris de ce téléphone (fond teinté,
+     * ordre libre, « Réorganiser »), puis tous les bouquets du serveur avec leur nombre.
+     */
     private fun renderPhoneSheet(s: MainViewModel.UiState) {
         val sheet = catSheet ?: return
         val src = s.source ?: return
@@ -912,21 +1063,23 @@ class MainActivity : AppCompatActivity() {
             items += CategorySheet.Item(ChannelFilter.FAVORITES.encode(), "Mes chaînes favorites", s.favorites.size, R.drawable.ic_heart, smart = true)
         val recent = recentCount
         if ((recent != null && recent > 0) || s.filter.kind == ChannelFilter.Kind.RESUME)
-            items += CategorySheet.Item(ChannelFilter.RESUME.encode(), "Vues récemment", recent, R.drawable.ic_restart, smart = true)
-        var first = true
+            items += CategorySheet.Item(ChannelFilter.RESUME.encode(), "Vues récemment", recent, R.drawable.ic_history, smart = true)
         for (c in s.categories) {
             if (c.filter.kind != ChannelFilter.Kind.GROUP) continue
             val key = c.filter.encode()
             sheetCategories[key] = c
-            val section = when {
-                c.pinned && first -> "Épinglés"
-                !c.pinned && (first || c.section != null) -> "Bouquets du serveur"
-                else -> null
-            }
-            items += CategorySheet.Item(key, c.title, c.count, section = section, pinned = c.pinned)
-            first = false
+            val zone = if (c.zone == ma.laplateforme.benditv.ui.common.CatRows.PINNED) CategorySheet.PINNED else CategorySheet.SERVER
+            items += CategorySheet.Item(key, c.title, c.count, pinned = c.pinned, zone = zone)
         }
         sheet.setItems(items, s.filter.encode())
+    }
+
+    /** Téléphone : nouvel ordre des bouquets favoris choisi dans le panneau. */
+    private fun reorderFromSheet(keys: List<String>) {
+        val order = keys.map { ChannelFilter.decode(it).value }
+        val hidden = vm.state.value.pinned.filter { it !in order }
+        vm.commitPinOrder(order + hidden)
+        Toast.makeText(this, "Ordre enregistré sur ce téléphone", Toast.LENGTH_SHORT).show()
     }
 
     private fun pickFromSheet(item: CategorySheet.Item) {

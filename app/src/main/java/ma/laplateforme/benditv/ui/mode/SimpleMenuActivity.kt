@@ -49,7 +49,7 @@ class SimpleMenuActivity : AppCompatActivity() {
     private var lastFocus: String? = null
     private var tv = false
     private var playlistsBtn: View? = null
-    private var rubrics: List<Tiles.Rubric> = emptyList()
+    private var rubrics: List<GradientCard> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,9 +70,6 @@ class SimpleMenuActivity : AppCompatActivity() {
         top.addView(smallButton(R.drawable.ic_list, "Playlists") {
             startActivity(Intent(this, PlaylistPickerActivity::class.java).putExtra(PlaylistPickerActivity.EXTRA_FROM_HEADER, true))
         }.apply { tag = "simple_playlists"; visibility = View.GONE }.also { playlistsBtn = it }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)).apply { marginEnd = Ui.dp(this@SimpleMenuActivity, 8) })
-        top.addView(smallButton(R.drawable.ic_nav_search, "Recherche") {
-            startActivity(Intent(this, SearchActivity::class.java))
-        }.apply { tag = "simple_search" }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)).apply { marginEnd = Ui.dp(this@SimpleMenuActivity, 8) })
         top.addView(smallButton(R.drawable.ic_settings, "Réglages et changement de mode") {
             startActivity(Intent(this, SettingsActivity::class.java))
         }.apply { tag = "simple_settings" }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
@@ -121,37 +118,46 @@ class SimpleMenuActivity : AppCompatActivity() {
 
     private fun showTiles() {
         val c = this
+        // Maquettes validées le 29/12 : quatre grandes cartes en dégradé, Favoris à la place de Recherche.
         val tiles = listOf(
-            Tiles.Rubric(c, BadgeView.Kind.LIVE, "TV en direct", tv, live = true) { startActivity(Intent(c, MainActivity::class.java)) }.apply { tag = "simple_live" },
-            Tiles.Rubric(c, BadgeView.Kind.MOVIES, "Films", tv, live = false) { startActivity(Intent(c, MoviesActivity::class.java)) }.apply { tag = "simple_movies" },
-            Tiles.Rubric(c, BadgeView.Kind.SERIES, "Séries", tv, live = false) { startActivity(Intent(c, SeriesActivity::class.java)) }.apply { tag = "simple_series" },
-            Tiles.Rubric(c, BadgeView.Kind.FAVORITES, "Favoris", tv, live = false) { Nav.openFavorites(c) }.apply { tag = "simple_favorites" },
+            GradientCard(c, R.drawable.ic_nav_live, "Direct", 0xFFE5202E.toInt(), 0xFF7A0D16.toInt(), tv, live = true) { startActivity(Intent(c, MainActivity::class.java)) }.apply { tag = "simple_live" },
+            GradientCard(c, R.drawable.ic_nav_movies, "Films", 0xFF2563EB.toInt(), 0xFF10275C.toInt(), tv) { startActivity(Intent(c, MoviesActivity::class.java)) }.apply { tag = "simple_movies" },
+            GradientCard(c, R.drawable.ic_nav_series, "Séries", 0xFF7C3AED.toInt(), 0xFF2E1065.toInt(), tv) { startActivity(Intent(c, SeriesActivity::class.java)) }.apply { tag = "simple_series" },
+            GradientCard(c, R.drawable.ic_heart, "Favoris", 0xFFF59E0B.toInt(), 0xFF9A3412.toInt(), tv) { Nav.openFavorites(c) }.apply { tag = "simple_favorites" },
         )
         rubrics = tiles
         val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
         if (tv) {
-            // Maquette validée : quatre grandes tuiles verticales, centrées, sans titre ni bannière.
+            column.addView(Ui.text(c, greeting(), 26f, R.color.text, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, Ui.dp(c, 22))
+                tag = "simple_greeting"
+            })
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
             tiles.forEach { v ->
-                row.addView(v, LinearLayout.LayoutParams(Ui.dp(c, 192), Ui.dp(c, 250)).apply {
-                    marginStart = Ui.dp(c, 11); marginEnd = Ui.dp(c, 11)
+                row.addView(v, LinearLayout.LayoutParams(Ui.dp(c, 214), Ui.dp(c, 300)).apply {
+                    marginStart = Ui.dp(c, 10); marginEnd = Ui.dp(c, 10)
                 })
             }
             column.addView(row)
-            column.addView(Ui.text(c, "◀ ▶ choisir   ·   OK ouvrir", 13f, R.color.text_faint).apply {
+            column.addView(Ui.text(c, "◀ ▶ choisir   ·   OK ouvrir   ·   La recherche est dans chaque section", 13f, R.color.text_faint).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(c, 34), 0, 0)
+                setPadding(0, Ui.dp(c, 28), 0, 0)
             })
         } else {
             for (pair in tiles.chunked(2)) {
                 val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
                 pair.forEach { v ->
-                    row.addView(v, LinearLayout.LayoutParams(0, Ui.dp(c, 168), 1f).apply {
+                    row.addView(v, LinearLayout.LayoutParams(0, Ui.dp(c, 220), 1f).apply {
                         setMargins(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6))
                     })
                 }
                 column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
+            column.addView(Ui.text(c, "La recherche est dans chaque section", 13f, R.color.text_faint).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(c, 14), 0, 0)
+            })
         }
         val side = Ui.dp(c, if (tv) 48 else 10)
         body.clipChildren = false
@@ -161,6 +167,78 @@ class SimpleMenuActivity : AppCompatActivity() {
         val target = lastFocus?.let { t -> tiles.firstOrNull { it.tag == t } } ?: tiles.first()
         target.post { target.requestFocus() }
         loadCounts()
+    }
+
+    private fun greeting(): String {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return if (h in 5..17) "Bonjour" else "Bonsoir"
+    }
+
+    /**
+     * Carte de rubrique en dégradé (maquette) : pastille d'icône en haut, grande icône estompée en fond,
+     * titre et nombre en bas. Au focus TV : contour blanc et léger agrandissement.
+     */
+    class GradientCard(c: android.content.Context, icon: Int, val title: String, from: Int, to: Int, tv: Boolean, live: Boolean = false,
+                       onClick: () -> Unit) : FrameLayout(c) {
+        val count: android.widget.TextView
+        init {
+            isFocusable = true
+            isClickable = true
+            clipChildren = false
+            contentDescription = title
+            setOnClickListener { onClick() }
+            val r = Ui.dpf(c, if (tv) 24f else 20f)
+            val fill = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(from, to)).apply { cornerRadius = r }
+            val focus = android.graphics.drawable.GradientDrawable().apply { cornerRadius = r; setStroke(Ui.dp(c, 3), 0xFFFFFFFF.toInt()); setColor(0) }
+            background = android.graphics.drawable.LayerDrawable(arrayOf(fill, android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), focus)
+                addState(intArrayOf(android.R.attr.state_pressed), focus)
+                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
+            }))
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            elevation = Ui.dpf(c, 6f)
+            // Grande icône estompée dans le coin bas droit.
+            addView(ImageView(c).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(0x24FFFFFF)
+            }, LayoutParams(Ui.dp(c, if (tv) 150 else 110), Ui.dp(c, if (tv) 150 else 110), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, -Ui.dp(c, 22), -Ui.dp(c, 18))
+            })
+            val pad = Ui.dp(c, if (tv) 22 else 16)
+            val column = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+            column.addView(ImageView(c).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dpf(c, 16f); setColor(0x33FFFFFF) }
+                val p = Ui.dp(c, if (tv) 15 else 12); setPadding(p, p, p, p)
+            }, LinearLayout.LayoutParams(Ui.dp(c, if (tv) 58 else 48), Ui.dp(c, if (tv) 58 else 48)))
+            column.addView(View(c), LinearLayout.LayoutParams(1, 0, 1f))
+            column.addView(android.widget.TextView(c).apply {
+                text = title
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = if (tv) 30f else 24f
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                maxLines = 1
+            })
+            count = android.widget.TextView(c).apply {
+                setTextColor(0xD9FFFFFF.toInt())
+                textSize = if (tv) 15f else 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            column.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(c, 2) })
+            addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            if (live) addView(android.widget.TextView(c).apply {
+                text = "● EN DIRECT"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 11f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dpf(c, 10f); setColor(0x40000000) }
+                setPadding(Ui.dp(c, 8), Ui.dp(c, 3), Ui.dp(c, 8), Ui.dp(c, 3))
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, pad, pad, 0) })
+            if (tv) setOnFocusChangeListener { v, has -> v.animate().scaleX(if (has) 1.05f else 1f).scaleY(if (has) 1.05f else 1f).setDuration(140).start() }
+        }
     }
 
     /** Nombre de chaînes, films, séries et favoris de la playlist active, sous chaque tuile. */

@@ -240,7 +240,9 @@ class HomeActivity : AppCompatActivity() {
         val series: Pair<String, List<VodRow>>,
         val newChannels: List<ChannelRow>,
         val newGroups: List<GroupRow>,
-        val groups: List<GroupRow>,
+        /** Bouquets épinglés sur cet appareil pour cette playlist, dans l'ordre choisi (jamais tous ceux du serveur). */
+        val pinnedGroups: List<GroupRow>,
+        val groupCount: Int,
         val vodLoading: Boolean,
     ) {
         val firstVisit get() = resume.isEmpty() && fav.isEmpty() && recentLive.isEmpty()
@@ -250,7 +252,8 @@ class HomeActivity : AppCompatActivity() {
             listOf(recentLive, fav, newChannels).forEach { l -> append('|'); l.forEach { append(it.id).append(',') } }
             append('|'); favVod.forEach { append(it.id).append(',') }
             listOf(movies, series).forEach { (t, l) -> append('|').append(t).append(':'); l.forEach { append(it.id).append(',') } }
-            listOf(newGroups, groups).forEach { l -> append('|'); l.forEach { append(it.title).append(it.count).append(',') } }
+            listOf(newGroups, pinnedGroups).forEach { l -> append('|'); l.forEach { append(it.title).append(it.count).append(',') } }
+            append('|').append(groupCount > 0)
             append('|').append(vodLoading)
         }
     }
@@ -277,8 +280,9 @@ class HomeActivity : AppCompatActivity() {
         val favVod = (app.vod.favorites(src, VodEntity.MOVIE) + app.vod.favorites(src, VodEntity.SERIES)).take(40)
         // Grand visuel du premier passage : un film du catalogue qui a une affiche (jamais une image inventée).
         val discover = if (resume.isEmpty()) (movies.second + series.second).firstOrNull { !it.poster.isNullOrBlank() } else null
-        val pinned = app.catalog.pinnedGroups(src.id)
-        val groups = app.catalog.groups(src).sortedBy { g -> pinned.indexOf(g.title).let { if (it < 0) Int.MAX_VALUE else it } }.take(30)
+        val all = app.catalog.groups(src)
+        val byTitle = all.associateBy { it.title }
+        val pinnedGroups = app.catalog.pinnedGroups(src.id).mapNotNull { byTitle[it] }
         return Model(
             resume = resume,
             backdrops = backdrops,
@@ -290,7 +294,8 @@ class HomeActivity : AppCompatActivity() {
             series = series,
             newChannels = app.catalog.detectedChannels(src, 30),
             newGroups = app.catalog.detectedGroups(src).take(20),
-            groups = groups,
+            pinnedGroups = pinnedGroups,
+            groupCount = all.size,
             vodLoading = src.vodStatus == VodStatus.LOADING,
         )
     }
@@ -301,6 +306,9 @@ class HomeActivity : AppCompatActivity() {
         else m.discover?.let { addDiscoverHero(src, it) }
 
         if (m.firstVisit && m.discover == null) addWelcomePanel()
+
+        // Bouquets favoris : uniquement ceux épinglés sur cet appareil, dans l'ordre choisi.
+        if (m.groupCount > 0) addFavoriteBouquets(src, m.pinnedGroups)
 
         // Reprendre la dernière chaîne puis les autres chaînes réellement regardées.
         addRow("Récemment regardées", m.recentLive.mapIndexed { i, c ->
@@ -326,7 +334,6 @@ class HomeActivity : AppCompatActivity() {
         addRow("Dernières chaînes", m.newChannels.map { Card("n:${it.id}", it.name, it.groupTitle, it.logo, wide = true, payload = LiveCard(it.id, ChannelFilter.group(it.groupTitle))) },
             widthDp = if (isTv) 128 else 96)
         addRow("Nouveaux bouquets", m.newGroups.map(::bouquetCard), widthDp = if (isTv) 150 else 112)
-        addRow("Bouquets TV", m.groups.map(::bouquetCard), widthDp = if (isTv) 150 else 112) { Nav.open(this, Nav.Tab.LIVE) }
 
         if (m.vodLoading && m.movies.second.isEmpty() && m.series.second.isEmpty()) {
             rows.addView(Ui.text(this, "Films et séries en cours de chargement…", 14f, R.color.text_dim).apply {
@@ -353,6 +360,9 @@ class HomeActivity : AppCompatActivity() {
             val parent = v.parent as View
             if (parent is RecyclerView && parent.tag == ROW_TAG) {
                 val pos = parent.getChildAdapterPosition(v)
+                (parent.adapter as? ma.laplateforme.benditv.ui.main.BouquetCards)?.let { ad ->
+                    return ad.items.getOrNull(pos)?.let { "bq:" + (it.manage ?: it.title) }
+                }
                 return (parent.adapter as? CardAdapter)?.items?.getOrNull(pos)?.id
             }
             if (parent.tag == HERO_TAG) return HERO_TAG
@@ -372,8 +382,9 @@ class HomeActivity : AppCompatActivity() {
             if (cardId != null && cardId != HERO_TAG) {
                 for (i in 0 until rows.childCount) {
                     val rv = rows.getChildAt(i) as? RecyclerView ?: continue
-                    val ad = rv.adapter as? CardAdapter ?: continue
-                    val pos = ad.items.indexOfFirst { it.id == cardId }
+                    val bq = rv.adapter as? ma.laplateforme.benditv.ui.main.BouquetCards
+                    val pos = if (bq != null) bq.items.indexOfFirst { "bq:" + (it.manage ?: it.title) == cardId }
+                        else (rv.adapter as? CardAdapter ?: continue).items.indexOfFirst { it.id == cardId }
                     if (pos >= 0) {
                         rv.scrollToPosition(pos)
                         rv.post { rv.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
@@ -473,6 +484,114 @@ class HomeActivity : AppCompatActivity() {
         }
         Fmt.remaining(p.positionMs, p.durationMs)?.let { parts += it }
         return parts.joinToString(" · ").ifEmpty { null }
+    }
+
+    /**
+     * Rangée « Bouquets favoris » (maquettes validées le 29/12) : seuls les bouquets épinglés sur cet
+     * appareil, dans l'ordre choisi, puis « Gérer mes bouquets ». Sans épingle : un message et
+     * « Choisir mes bouquets », qui ouvre Direct sur la liste de tous les bouquets du serveur.
+     */
+    private fun addFavoriteBouquets(src: SourceEntity, pinned: List<GroupRow>) {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(sidePad, Ui.dp(this@HomeActivity, if (rows.childCount == 0) 8 else 18), Ui.dp(this@HomeActivity, if (isTv) 40 else 8), Ui.dp(this@HomeActivity, 2))
+            addView(android.widget.ImageView(this@HomeActivity).apply {
+                setImageResource(R.drawable.ic_pin)
+                imageTintList = android.content.res.ColorStateList.valueOf(Ui.color(this@HomeActivity, R.color.tvp_red))
+            }, LinearLayout.LayoutParams(Ui.dp(this@HomeActivity, 20), Ui.dp(this@HomeActivity, 20)).apply { marginEnd = Ui.dp(this@HomeActivity, 8) })
+            addView(Ui.section(this@HomeActivity, "Bouquets favoris", if (isTv) 21f else 17f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (isTv && pinned.isNotEmpty()) addView(Ui.text(this@HomeActivity, "épinglés sur cette TV · dans votre ordre", 13f, R.color.text_faint).apply {
+                setPadding(Ui.dp(this@HomeActivity, 12), 0, 0, 0)
+            })
+            addView(View(this@HomeActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            if (!isTv && pinned.isNotEmpty()) addView(Ui.link(this@HomeActivity, "Gérer") { pickBouquets() })
+        }
+        line.tag = "home_bouquets_title"
+        rows.addView(line)
+        if (pinned.isEmpty()) {
+            rows.addView(emptyBouquets(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@HomeActivity, 8); marginStart = sidePad; marginEnd = sidePad
+            })
+            return
+        }
+        val w = if (isTv) 232 else 150
+        val h = if (isTv) 150 else 100
+        val items = pinned.map { ma.laplateforme.benditv.ui.main.BouquetCards.Item(it.title, it.count) } +
+            (if (isTv) listOf(ma.laplateforme.benditv.ui.main.BouquetCards.Item("", 0, manage = "Gérer mes\nbouquets")) else emptyList())
+        val ad = ma.laplateforme.benditv.ui.main.BouquetCards(w, h, onOpen = { item ->
+            if (item.manage != null) pickBouquets()
+            else startActivity(Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_GROUP, item.title)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }, logos = { t -> app.catalog.bouquetLogos(src, t) }, scope = lifecycleScope)
+        ad.submit(items)
+        // Téléphone : deux lignes qui défilent (maquette), TV : une seule rangée.
+        val lines = if (!isTv && items.size > 3) items.chunked((items.size + 1) / 2) else listOf(items)
+        lines.forEachIndexed { i, part ->
+            val rowAd = if (lines.size == 1) ad else ma.laplateforme.benditv.ui.main.BouquetCards(w, h, onOpen = { item ->
+                startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_GROUP, item.title).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }, logos = { t -> app.catalog.bouquetLogos(src, t) }, scope = lifecycleScope).also { it.submit(part) }
+            val rv = RecyclerView(this).apply {
+                tag = ROW_TAG
+                layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
+                adapter = rowAd
+                itemAnimator = null
+                clipToPadding = false
+                clipChildren = false
+                setPadding(sidePad - Ui.dp(this@HomeActivity, if (isTv) 9 else 6), 0, sidePad, Ui.dp(this@HomeActivity, if (i == lines.size - 1) 4 else 0))
+                isFocusable = false
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                contentDescription = "Bouquets favoris"
+            }
+            rows.addView(rv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    /** Aucun bouquet épinglé sur cet appareil : message, sans afficher les bouquets du serveur à la place. */
+    private fun emptyBouquets(): View {
+        val c = this
+        val pad = Ui.dp(c, if (isTv) 22 else 18)
+        val box = LinearLayout(c).apply {
+            orientation = if (isTv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = if (isTv) Gravity.CENTER_VERTICAL else Gravity.START
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dpf(c, 16f)
+                setColor(Ui.color(c, R.color.sidebar))
+                setStroke(Ui.dp(c, 2), Ui.color(c, R.color.line), Ui.dpf(c, 6f), Ui.dpf(c, 4f))
+            }
+            setPadding(pad, pad, pad, pad)
+            tag = "home_bouquets_empty"
+        }
+        val icon = android.widget.ImageView(c).apply {
+            setImageResource(R.drawable.ic_pin)
+            imageTintList = android.content.res.ColorStateList.valueOf(Ui.color(c, R.color.tvp_red))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dpf(c, 16f); setColor(0x13E5202E) }
+            val p = Ui.dp(c, 14); setPadding(p, p, p, p)
+        }
+        box.addView(icon, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)))
+        val text = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Ui.title(c, if (isTv) "Aucun bouquet favori sur cette TV" else "Aucun bouquet favori sur ce téléphone", if (isTv) 20f else 18f))
+            addView(Ui.text(c, if (isTv) "Épinglez vos bouquets préférés pour les retrouver ici, dans l'ordre de votre choix. Tous les bouquets restent dans Direct."
+                else "Épinglez vos bouquets pour les retrouver ici. Tous les bouquets restent dans Direct.", if (isTv) 15f else 14f, R.color.text_dim).apply {
+                setPadding(0, Ui.dp(c, 4), 0, 0)
+            })
+        }
+        box.addView(text, if (isTv) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(c, 18); marginEnd = Ui.dp(c, 18) }
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(c, 12) })
+        val pick = Ui.button(c, "Choisir mes bouquets", primary = true) { pickBouquets() }.apply { tag = "home_pick_bouquets" }
+        box.addView(pick, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (!isTv) topMargin = Ui.dp(c, 12)
+        })
+        return box
+    }
+
+    /** Ouvre Direct sur la liste de tous les bouquets du serveur, pour en épingler ou changer l'ordre. */
+    private fun pickBouquets() {
+        startActivity(Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_PICK_BOUQUETS, true)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     /** Premier passage : rien à reprendre ni aucun favori. Un court texte, puis deux actions dessous. */

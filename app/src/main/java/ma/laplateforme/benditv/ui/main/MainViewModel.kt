@@ -18,6 +18,8 @@ import ma.laplateforme.benditv.data.prefs.Settings
 import ma.laplateforme.benditv.data.source.Bouquets
 import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.util.Text
+import ma.laplateforme.benditv.ui.common.CatRows
+import ma.laplateforme.benditv.R
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ZapApp
@@ -31,6 +33,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val section: String? = null,
         val pinned: Boolean = false,
         val tile: String = "",
+        /** Section du menu Catégories : raccourci, bouquet favori épinglé ou bouquet du serveur. */
+        val zone: Int = CatRows.SERVER,
+        /** Titres de section dessinés au-dessus de la ligne (TV). */
+        val heads: List<CatRows.Head> = emptyList(),
+        val icon: Int = 0,
     )
 
     /** Filtres des bouquets (Pays, Langue, Thème) : seules les valeurs présentes dans la playlist sont proposées. */
@@ -157,12 +164,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pinnedVisible = s.pinned.filter { p -> counts.containsKey(p) && ordered.any { it.title == p } }
         val rest = ordered.filter { it.title !in pinnedSet }
 
-        val cats = ArrayList<Category>(groupsCache.size + 3)
+        // Menu en trois sections (maquettes du 29/12) : Raccourcis, Bouquets favoris de cet appareil
+        // dans l'ordre choisi, puis tous les bouquets du serveur avec leur nombre.
+        val cats = ArrayList<Category>(groupsCache.size + 4)
         val filtering = bf.count > 0 || q.isNotEmpty()
-        if (!filtering) cats += Category(ChannelFilter.FAVORITES, "Mes chaînes favorites", s.favorites.size, tile = "★")
-        pinnedVisible.forEachIndexed { i, t -> cats += cat(t, if (i == 0) "Épinglés" else null) }
-        rest.forEachIndexed { i, g -> cats += cat(g.title, if (i == 0) "Bouquets de la playlist" else null) }
-        if (!filtering) cats += Category(ChannelFilter.ALL, "Toutes les chaînes", src.channelCount, section = "Autres", tile = "∞")
+        val tv = ma.laplateforme.benditv.util.Device.isTv(app)
+        val pinHead = CatRows.Head("Bouquets favoris", R.drawable.ic_pin, CatRows.PINNED,
+            end = if (pinnedVisible.size > 1 && !filtering) "Réorganiser" else null, sep = !filtering)
+        val serverHead = CatRows.Head(if (filtering) "Bouquets trouvés" else "Tous les bouquets du serveur", R.drawable.ic_layers, CatRows.SERVER,
+            end = Text.thousands(if (filtering) rest.size else groupsCache.size))
+        if (!filtering) {
+            val raccourcis = CatRows.Head("Raccourcis", R.drawable.ic_bolt, CatRows.SHORTCUT, sep = false)
+            cats += Category(ChannelFilter.ALL, "Toutes les chaînes", src.channelCount, tile = "∞", zone = CatRows.SHORTCUT,
+                heads = listOf(raccourcis), icon = R.drawable.ic_view_grid, section = "Raccourcis")
+            cats += Category(ChannelFilter.RESUME, "Vues récemment", null, tile = "↺", zone = CatRows.SHORTCUT, icon = R.drawable.ic_history)
+            cats += Category(ChannelFilter.FAVORITES, "Mes chaînes favorites", s.favorites.size, tile = "★", zone = CatRows.SHORTCUT, icon = R.drawable.ic_heart)
+        }
+        pinnedVisible.forEachIndexed { i, t ->
+            cats += cat(t, if (i == 0) "Bouquets favoris" else null).copy(zone = CatRows.PINNED, heads = if (i == 0) listOf(pinHead) else emptyList())
+        }
+        val emptyNote = if (tv) "Aucun bouquet épinglé. Restez appuyé sur OK sur un bouquet pour l’épingler."
+            else "Aucun bouquet épinglé. Appui long sur un bouquet pour l’épingler."
+        rest.forEachIndexed { i, g ->
+            val heads = when {
+                i > 0 -> emptyList()
+                pinnedVisible.isEmpty() && !filtering -> listOf(pinHead.copy(note = emptyNote, end = null), serverHead)
+                else -> listOf(serverHead.copy(sep = !filtering || pinnedVisible.isNotEmpty()))
+            }
+            cats += cat(g.title, if (i == 0) "Tous les bouquets du serveur" else null).copy(heads = heads)
+        }
         _state.update { it.copy(categories = cats, bouquetsTotal = groupsCache.size, bouquetsShown = ordered.size) }
     }
 
@@ -198,6 +228,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(pinned = app.catalog.pinnedGroups(src.id)) }
             rebuildCategories()
             onDone(on)
+        }
+    }
+
+    /** Réorganisation des favoris : aperçu immédiat de l'ordre, sans rien enregistrer. */
+    fun previewPinOrder(order: List<String>) {
+        _state.update { it.copy(pinned = order) }
+        rebuildCategories()
+    }
+
+    /** Enregistre l'ordre des bouquets favoris de cet appareil, ou revient à l'ordre enregistré ([order] null). */
+    fun commitPinOrder(order: List<String>?) {
+        val src = _state.value.source ?: return
+        viewModelScope.launch {
+            if (order != null) app.catalog.reorderPins(src.id, order)
+            _state.update { it.copy(pinned = app.catalog.pinnedGroups(src.id)) }
+            rebuildCategories()
         }
     }
 

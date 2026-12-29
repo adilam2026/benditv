@@ -209,10 +209,9 @@ class Header(
                 tabs += v; tabViews[t] = v
                 view.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(a, 42)).apply { bottomMargin = Ui.dp(a, 4) })
             }
-            for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES, Nav.Tab.SEARCH)) {
+            for (t in listOf(Nav.Tab.HOME, Nav.Tab.LIVE, Nav.Tab.MOVIES, Nav.Tab.SERIES, Nav.Tab.FAVORITES, Nav.Tab.SEARCH)) {
                 add(t, railItem(t.icon, t.railLabel, t == current) { if (t != current) Nav.openFromHeader(a, t) })
             }
-            add(Nav.Tab.FAVORITES, railItem(R.drawable.ic_heart, "Favoris", false) { Nav.openFavorites(a) })
             settings = railItem(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
                 if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
             }
@@ -258,6 +257,11 @@ class Header(
                 view.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 32)))
                 view.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
                 view.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(a, 36)))
+                if (!tv && current != Nav.Tab.SEARCH) {
+                    // Téléphone : Favoris a pris la place de Recherche dans la barre du bas ; la loupe reste en haut.
+                    view.addView(roundButton(R.drawable.ic_nav_search, "Recherche", false) { Nav.openFromHeader(a, Nav.Tab.SEARCH) }
+                        .apply { tag = "header_search" }, LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)).apply { marginStart = Ui.dp(a, 6) })
+                }
                 settings = roundButton(R.drawable.ic_settings, "Réglages", current == Nav.Tab.SETTINGS) {
                     if (current != Nav.Tab.SETTINGS) Nav.openFromHeader(a, Nav.Tab.SETTINGS)
                 }

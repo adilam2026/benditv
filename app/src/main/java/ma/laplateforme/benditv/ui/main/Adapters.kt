@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.dispose
 import coil.load
 import ma.laplateforme.benditv.R
+import ma.laplateforme.benditv.ui.common.CatRows
 import ma.laplateforme.benditv.data.source.ChannelFilter
 import ma.laplateforme.benditv.ui.common.Focus
 import ma.laplateforme.benditv.ui.common.Hero
@@ -67,6 +68,16 @@ class CategoryAdapter(
         val countBadge: TextView = v.findViewById(R.id.countBadge)
     }
 
+    class RowVH(val h: CatRows.Holder) : RecyclerView.ViewHolder(h.wrap)
+
+    /** Réorganisation des bouquets favoris (TV) : bouquet déplacé, ou null hors réorganisation. */
+    var reorderKey: String? = null
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { if (field != v) { field = v; notifyDataSetChanged() } }
+    var reordering = false
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { if (field != v) { field = v; notifyDataSetChanged() } }
+
     class CardVH(v: View, val section: TextView, val row: FrameLayout, val motif: TextView, val title: TextView,
                  val count: TextView, val subtitle: TextView, val pin: ImageView) : RecyclerView.ViewHolder(v)
 
@@ -105,7 +116,7 @@ class CategoryAdapter(
             } else false
         }
         row.setOnFocusChangeListener { _, has ->
-            Focus.scale(row, has, 1.03f)
+            if (h !is RowVH) Focus.scale(row, has, 1.03f)
             val p = h.bindingAdapterPosition
             if (has && p != RecyclerView.NO_POSITION) onFocus(p, items[p])
         }
@@ -113,8 +124,8 @@ class CategoryAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         if (viewType == TYPE_LIST) {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_category, parent, false)
-            return VH(v).also { wire(it, it.row) }
+            val h = CatRows.create(parent.context)
+            return RowVH(h).also { wire(it, h.row) }
         }
         val c = parent.context
         val tv = Device.isTv(c)
@@ -221,6 +232,17 @@ class CategoryAdapter(
             holder.pin.visibility = if (c.pinned) View.VISIBLE else View.GONE
             holder.row.isSelected = position == selected
             holder.row.contentDescription = c.title + (if (c.pinned) ", épinglé" else "") + ", " + countText
+            return
+        }
+        if (holder is RowVH) {
+            val key = c.filter.encode()
+            val mode = when {
+                !reordering || c.zone != CatRows.PINNED -> CatRows.NONE
+                key == reorderKey -> CatRows.MOVING
+                else -> CatRows.GRIP
+            }
+            CatRows.bind(holder.h, c.title, c.count, c.icon, c.zone, c.heads, position == selected && !reordering, mode)
+            holder.h.row.tag = "live_cat_$position"
             return
         }
         val h = holder as VH

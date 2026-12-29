@@ -77,6 +77,12 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     private var textJob: Job? = null
     private var folders: List<String> = emptyList()
     private var catRows: List<ma.laplateforme.benditv.data.db.GroupRow> = emptyList()
+    /** Catégories épinglées sur cet appareil pour cette playlist et cette rubrique, dans l'ordre choisi. */
+    private var vodPins: List<String> = emptyList()
+    // Réorganisation des catégories épinglées à la télécommande : ▲▼ déplace, OK valide, RETOUR annule.
+    private var reorder: MutableList<String>? = null
+    private var reorderMoving: String? = null
+    private var reorderHint: View? = null
     /** Mode Simplifié (maquettes validées le 27/12) : catégories à gauche, liste à droite, rien d'autre. */
     private var simple = false
     private var header: ma.laplateforme.benditv.ui.common.Header? = null
@@ -255,7 +261,12 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         header = Nav.setContent(this, shown, tab, compactRail = isTv && !simple)
         if (!isTv) {
             val sheet = CategorySheet(this, shown as android.widget.FrameLayout, "vod_${kind}_${if (simple) "s" else "a"}",
-                onPick = { item -> pickFromSheet(item) })
+                onPick = { item -> pickFromSheet(item) },
+                onLongPress = { item -> if (item.key.startsWith("cat:")) showCategoryOptions(item.key.substring(4)) },
+                pinTitle = "Catégories épinglées",
+                serverTitle = "Toutes les catégories du serveur",
+                emptyPin = "Aucune catégorie épinglée. Appui long sur une catégorie pour l\u2019épingler.",
+                onReorder = { keys -> reorderFromSheet(keys) })
             catSheet = sheet
             sheet.follow(grid)
             sheet.setFabVisible(false)
@@ -611,9 +622,119 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         if (!simple) buildActive()
     }
 
-    private fun setFolders(cats: List<ma.laplateforme.benditv.data.db.GroupRow>) {
+    private suspend fun setFolders(cats: List<ma.laplateforme.benditv.data.db.GroupRow>) {
         catRows = cats
         folders = cats.map { it.title }
+        vodPins = src?.let { app.catalog.pinnedVod(it.id, kind) } ?: emptyList()
+    }
+
+    // ------------------------------------------------------------------ Catégories épinglées (cet appareil)
+
+    private fun pinnedShown(): List<String> {
+        val names = catRows.mapTo(HashSet()) { it.title }
+        return (reorder ?: vodPins).filter { it in names }
+    }
+
+    private fun rebuildCategories() { if (isTv) buildTvCategories() else buildPhoneCategories() }
+
+    private fun showCategoryOptions(title: String) {
+        val s = src ?: return
+        val pinned = title in vodPins
+        val where = if (isTv) "cette TV" else "ce téléphone"
+        val b = Sheet.build(this, title)
+        b.body.addView(Sheet.option(this,
+            if (pinned) "Retirer des catégories épinglées" else "Épingler cette catégorie",
+            if (pinned) "Elle reste dans « Toutes les catégories du serveur »" else "En tête du menu des $many, sur $where uniquement", pinned) {
+            b.dialog.dismiss()
+            lifecycleScope.launch {
+                val on = app.catalog.toggleVodPin(s.id, kind, title)
+                vodPins = app.catalog.pinnedVod(s.id, kind)
+                rebuildCategories()
+                Toast.makeText(this@VodActivity, if (on) "« $title » épinglée" else "« $title » retirée des catégories épinglées", Toast.LENGTH_SHORT).show()
+            }
+        })
+        if (pinned && isTv && pinnedShown().size > 1) {
+            b.body.addView(Sheet.option(this, "Réorganiser les catégories épinglées", "▲▼ pour déplacer, OK pour valider, RETOUR pour annuler", false) {
+                b.dialog.dismiss()
+                startReorder(title)
+            })
+        }
+        b.dialog.show()
+    }
+
+    private fun startReorder(title: String) {
+        val shown = pinnedShown()
+        if (title !in shown || shown.size < 2) return
+        pendingPick?.cancel()
+        reorder = shown.toMutableList()
+        reorderMoving = title
+        catAdapter?.reorderKey = "cat:$title"
+        buildTvCategories()
+        showReorderHint(true)
+        focusReorderRow()
+    }
+
+    private fun moveReorder(delta: Int) {
+        val l = reorder ?: return
+        val i = l.indexOf(reorderMoving ?: return)
+        val j = i + delta
+        if (i < 0 || j !in l.indices) return
+        java.util.Collections.swap(l, i, j)
+        buildTvCategories()
+        focusReorderRow()
+    }
+
+    private fun endReorder(save: Boolean) {
+        val l = reorder ?: return
+        val moving = reorderMoving
+        reorder = null
+        reorderMoving = null
+        catAdapter?.reorderKey = null
+        showReorderHint(false)
+        val s = src
+        lifecycleScope.launch {
+            if (save && s != null) {
+                app.catalog.reorderVodPins(s.id, kind, l + vodPins.filter { it !in l })
+                Toast.makeText(this@VodActivity, "Ordre enregistré sur cette TV", Toast.LENGTH_SHORT).show()
+            }
+            if (s != null) vodPins = app.catalog.pinnedVod(s.id, kind)
+            buildTvCategories()
+            val list = catList ?: return@launch
+            val idx = catAdapter?.items?.indexOfFirst { it.key == "cat:$moving" } ?: -1
+            if (idx >= 0) { list.scrollToPosition(idx); list.post { catAdapter?.rowAt(list, idx)?.requestFocus() } }
+        }
+    }
+
+    private fun focusReorderRow() {
+        val list = catList ?: return
+        val ad = catAdapter ?: return
+        val idx = ad.items.indexOfFirst { it.key == "cat:$reorderMoving" }
+        if (idx < 0) return
+        list.scrollToPosition(idx)
+        list.post { ad.rowAt(list, idx)?.requestFocus() }
+    }
+
+    private fun showReorderHint(show: Boolean) {
+        val root = findViewById<android.widget.FrameLayout>(android.R.id.content)
+        reorderHint?.let { root.removeView(it) }
+        reorderHint = null
+        if (!show) return
+        val c = this
+        val hint = TextView(c).apply {
+            text = "▲▼  Déplacer      OK  Valider      RETOUR  Annuler\nL\u2019ordre est enregistré sur cette TV uniquement."
+            setTextColor(Ui.color(c, R.color.text))
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(c, 24), Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF20D1722.toInt()); cornerRadius = Ui.dpf(c, 16f); setStroke(Ui.dp(c, 1), Ui.color(c, R.color.line))
+            }
+            elevation = Ui.dpf(c, 12f)
+            tag = "vod_reorder_hint"
+        }
+        root.addView(hint, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = Ui.dp(c, 28) })
+        reorderHint = hint
     }
 
     private fun simpleContent(gap: Int): View {
@@ -655,6 +776,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val ad = SimpleCategoryAdapter(
             onPick = { p, item -> pickFromColumn(p, item, enterGrid = true) },
             onFocus = { p, item -> followFocus(p, item) },
+            onLongPress = { _, item -> item.category?.let { showCategoryOptions(it) } },
         )
         catAdapter = ad
         val list = RecyclerView(c).apply {
@@ -667,6 +789,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             tag = "simple_categories"
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            addItemDecoration(ma.laplateforme.benditv.ui.common.CatRows.PinBox(c))
         }
         catList = list
         val search = EditText(c).apply {
@@ -770,21 +893,42 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         else -> allLabel()
     }
 
-    /** Colonne des catégories : intelligentes (cachées si vides) puis toutes celles du serveur, dans son ordre. */
+    /**
+     * Colonne des catégories en trois sections (maquettes du 29/12) : Raccourcis (intelligentes, cachées
+     * si vides), Catégories épinglées de cette TV dans l'ordre choisi, puis toutes celles du serveur.
+     */
     private fun buildTvCategories() {
         val ad = catAdapter ?: return
         val filter = Text.norm(catSearch?.text?.toString().orEmpty())
         val list = ArrayList<SimpleCategoryAdapter.Item>()
+        val Z = ma.laplateforme.benditv.ui.common.CatRows
         if (filter.isEmpty()) {
-            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid)
-            for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_restart)) {
+            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid, zone = Z.SHORTCUT,
+                heads = listOf(Z.Head("Raccourcis", R.drawable.ic_bolt, Z.SHORTCUT, sep = false)))
+            for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_history)) {
                 val n = smartCounts[k] ?: 0
-                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon)
+                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon, zone = Z.SHORTCUT)
             }
-            if (catRows.isNotEmpty()) list[list.size - 1] = list.last().copy(lastSmart = true)
         }
-        for (g in catRows) {
-            if (filter.isEmpty() || Text.norm(g.title).contains(filter)) list += SimpleCategoryAdapter.Item(g.title, "cat:${g.title}", g.count)
+        val counts = catRows.associate { it.title to it.count }
+        val pins = pinnedShown().filter { filter.isEmpty() || Text.norm(it).contains(filter) }
+        val pinSet = pins.toHashSet()
+        val pinHead = Z.Head("Catégories épinglées", R.drawable.ic_pin, Z.PINNED,
+            end = if (pins.size > 1 && filter.isEmpty()) "Réorganiser" else null, sep = filter.isEmpty())
+        pins.forEachIndexed { i, t ->
+            list += SimpleCategoryAdapter.Item(t, "cat:$t", counts[t] ?: 0, zone = Z.PINNED, heads = if (i == 0) listOf(pinHead) else emptyList())
+        }
+        val server = catRows.filter { it.title !in pinSet && (filter.isEmpty() || Text.norm(it.title).contains(filter)) }
+        val serverHead = Z.Head(if (filter.isEmpty()) "Toutes les catégories du serveur" else "Catégories trouvées", R.drawable.ic_layers, Z.SERVER,
+            end = Text.thousands(if (filter.isEmpty()) catRows.size else server.size), sep = filter.isEmpty() || pins.isNotEmpty())
+        val emptyNote = "Aucune catégorie épinglée. Restez appuyé sur OK sur une catégorie pour l\u2019épingler."
+        server.forEachIndexed { i, g ->
+            val heads = when {
+                i > 0 -> emptyList()
+                pins.isEmpty() && filter.isEmpty() -> listOf(pinHead.copy(note = emptyNote, end = null), serverHead)
+                else -> listOf(serverHead)
+            }
+            list += SimpleCategoryAdapter.Item(g.title, "cat:${g.title}", g.count, heads = heads)
         }
         val sel = list.indexOfFirst { it.key == selKey }
         if (list != ad.items) ad.submit(list, sel) else if (ad.selected != sel) ad.select(sel)
@@ -868,6 +1012,24 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (reorder != null) {
+            val handled = when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_MENU -> true
+                else -> false
+            }
+            val vertical = e.keyCode == KeyEvent.KEYCODE_DPAD_UP || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+            if (handled && e.action == KeyEvent.ACTION_DOWN && (e.repeatCount == 0 || vertical)) {
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> moveReorder(-1)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> moveReorder(1)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> endReorder(true)
+                    KeyEvent.KEYCODE_BACK -> endReorder(false)
+                }
+            }
+            if (handled) return true
+        }
         if (isTv && e.action == KeyEvent.ACTION_DOWN) {
             val f = currentFocus
             val list = catList
@@ -972,11 +1134,26 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             val n = smartCounts[k] ?: 0
             if (n > 0 || selKey == k) list += CategorySheet.Item(k, titleOf(k), n, icon, smart = true)
         }
-        catRows.forEachIndexed { i, g ->
-            list += CategorySheet.Item("cat:${g.title}", g.title, g.count, section = if (i == 0) "Catégories du serveur" else null)
+        val counts = catRows.associate { it.title to it.count }
+        val pins = pinnedShown()
+        val pinSet = pins.toHashSet()
+        for (t in pins) list += CategorySheet.Item("cat:$t", t, counts[t] ?: 0, pinned = true, zone = CategorySheet.PINNED)
+        for (g in catRows) {
+            if (g.title !in pinSet) list += CategorySheet.Item("cat:${g.title}", g.title, g.count, zone = CategorySheet.SERVER)
         }
         sheet.setItems(list, selKey)
         sheet.setFabVisible(src != null && total > 0)
+    }
+
+    private fun reorderFromSheet(keys: List<String>) {
+        val s = src ?: return
+        val order = keys.filter { it.startsWith("cat:") }.map { it.substring(4) }
+        lifecycleScope.launch {
+            app.catalog.reorderVodPins(s.id, kind, order + vodPins.filter { it !in order })
+            vodPins = app.catalog.pinnedVod(s.id, kind)
+            buildPhoneCategories()
+            Toast.makeText(this@VodActivity, "Ordre enregistré sur ce téléphone", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun phoneQueryFor(key: String) = queryFor(key).copy(text = query.text)

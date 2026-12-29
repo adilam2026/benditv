@@ -1,33 +1,37 @@
 package ma.laplateforme.benditv.ui.vod
 
-import android.content.res.ColorStateList
-import android.text.TextUtils
-import android.util.TypedValue
-import android.view.Gravity
+import android.annotation.SuppressLint
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
-import ma.laplateforme.benditv.R
-import ma.laplateforme.benditv.ui.common.Ui
+import ma.laplateforme.benditv.ui.common.CatRows
 
 /**
- * Colonne des catégories Films / Séries sur TV, en mode Avancé comme en mode Simplifié
- * (maquettes validées le 28/12) : catégories intelligentes en tête (avec icône), puis toutes les
- * catégories réelles du serveur dans son ordre, chacune avec son nombre. Nom sur une ligne terminé
- * par « … », arabe et noms longs gérés. Focus = pastille rouge ; catégorie ouverte = barre rouge.
+ * Colonne des catégories Films / Séries sur TV, en mode Avancé comme en mode Simplifié.
+ * Maquettes validées le 29/12 : trois sections — Raccourcis (catégories intelligentes avec icône),
+ * Catégories épinglées de cette TV (fond teinté, ordre libre), puis toutes les catégories du serveur
+ * dans son ordre, chacune avec son nombre. Catégorie ouverte en rouge, focus en contour blanc.
  */
 class SimpleCategoryAdapter(
     private val onPick: (Int, Item) -> Unit,
     private val onFocus: ((Int, Item) -> Unit)? = null,
+    /** Appui long sur OK ou touche MENU : épingler, retirer, réorganiser. */
+    private val onLongPress: ((Int, Item) -> Unit)? = null,
 ) : RecyclerView.Adapter<SimpleCategoryAdapter.VH>() {
 
     /** [key] : « all », « fav », « new », « resume », « watched » ou « cat:<nom du serveur> ». */
-    data class Item(val title: String, val key: String, val count: Int, val icon: Int = 0, val lastSmart: Boolean = false) {
+    data class Item(
+        val title: String,
+        val key: String,
+        val count: Int,
+        val icon: Int = 0,
+        val lastSmart: Boolean = false,
+        val zone: Int = CatRows.SERVER,
+        val heads: List<CatRows.Head> = emptyList(),
+    ) {
         val category: String? get() = if (key.startsWith("cat:")) key.substring(4) else null
+        val pinned: Boolean get() = zone == CatRows.PINNED
     }
 
     var items: List<Item> = emptyList()
@@ -35,6 +39,12 @@ class SimpleCategoryAdapter(
     var selected = 0
         private set
 
+    /** Réorganisation des catégories épinglées : clé de la catégorie déplacée, null sinon. */
+    var reorderKey: String? = null
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { if (field != v) { field = v; notifyDataSetChanged() } }
+
+    @SuppressLint("NotifyDataSetChanged")
     fun submit(list: List<Item>, sel: Int) {
         items = list
         selected = if (sel < 0 || list.isEmpty()) -1 else sel.coerceIn(0, list.size - 1)
@@ -49,72 +59,31 @@ class SimpleCategoryAdapter(
         if (p >= 0) notifyItemChanged(p)
     }
 
-    class VH(val row: LinearLayout, val icon: ImageView, val title: TextView, val count: TextView, val line: View, wrap: View) : RecyclerView.ViewHolder(wrap)
+    class VH(val h: CatRows.Holder) : RecyclerView.ViewHolder(h.wrap) {
+        val row: View get() = h.row
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val c = parent.context
-        val onRed = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), Ui.color(c, R.color.text)),
-        )
-        val dim = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-            intArrayOf(0xFFFFFFFF.toInt(), Ui.color(c, R.color.text_dim)),
-        )
-        val icon = ImageView(c).apply {
-            imageTintList = dim
-            isDuplicateParentStateEnabled = true
-        }
-        val title = TextView(c).apply {
-            setTextColor(onRed)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            textDirection = TextView.TEXT_DIRECTION_ANY_RTL
-            textAlignment = TextView.TEXT_ALIGNMENT_VIEW_START
-            isDuplicateParentStateEnabled = true
-        }
-        val count = TextView(c).apply {
-            setTextColor(dim)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            maxLines = 1
-            fontFeatureSettings = "tnum"
-            isDuplicateParentStateEnabled = true
-        }
-        val row = LinearLayout(c).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(c, R.drawable.bg_vod_cat)
-            isFocusable = true
-            isClickable = true
-            minimumHeight = Ui.dp(c, 38)
-            setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 10), Ui.dp(c, 4))
-            addView(icon, LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18)).apply { marginEnd = Ui.dp(c, 10) })
-            addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = Ui.dp(c, 8)
-            })
-        }
-        // Séparateur fin sous la dernière catégorie intelligente (avant les catégories du serveur).
-        val line = View(c).apply { setBackgroundColor(0x1FFFFFFF) }
-        val wrap = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                topMargin = Ui.dp(c, 6); bottomMargin = Ui.dp(c, 6); marginStart = Ui.dp(c, 10); marginEnd = Ui.dp(c, 10)
-            })
-            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(c, 2)
-            }
-        }
-        val h = VH(row, icon, title, count, line, wrap)
-        row.setOnClickListener {
+        val h = VH(CatRows.create(parent.context))
+        h.row.setOnClickListener {
             val p = h.bindingAdapterPosition
-            if (p != RecyclerView.NO_POSITION) { select(p); onPick(p, items[p]) }
+            if (p != RecyclerView.NO_POSITION && reorderKey == null) { select(p); onPick(p, items[p]) }
         }
-        row.setOnFocusChangeListener { _, has ->
+        h.row.setOnLongClickListener {
             val p = h.bindingAdapterPosition
-            if (has && p != RecyclerView.NO_POSITION) onFocus?.invoke(p, items[p])
+            if (p != RecyclerView.NO_POSITION && reorderKey == null) onLongPress?.invoke(p, items[p])
+            onLongPress != null
+        }
+        h.row.setOnKeyListener { _, code, e ->
+            if (code == KeyEvent.KEYCODE_MENU && e.action == KeyEvent.ACTION_UP && reorderKey == null) {
+                val p = h.bindingAdapterPosition
+                if (p != RecyclerView.NO_POSITION) onLongPress?.invoke(p, items[p])
+                onLongPress != null
+            } else false
+        }
+        h.row.setOnFocusChangeListener { _, has ->
+            val p = h.bindingAdapterPosition
+            if (has && p != RecyclerView.NO_POSITION && reorderKey == null) onFocus?.invoke(p, items[p])
         }
         return h
     }
@@ -123,15 +92,14 @@ class SimpleCategoryAdapter(
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val it = items[position]
-        h.title.text = it.title
-        h.count.text = if (it.count > 0) it.count.toString() else ""
-        if (it.icon != 0) { h.icon.setImageResource(it.icon); h.icon.visibility = View.VISIBLE } else h.icon.visibility = View.GONE
-        h.line.visibility = if (it.lastSmart) View.VISIBLE else View.GONE
-        val on = position == selected
-        h.row.isSelected = on
+        val moving = reorderKey
+        val mode = when {
+            moving == null || it.zone != CatRows.PINNED -> CatRows.NONE
+            it.key == moving -> CatRows.MOVING
+            else -> CatRows.GRIP
+        }
+        CatRows.bind(h.h, it.title, it.count, it.icon, it.zone, it.heads, position == selected && moving == null, mode)
         h.row.tag = "simple_cat_$position"
-        h.title.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-        h.row.contentDescription = it.title + (if (it.count > 0) ", ${it.count}" else "") + if (on) ", catégorie ouverte" else ""
     }
 
     /** Ligne focusable de la position [p] si elle est affichée. */

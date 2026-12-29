@@ -83,6 +83,10 @@ interface ChannelDao {
     @Query("SELECT $ROW_COLUMNS FROM channels c WHERE c.sourceId = :s AND c.generation = :g AND c.groupTitle = :group ORDER BY c.sortIndex")
     suspend fun inGroup(s: Long, g: Int, group: String): List<ChannelRow>
 
+    /** Premières chaînes d'un bouquet qui ont un logo (mosaïque de l'accueil, aucun téléchargement en plus). */
+    @Query("SELECT $ROW_COLUMNS FROM channels c WHERE c.sourceId = :s AND c.generation = :g AND c.groupTitle = :group AND c.logo IS NOT NULL AND c.logo != '' ORDER BY c.sortIndex LIMIT :limit")
+    suspend fun withLogo(s: Long, g: Int, group: String, limit: Int): List<ChannelRow>
+
     @Query("SELECT $ROW_COLUMNS FROM channels c WHERE c.sourceId = :s AND c.generation = :g AND c.nameNorm LIKE '%' || :q || '%' ORDER BY c.sortIndex LIMIT 500")
     suspend fun search(s: Long, g: Int, q: String): List<ChannelRow>
 
@@ -375,6 +379,10 @@ interface PinnedDao {
 
     @Query("DELETE FROM pinned_groups WHERE profileId = :p")
     suspend fun deleteProfile(p: Long)
+
+    /** Nouvel ordre d'un épinglage : pinnedAt sert de rang (aucun changement de schéma). */
+    @Query("UPDATE pinned_groups SET pinnedAt = :at WHERE profileId = :p AND sourceId = :s AND groupTitle = :g")
+    suspend fun setOrder(p: Long, s: Long, g: String, at: Long)
 }
 
 /** Premières apparitions (nouveautés fiables) et écarts entre deux imports. */
