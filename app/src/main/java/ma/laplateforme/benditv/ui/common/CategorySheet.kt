@@ -227,8 +227,8 @@ class CategorySheet(
             setPadding(0, 0, 0, dp(24))
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        list.addItemDecoration(pinBox)
-        dragHelper.attachToRecyclerView(list)
+        // Fond teinté des épinglés et glisser-déposer : déclarés plus bas, branchés une fois le panneau construit.
+        list.post { list.addItemDecoration(pinBox); dragHelper.attachToRecyclerView(list) }
         // Défilement rapide : réglette à droite, bulle avec la lettre de la catégorie (plein écran, longues listes).
         thumb = View(c).apply { background = GradientDrawable().apply { setColor(pal.ink2); cornerRadius = Ui.dpf(c, 3f) } }
         bubble = TextView(c).apply {

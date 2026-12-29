@@ -34,6 +34,7 @@ import ma.laplateforme.benditv.data.source.VodRepository.Smart
 import ma.laplateforme.benditv.util.Text
 import ma.laplateforme.benditv.ui.common.Card
 import ma.laplateforme.benditv.ui.common.CardAdapter
+import ma.laplateforme.benditv.ui.common.CatRows
 import ma.laplateforme.benditv.ui.common.CategorySheet
 import ma.laplateforme.benditv.ui.common.Fmt
 import ma.laplateforme.benditv.ui.common.Nav
@@ -789,7 +790,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             tag = "simple_categories"
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            addItemDecoration(ma.laplateforme.benditv.ui.common.CatRows.PinBox(c))
+            addItemDecoration(CatRows.PinBox(c))
         }
         catList = list
         val search = EditText(c).apply {
@@ -901,25 +902,24 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val ad = catAdapter ?: return
         val filter = Text.norm(catSearch?.text?.toString().orEmpty())
         val list = ArrayList<SimpleCategoryAdapter.Item>()
-        val Z = ma.laplateforme.benditv.ui.common.CatRows
         if (filter.isEmpty()) {
-            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid, zone = Z.SHORTCUT,
-                heads = listOf(Z.Head("Raccourcis", R.drawable.ic_bolt, Z.SHORTCUT, sep = false)))
+            list += SimpleCategoryAdapter.Item(titleOf("all"), "all", total, R.drawable.ic_view_grid, zone = CatRows.SHORTCUT,
+                heads = listOf(CatRows.Head("Raccourcis", R.drawable.ic_bolt, CatRows.SHORTCUT, sep = false)))
             for ((k, icon) in listOf("fav" to R.drawable.ic_heart, "new" to R.drawable.ic_star, "resume" to R.drawable.ic_play, "watched" to R.drawable.ic_history)) {
                 val n = smartCounts[k] ?: 0
-                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon, zone = Z.SHORTCUT)
+                if (n > 0 || selKey == k) list += SimpleCategoryAdapter.Item(titleOf(k), k, n, icon, zone = CatRows.SHORTCUT)
             }
         }
         val counts = catRows.associate { it.title to it.count }
         val pins = pinnedShown().filter { filter.isEmpty() || Text.norm(it).contains(filter) }
         val pinSet = pins.toHashSet()
-        val pinHead = Z.Head("Catégories épinglées", R.drawable.ic_pin, Z.PINNED,
+        val pinHead = CatRows.Head("Catégories épinglées", R.drawable.ic_pin, CatRows.PINNED,
             end = if (pins.size > 1 && filter.isEmpty()) "Réorganiser" else null, sep = filter.isEmpty())
         pins.forEachIndexed { i, t ->
-            list += SimpleCategoryAdapter.Item(t, "cat:$t", counts[t] ?: 0, zone = Z.PINNED, heads = if (i == 0) listOf(pinHead) else emptyList())
+            list += SimpleCategoryAdapter.Item(t, "cat:$t", counts[t] ?: 0, zone = CatRows.PINNED, heads = if (i == 0) listOf(pinHead) else emptyList())
         }
         val server = catRows.filter { it.title !in pinSet && (filter.isEmpty() || Text.norm(it.title).contains(filter)) }
-        val serverHead = Z.Head(if (filter.isEmpty()) "Toutes les catégories du serveur" else "Catégories trouvées", R.drawable.ic_layers, Z.SERVER,
+        val serverHead = CatRows.Head(if (filter.isEmpty()) "Toutes les catégories du serveur" else "Catégories trouvées", R.drawable.ic_layers, CatRows.SERVER,
             end = Text.thousands(if (filter.isEmpty()) catRows.size else server.size), sep = filter.isEmpty() || pins.isNotEmpty())
         val emptyNote = "Aucune catégorie épinglée. Restez appuyé sur OK sur une catégorie pour l\u2019épingler."
         server.forEachIndexed { i, g ->
