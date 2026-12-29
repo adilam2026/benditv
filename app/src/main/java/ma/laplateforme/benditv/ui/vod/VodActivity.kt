@@ -558,10 +558,21 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
         val l = object : RecyclerView.OnScrollListener() {
             override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
                 if (SystemClock.uptimeMillis() > until) return
-                Log.i("TVP-PERF", "téléphone trace : défilement dy=$dy, première ${lm.findFirstVisibleItemPosition()}, ${gridAdapter.itemCount} titres : ${stack(10)}")
+                val c0 = grid.getChildAt(0)
+                val p = grid.parent as? View
+                Log.i("TVP-PERF", "téléphone trace : dy=$dy, première ${lm.findFirstVisibleItemPosition()}, enfant0 n°${c0?.let { grid.getChildAdapterPosition(it) }} haut ${c0?.top} h ${c0?.height}, ${grid.childCount} vues, grille y=${grid.top} h=${grid.height} pad=${grid.paddingTop}/${grid.paddingBottom}, parent h=${p?.height}, focus ${currentFocus?.javaClass?.simpleName}, glisse ${grid.scrollState}")
             }
         }
         grid.addOnScrollListener(l)
+        val root = window.decorView
+        val req = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            if (SystemClock.uptimeMillis() < until) {
+                val f = currentFocus
+                Log.i("TVP-PERF", "téléphone trace : mise en page globale, focus ${f?.javaClass?.simpleName} ${f?.let { runCatching { resources.getResourceEntryName(it.id) }.getOrNull() }}")
+            }
+        }
+        root.viewTreeObserver.addOnGlobalLayoutListener(req)
+        grid.postDelayed({ root.viewTreeObserver.removeOnGlobalLayoutListener(req) }, (until - SystemClock.uptimeMillis()).coerceAtLeast(0))
         grid.postDelayed({ grid.removeOnScrollListener(l); gridAdapter.unregisterAdapterDataObserver(obs) }, (until - SystemClock.uptimeMillis()).coerceAtLeast(0))
     }
 
