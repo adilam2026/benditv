@@ -103,7 +103,8 @@ class PhoneCatTest {
         s!!
     }
 
-    private fun fab(a: Activity): View = main { a.findViewById<View>(R.id.categoryFab) }
+    /** À appeler sur le fil principal (dans main { }). */
+    private fun fab(a: Activity): View = a.findViewById(R.id.categoryFab)
     private fun catName(a: Activity): String = main { a.findViewById<TextView?>(R.id.categoryName)?.text?.toString() ?: "" }
     private fun cover(s: CategorySheet) = main { s.testCover() }
 
