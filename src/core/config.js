@@ -1,5 +1,5 @@
 // Constantes de construction (remplacées par tools/build.mjs).
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.3.0';
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.4.0';
 export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
 export const PORTAL_BASE = 'https://tvplayerone.laplateforme.ma';
 // Le portail commun n'est pas encore en ligne : l'association à distance reste désactivée tant que

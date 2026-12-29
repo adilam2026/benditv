@@ -104,7 +104,7 @@ export class VirtualGrid {
     this.inner = document.createElement('div'); this.inner.className = 'vgrid-in'; this.el.appendChild(this.inner);
     // Marge intérieure : le contour de focus n'est jamais rogné par le bord de la colonne.
     if (this.o.pad) this.el.style.padding = this.o.pad + 'px';
-    this.items = []; this.sel = 0; this.top = 0; this.pool = {}; this.el.addEventListener('wheel', (e) => { e.preventDefault(); this.scrollBy(e.deltaY > 0 ? 3 : -3); }, { passive: false });
+    this.items = []; this.sel = 0; this.top = 0; this.pool = {}; this.gi = -1; this.gx = 0; this.sepAt = -1; this.sepH = 0; this.el.addEventListener('wheel', (e) => { e.preventDefault(); this.scrollBy(e.deltaY > 0 ? 3 : -3); }, { passive: false });
   }
   setItems(items, keepSel) {
     const prevKey = keepSel && this.items[this.sel] && this.o.key ? this.o.key(this.items[this.sel]) : null;
@@ -112,17 +112,44 @@ export class VirtualGrid {
     if (prevKey != null) { const i = this.items.findIndex((x) => this.o.key(x) === prevKey); this.sel = i >= 0 ? i : Math.min(this.sel, this.items.length - 1); } else if (!keepSel) { this.sel = 0; this.top = 0; }
     if (this.sel < 0) this.sel = 0;
     const had = !!(nav.cur && this.el.contains(nav.cur)); // le focus était ici : il y reste, sur le même élément
-    Object.keys(this.pool).forEach((k) => { this.pool[k].remove(); }); this.pool = {};
+    Object.keys(this.pool).forEach((k) => { this.pool[k].remove(); }); this.pool = {}; this.gi = -1; this.gx = 0;
     this.layout(); this.render();
     if (had) { if (nav.cur && !document.body.contains(nav.cur)) nav.cur = null; this.focusSel(); }
   }
   rowsVisible() { const h = (this.el.clientHeight ? this.el.clientHeight - 2 * (this.o.pad || 0) : 0) || this.o.height || 400; return Math.max(1, Math.floor((h + this.o.gap) / (this.o.rowH + this.o.gap))); }
-  layout() { const rows = Math.ceil(this.items.length / this.o.cols); this.inner.style.height = Math.max(0, rows * (this.o.rowH + this.o.gap) - this.o.gap) + 'px'; }
+  /** Position verticale d'un élément : séparateur fin (opts.sepAt, opts.sepH) et ligne agrandie au focus (opts.grow). */
+  posOf(i) { const r = Math.floor(i / this.o.cols); return r * (this.o.rowH + this.o.gap) + (this.sepAt >= 0 && i >= this.sepAt ? this.sepH : 0) + (this.gi >= 0 && i > this.gi ? this.gx : 0); }
+  layout() {
+    if (this.sepAt >= 0 && this.sepAt < this.items.length) { if (!this.sepEl) { this.sepEl = document.createElement('div'); this.sepEl.className = 'vsep'; } if (!this.sepEl.parentNode) this.inner.appendChild(this.sepEl); this.sepEl.style.top = Math.round(this.posOf(this.sepAt) - (this.sepH + this.o.gap) / 2 - 0.5) + 'px'; } else if (this.sepEl && this.sepEl.parentNode) this.sepEl.remove();
+    const rows = Math.ceil(this.items.length / this.o.cols); this.inner.style.height = Math.max(0, rows * (this.o.rowH + this.o.gap) - this.o.gap + (this.sepAt >= 0 && this.sepAt < this.items.length ? this.sepH : 0) + (this.gi >= 0 ? this.gx : 0)) + 'px'; }
+  /** Séparateur fin avant l'élément i (−1 : aucun). */
+  setSep(i, h) { this.sepAt = i == null ? -1 : i; this.sepH = h || 0; }
+  /** Nom complet au focus : la ligne s'agrandit, les suivantes descendent, rien ne se chevauche. */
+  grow(i) {
+    if (!this.o.grow) return;
+    this.shrink(true);
+    const n = this.pool[i]; if (!n) return;
+    // Mesure indépendante du zoom de la scène (les moteurs des téléviseurs ne le comptent pas tous pareil) :
+    // rapport entre la hauteur mesurée à rowH et rowH, puis hauteur naturelle ramenée à la scène.
+    const k = (n.offsetHeight || this.o.rowH) / this.o.rowH;
+    n.style.height = ''; n.style.minHeight = this.o.rowH + 'px'; n.classList.add('vgrow');
+    const h = Math.ceil(n.offsetHeight / k);
+    if (h <= this.o.rowH + 1) { n.classList.remove('vgrow'); n.style.height = this.o.rowH + 'px'; this.reflow(); return; }
+    this.gi = i; this.gx = h - this.o.rowH; n.style.height = h + 'px'; this.reflow();
+    const bottom = this.posOf(i) + h + (this.o.pad || 0), view = this.el.scrollTop + this.el.clientHeight / k;
+    if (bottom > view) this.el.scrollTop += bottom - view;
+  }
+  shrink(quiet) {
+    if (this.gi < 0) return;
+    const n = this.pool[this.gi]; if (n) { n.classList.remove('vgrow'); n.style.height = this.o.rowH + 'px'; }
+    this.gi = -1; this.gx = 0; if (!quiet) this.reflow();
+  }
+  reflow() { this.layout(); Object.keys(this.pool).forEach((k) => { this.pool[k].style.top = this.posOf(+k) + 'px'; }); }
   ensureVisible() {
     const row = Math.floor(this.sel / this.o.cols), vis = this.rowsVisible();
     if (row < this.top + (this.top > 0 ? 1 : 0)) this.top = Math.max(0, row - 1);
     else if (row > this.top + vis - 2) this.top = Math.max(0, Math.min(row - vis + 2, Math.ceil(this.items.length / this.o.cols) - vis));
-    this.el.scrollTop = this.top * (this.o.rowH + this.o.gap);
+    this.el.scrollTop = this.posOf(this.top * this.o.cols);
   }
   render() {
     const { cols, rowH, gap, overscan } = this.o; const vis = this.rowsVisible();
@@ -133,10 +160,12 @@ export class VirtualGrid {
       let n = this.pool[i];
       if (!n) {
         n = this.o.render(this.items[i], i); n.classList.add('vitem'); if (!this.skips(i)) n.classList.add('f'); n.__vi = i;
-        n.style.position = 'absolute'; n.style.top = (Math.floor(i / cols) * (rowH + gap)) + 'px';
+        n.style.position = 'absolute'; n.style.top = this.posOf(i) + 'px';
         if (cols > 1) { n.style.left = 'calc(' + ((i % cols) * 100 / cols) + '% + ' + ((i % cols) * gap / cols) + 'px)'; n.style.width = 'calc(' + (100 / cols) + '% - ' + (gap * (cols - 1) / cols) + 'px)'; } else { n.style.left = '0'; n.style.right = '0'; }
         n.style.height = rowH + 'px';
-        n.__focus = () => { this.sel = n.__vi; if (this.o.onFocus) this.o.onFocus(this.items[n.__vi], n.__vi); };
+        if (i === this.gi) { n.classList.add('vgrow'); n.style.height = (rowH + this.gx) + 'px'; }
+        if (this.o.grow) n.__blur = () => { if (this.gi === n.__vi) this.shrink(); };
+        n.__focus = () => { this.sel = n.__vi; if (this.o.grow) this.grow(n.__vi); if (this.o.onFocus) this.o.onFocus(this.items[n.__vi], n.__vi); };
         n.__ok = () => { if (this.o.onOk) this.o.onOk(this.items[n.__vi], n.__vi, n); };
         if (this.o.onLong) n.__long = () => { const it = this.items[n.__vi]; if (this.o.onLong(it, n.__vi, n) === false && this.o.onOk) this.o.onOk(it, n.__vi, n); };
         this.inner.appendChild(n); this.pool[i] = n;
@@ -161,7 +190,7 @@ export class VirtualGrid {
     this.select(s, true); return true;
   }
   page(delta) { let i = Math.max(0, Math.min(this.items.length - 1, this.sel + delta * this.rowsVisible() * this.o.cols)); if (this.skips(i)) { const j = this.firstOk(i, delta > 0 ? 1 : -1); i = j < 0 ? this.firstOk(i, delta > 0 ? -1 : 1) : j; } if (i >= 0) this.select(i, true); }
-  scrollBy(rows) { this.top = Math.max(0, Math.min(this.top + rows, Math.ceil(this.items.length / this.o.cols) - this.rowsVisible())); this.el.scrollTop = this.top * (this.o.rowH + this.o.gap); this.render(); }
-  refreshItem(i) { const n = this.pool[i]; if (n) { const m = this.o.render(this.items[i], i); n.innerHTML = m.innerHTML; n.className = m.className + (this.skips(i) ? '' : ' f') + ' vitem' + (nav.cur === n ? ' focused' : ''); } }
+  scrollBy(rows) { this.top = Math.max(0, Math.min(this.top + rows, Math.ceil(this.items.length / this.o.cols) - this.rowsVisible())); this.el.scrollTop = this.posOf(this.top * this.o.cols); this.render(); }
+  refreshItem(i) { const n = this.pool[i]; if (n) { const m = this.o.render(this.items[i], i); n.innerHTML = m.innerHTML; n.className = m.className + (this.skips(i) ? '' : ' f') + ' vitem' + (i === this.gi ? ' vgrow' : '') + (nav.cur === n ? ' focused' : ''); } }
   refreshAll() { Object.keys(this.pool).forEach((k) => this.refreshItem(+k)); }
 }

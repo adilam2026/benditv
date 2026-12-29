@@ -1,7 +1,7 @@
 import { el, clear, debounce, fmtTime } from '../../core/util.js';
 import { app } from '../app.js';
 import { nav, VirtualGrid } from '../nav.js';
-import { shead, clock, gbtn, channelRow, hints, clog, emptyState, pill, progressBar } from '../components.js';
+import { shead, clock, gbtn, channelRow, hints, clog, emptyState, pill, progressBar, ptabs } from '../components.js';
 import { qualityBadges } from '../../player/diag.js';
 import { caps } from '../../player/uq.js';
 import { favorites, isFav, toggleFav, lastChannel, history } from '../../data/library.js';
@@ -10,14 +10,16 @@ import { nowNextOf, warmEpg } from '../../data/media.js';
 import { player } from '../../player/index.js';
 import { playChannel, now, stopPlayback } from '../playback.js';
 // Direct (maquette 02) : bouquets, chaînes, aperçu avec le programme en cours et le suivant.
-// Menu des bouquets en trois parties (29 décembre) : Raccourcis, Bouquets favoris épinglés sur ce téléviseur, tous les bouquets.
+// Volet gauche compact (29 décembre, après la recette) : recherche, bouquets épinglés, séparateur, autres bouquets.
+// Toutes les chaînes, Mes favoris et Vues récemment sont des onglets de l'en-tête.
 // L'aperçu et le plein écran partagent le même flux : une seule connexion au fournisseur.
 
 const PREVIEW_DELAY = 1000; // l'aperçu démarre quand le focus reste une seconde sur une chaîne
 
 export function livePane(ctx) {
   const root = el('div', { class: 'pane' });
-  root.appendChild(shead('Direct', '', ctx.full ? () => ctx.toMenu() : null));
+  const head = shead('TV en direct', '', ctx.full ? () => ctx.toMenu() : null); root.appendChild(head);
+  const tabs = ptabs('livetabs', (t) => tabOk(t)); head.insertBefore(tabs, head.__sub);
   const clk = clock([gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
   const cols = el('div', { class: 'cols live' }); root.appendChild(cols);
   const c1 = el('div', { class: 'col c-groups' });
@@ -31,8 +33,8 @@ export function livePane(ctx) {
   let groups = [], group = null, channels = [], focusedCh = null, previewT = 0, epgToken = 0;
 
   let recent = [];
-  const menu = catMenu({ kind: 'live', src, zone: 'groups', rowH: 28, gap: 2, host: cols, kbdCls: 'lv-kbd',
-    shortcuts: () => shortcuts(), server: () => groups, countOf: (g) => countOf(g), isSel: (g) => sameCat(group, g),
+  const menu = catMenu({ kind: 'live', src, zone: 'groups', rowH: 27, gap: 2, host: cols, kbdCls: 'lv-kbd',
+    server: () => groups, onTop: () => tabs.focusActive(), onMove: () => { hintZone = ''; hook(nav.cur); }, countOf: (g) => countOf(g), isSel: (g) => sameCat(group, g),
     onFocus: (g) => pickGroupSoon(g), onOpen: (g) => { pickGroup(g); chList.enter(); },
     onSearch: (on) => { root.classList.toggle('searching', on); if (on) menu.kbd.style.left = c2.offsetLeft + 'px'; }, afterClose: () => menu.toSel(group, true) });
   const gList = menu.list; c1.appendChild(menu.col);
@@ -54,14 +56,21 @@ export function livePane(ctx) {
   }
 
   const pickGroupSoon = debounce((g) => pickGroup(g), 220);
+  let smartL = [];
   function shortcuts() {
     const fav = favorites(src.id, 'live').filter((f) => cat.byKey[f.k]);
     const seen = {}; recent = [];
     history(src.id, 'live').forEach((h) => { const c = cat.byKey[h.k]; if (c && !seen[c.k]) { seen[c.k] = 1; recent.push(c); } });
-    const out = [{ id: '*', name: 'Toutes les chaînes', ic: 'tv', count: cat.live.channels.length }];
-    if (recent.length) out.push({ id: '@recent', name: 'Vues récemment', ic: 'clock', count: recent.length });
-    out.push({ id: 'fav', name: 'Mes favoris', ic: 'heart', count: fav.length });
-    return out;
+    const out = [{ id: '*', name: 'Toutes les chaînes', smart: true, count: cat.live.channels.length }];
+    out.push({ id: 'fav', name: 'Mes favoris', smart: true, count: fav.length });
+    if (recent.length) out.push({ id: '@recent', name: 'Vues récemment', smart: true, count: recent.length });
+    smartL = out; return out;
+  }
+  /** Onglets : Bouquets, puis les raccourcis avec leur nombre ; l'onglet du choix en cours est teinté. */
+  function drawTabs() { if (!cat.live) return; tabs.draw([{ id: '@cats', name: 'Bouquets' }].concat(shortcuts()), group && group.smart ? group.id : '@cats'); }
+  function tabOk(t) {
+    if (t.id === '@cats') { menu.toSel(group && !group.smart ? group : null, true); return; }
+    const g = smartL.find((x) => x.id === t.id) || t; pickGroup(g, true); if (channels.length) chList.enter();
   }
   function countOf(g) {
     if (!g.smart) return g.count;
@@ -69,16 +78,16 @@ export function livePane(ctx) {
     if (g.id === '@recent') return recent.length;
     return g.count;
   }
-  const ALL = () => menu.all().find((g) => g.smart && g.id === '*') || { id: '*', name: 'Toutes les chaînes', smart: true };
-  function pickGroup(g) {
-    if (sameCat(group, g) && channels.length) return;
-    group = g; gList.refreshAll();
+  const ALL = () => smartL.find((g) => g.id === '*') || { id: '*', name: 'Toutes les chaînes', smart: true };
+  function pickGroup(g, force) {
+    if (sameCat(group, g) && channels.length && !force) return;
+    group = g; gList.refreshAll(); drawTabs();
     channels = g.smart && g.id === 'fav' ? favorites(src.id, 'live').map((f) => cat.byKey[f.k]).filter(Boolean) : g.smart && g.id === '@recent' ? recent.slice() : cat.channelsOf(g.smart ? '*' : g.id);
     chHead.firstChild.textContent = g.name; chHead.lastChild.textContent = String(channels.length);
     chList.setItems(channels);
     if (!channels.length) { clear(info); info.appendChild(el('div', { class: 'epg glass none', text: g.smart && g.id === 'fav' ? 'Aucun favori pour le moment. Appuyez sur la touche jaune sur une chaîne pour l’ajouter.' : 'Ce bouquet est vide.' })); }
   }
-  function buildGroups() { groups = cat.live.groups; menu.redraw(true); }
+  function buildGroups() { groups = cat.live.groups; shortcuts(); menu.redraw(true); drawTabs(); }
   function focusChannel(c) {
     focusedCh = c; drawInfo(c, null);
     const tok = ++epgToken;
@@ -121,7 +130,7 @@ export function livePane(ctx) {
     player.on('error', (e) => { spin.classList.add('hidden'); drawPills(false); pvMsg.textContent = (e && e.message) || 'Lecture impossible.'; }),
     player.on('reconnecting', () => { spin.classList.remove('hidden'); }),
   ];
-  cat.on((ev) => { if (ev.type === 'refresh-done' && cat.live && root.isConnected) { buildGroups(); if (group) { const g = group; group = null; pickGroup(menu.all().find((x) => sameCat(x, g)) || ALL()); } } });
+  cat.on((ev) => { if (ev.type === 'refresh-done' && cat.live && root.isConnected) { buildGroups(); if (group) { const g = group; group = null; pickGroup(g.smart ? (smartL.find((x) => x.id === g.id) || ALL()) : (groups.find((x) => sameCat(x, g)) || ALL())); } } });
 
   let loaded = false, loading = null;
   async function load() {
@@ -136,7 +145,7 @@ export function livePane(ctx) {
     loaded = true; buildGroups(); warmEpg(src, cat.live.channels);
     // Ouverture sur le bouquet de la dernière chaîne regardée, chaîne sélectionnée.
     const last = lastChannel(src.id); const lc = last && cat.byKey[last];
-    const favG = menu.all().find((g) => g.smart && g.id === 'fav');
+    const favG = smartL.find((g) => g.id === 'fav');
     pickGroup(lc ? (groups.find((g) => g.id === lc.g) || ALL()) : (favG && countOf(favG) ? favG : ALL()));
     if (lc) { const i = channels.findIndex((c) => c.k === lc.k); if (i >= 0) chList.select(i, false); }
     menu.toSel(group, false);
@@ -160,7 +169,7 @@ export function livePane(ctx) {
     const p = app.pendingGroup; if (!p || !src || p.src !== src.id) return false;
     app.pendingGroup = null;
     if (p.menu) { // « Choisir mes bouquets » : focus sur le premier bouquet du serveur, pour épingler tout de suite.
-      const rs = menu.rows(); const i = rs.findIndex((r) => !r.h && !r.info && !r.act && !r.smart && !r.pin);
+      const rs = menu.rows(); const i = rs.findIndex((r) => !r.info && !r.pin);
       if (i < 0) return false; menu.list.select(i, true); return true;
     }
     const g = groups.find((x) => String(x.id) === String(p.id)); if (!g) return false;
@@ -169,11 +178,13 @@ export function livePane(ctx) {
   let hintZone = '';
   function setHints(zone) {
     if (zone === hintZone) return; hintZone = zone; clear(hintBar);
-    hintBar.appendChild(hints(zone === 'cats' ? [['OK', 'Ouvrir'], ['OK long', 'Épingler / retirer'], ['▶', 'Liste des chaînes'], ['back', ctx.full ? 'Retour' : 'Menu']]
-      : zone === 'kbd' ? [['OK', 'Saisir'], ['◀', 'Bouquets trouvés'], ['back', 'Fermer la recherche']]
+    hintBar.appendChild(hints(zone === 'cats' ? [['OK', 'Ouvrir'], ['OK long', 'Épingler, déplacer'], ['▶', 'Chaînes'], ['back', ctx.full ? 'Retour' : 'Menu']]
+      : zone === 'move' ? [['▲ ▼', 'Déplacer'], ['OK', 'Poser ici'], ['back', 'Annuler']]
+        : zone === 'tabs' ? [['◀ ▶', 'Onglets'], ['OK', 'Afficher'], ['▼', 'Liste']]
+          : zone === 'kbd' ? [['OK', 'Saisir'], ['◀', 'Bouquets trouvés'], ['back', 'Fermer la recherche']]
         : [['OK', 'Regarder'], ['▲ ▼', 'Chaînes'], ['Jaune', 'Favori'], ['Guide', 'Guide TV'], ['back', ctx.full ? 'Retour' : 'Menu']]));
   }
-  const hook = (n) => { if (root.contains(n)) setHints(menu.inKbd(n) ? 'kbd' : menu.has(n) ? 'cats' : 'ch'); };
+  const hook = (n) => { if (root.contains(n)) setHints(menu.moving() ? 'move' : menu.inKbd(n) ? 'kbd' : tabs.has(n) ? 'tabs' : menu.has(n) ? 'cats' : 'ch'); };
   nav.hooks.push(hook); setHints('ch');
 
   return {
@@ -186,14 +197,22 @@ export function livePane(ctx) {
     key(a, k) {
       if (!loaded) return false;
       const inCh = nav.cur && chList.el.contains(nav.cur);
+      if (tabs.has(nav.cur)) {
+        if (a === 'DOWN') { if (group && !group.smart) menu.toSel(group, true); else if (channels.length) chList.enter(); else menu.toSel(null, true); return true; }
+        if (a === 'UP') return true;
+        if (a === 'LEFT' && nav.cur === tabs.firstChild) { if (!ctx.full) ctx.toMenu(); return true; }
+        if (a === 'RIGHT' && nav.cur === tabs.lastChild) return true;
+        if (a === 'BACK') { menu.toSel(group && !group.smart ? group : null, true); return true; }
+        return false;
+      }
       if (!inCh && menu.key(a, k)) return true;
       if (menu.inKbd(nav.cur)) return false;
       if (!inCh && menu.has(nav.cur)) {
-        if (a === 'RIGHT') { const g = gList.items[gList.sel]; if (nav.cur === menu.qbox) { if (menu.searching()) nav.focus(menu.kbd.firstChild); return true; } if (g && !g.h && !g.info && !g.act) { if (menu.searching()) menu.closeSearch(true); pickGroup(g); chList.enter(); } return true; }
+        if (a === 'RIGHT') { const g = gList.items[gList.sel]; if (nav.cur === menu.qbox) { if (menu.searching()) nav.focus(menu.kbd.firstChild); return true; } if (g && !g.info) { if (menu.searching()) menu.closeSearch(true); pickGroup(g); chList.enter(); } return true; }
         if (a === 'GUIDE' || a === 'BLUE') { app.go('guide', { src, channels: channels.length ? channels : cat.channelsOf('*'), index: 0 }); return true; }
         return false;
       }
-      if (a === 'YELLOW' || (a === 'PLAY' && inCh)) { if (inCh && focusedCh) { const on = toggleFav(src.id, focusedCh); app.toast(on ? 'Ajoutée aux favoris.' : 'Retirée des favoris.', 1600); chList.refreshItem(chList.sel); gList.refreshAll(); } return true; }
+      if (a === 'YELLOW' || (a === 'PLAY' && inCh)) { if (inCh && focusedCh) { const on = toggleFav(src.id, focusedCh); app.toast(on ? 'Ajoutée aux favoris.' : 'Retirée des favoris.', 1600); chList.refreshItem(chList.sel); drawTabs(); } return true; }
       if (a === 'CH_UP' || a === 'CH_DOWN') { if (inCh) chList.page(a === 'CH_UP' ? -1 : 1); else gList.page(a === 'CH_UP' ? -1 : 1); return true; }
       if (a === 'GUIDE' || a === 'BLUE') { app.go('guide', { src, channels: channels.length ? channels : cat.channelsOf('*'), index: Math.max(0, chList.sel) }); return true; }
       if (a === 'DIGIT') { jumpDigits(k.digit); return true; }

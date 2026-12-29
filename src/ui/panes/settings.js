@@ -94,6 +94,7 @@ export function settingsPane(ctx) {
     const src = app.source; const mode = MODES.find((m) => m.id === prefs.get('mode', 'advanced'));
     if (cur === 0) {
       row({ ic: 'tv', title: 'Mode d’affichage', value: mode ? mode.title : '—', onOk: async () => { if (await requireAdmin('Changer de mode d’affichage.')) app.go('mode', { change: true }); } });
+      row({ ic: 'layers', title: 'Thème', sub: 'Sombre ou clair, pour ce téléviseur', value: prefs.get('theme', 'dark') === 'light' ? 'Clair' : 'Sombre', onOk: () => { prefs.set('theme', prefs.get('theme', 'dark') === 'light' ? 'dark' : 'light'); app.theme(); const i = Array.prototype.indexOf.call(list.children, nav.cur); build(); if (list.children[i]) nav.focus(list.children[i]); } });
       row({ ic: 'clock', title: 'Reprendre là où je m’étais arrêté', sub: 'Films et épisodes', toggle: prefs.get('autoResume', true), onOk: toggle('autoResume', true) });
       row({ ic: 'sparkle', title: 'Qualité automatique Ultra Quality', sub: 'Toujours activée, sans réglage', value: 'Toujours activée', chevron: false, onOk: () => app.go('diag') });
       row({ ic: 'pulse', title: 'Afficher le diagnostic pendant la lecture', sub: 'Petit encadré en haut à droite', toggle: prefs.get('diagOverlay', false), onOk: toggle('diagOverlay', false) });

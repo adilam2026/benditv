@@ -3,15 +3,15 @@ import { prefs } from '../../core/storage.js';
 import { app } from '../app.js';
 import { nav, VirtualGrid } from '../nav.js';
 import { icon } from '../icons.js';
-import { shead, clock, gbtn, emptyState, hints, setBg } from '../components.js';
+import { shead, clock, gbtn, emptyState, hints, setBg, ptabs } from '../components.js';
 import { favorites, history, resumeList } from '../../data/library.js';
 import { openResume } from './home.js';
 import { catMenu, sameCat } from '../catmenu.js';
 // Films et Séries (maquettes validées le 28 décembre 2026) : trois zones, de gauche à droite.
 // Avancé : menu réduit à des icônes, colonne de catégories, grille de six affiches.
 // Simplifié : pas de menu latéral, la même colonne de catégories, grille de cinq affiches.
-// Les catégories sont celles du serveur, dans son ordre et avec ses noms. Menu en trois parties (29 décembre) :
-// Raccourcis, catégories épinglées sur ce téléviseur, toutes les catégories du serveur.
+// Les catégories sont celles du serveur, dans son ordre et avec ses noms. Volet compact (29 décembre, après la recette) :
+// recherche, catégories épinglées, séparateur, autres catégories. Tous, Favoris, Reprendre et Récents sont des onglets.
 // Un seul index local par catalogue : changer de catégorie ne redemande rien au serveur.
 
 const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
@@ -29,14 +29,15 @@ export function vodPane(ctx, kind) {
   const word = kind === 'movie' ? ['film', 'films'] : ['série', 'séries'];
   const root = el('div', { class: 'pane vodx' + (simple ? ' simple' : '') });
   const head = shead(kind === 'movie' ? 'Films' : 'Séries', '', simple ? () => ctx.toMenu() : null); root.appendChild(head);
+  const tabs = ptabs('vxtabs', (t) => tabOk(t)); head.insertBefore(tabs, head.__sub); head.__sub.style.display = 'none';
   const clk = clock(simple ? [] : [gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
   const src = app.source; const cat = app.catalog(src);
   const posKey = 'vodpos:' + (src ? src.id : '-') + ':' + kind;
 
   // Colonne des catégories : recherche fixe en haut, puis la liste virtualisée en trois parties (des centaines de lignes).
   const vcol = el('div', { class: 'vx-cats' }); root.appendChild(vcol);
-  const menu = catMenu({ kind, src, zone: 'vxcats', rowH: 28, gap: 2, host: root,
-    shortcuts: () => shortcuts(), server: () => serverCats(), countOf: (c) => countOf(c), isSel: (c) => same(cur, c),
+  const menu = catMenu({ kind, src, zone: 'vxcats', rowH: 27, gap: 2, host: root,
+    server: () => serverCats(), onTop: () => tabs.focusActive(), onMove: () => { hintZone = ''; hook(nav.cur); }, countOf: (c) => countOf(c), isSel: (c) => same(cur, c),
     onFocus: (c) => pickSoon(c), onOpen: (c) => openCat(c),
     onSearch: (on) => { searching = on; root.classList.toggle('searching', on); }, afterClose: () => toCats() });
   vcol.appendChild(menu.col);
@@ -103,10 +104,20 @@ export function vodPane(ctx, kind) {
   const SC = kind === 'movie'
     ? [['@all', 'Tous les films', 'grid'], ['@resume', 'Reprendre', 'play'], ['@fav', 'Mes films favoris', 'star'], ['@new', 'Ajoutés récemment', 'plus'], ['@seen', 'Vus récemment', 'clock']]
     : [['@all', 'Toutes les séries', 'grid'], ['@resume', 'Reprendre', 'play'], ['@fav', 'Mes séries favorites', 'star'], ['@new', 'Ajoutées récemment', 'plus'], ['@seen', 'Vues récemment', 'clock']];
+  let smartL = [];
   function shortcuts() {
     Object.keys(smartCache).forEach((k) => delete smartCache[k]);
-    return SC.map((s) => ({ id: s[0], name: s[1], ic: s[2], smart: true })).filter((c) => { const l = smart(c.id); return l && l.length; });
+    smartL = SC.map((s) => ({ id: s[0], name: s[1], ic: s[2], smart: true })).filter((c) => { const l = smart(c.id); return l && (l.length || c.id === '@fav'); });
+    return smartL;
   }
+  /** Onglets de l'en-tête : Catégories, puis les raccourcis non vides avec leur nombre. */
+  function drawTabs() { tabs.draw([{ id: '@cats', name: 'Catégories' }].concat(smartL.map((c) => ({ id: c.id, name: c.name, count: (smart(c.id) || []).length }))), cur && cur.smart ? cur.id : '@cats'); }
+  function tabOk(t) {
+    if (t.id === '@cats') { menu.toSel(cur && !cur.smart ? cur : null, true); return; }
+    const c = smartL.find((x) => x.id === t.id); if (!c) return;
+    pick(c).then(() => { if (grid.items.length) grid.enter(); });
+  }
+  const findCat = (c) => (c.smart ? smartL.find((x) => x.id === c.id) : serverCats().find((x) => same(x, c)));
   function serverCats() {
     let cats = server;
     if (ix) {
@@ -116,31 +127,32 @@ export function vodPane(ctx, kind) {
     }
     return cats;
   }
-  function redraw(keep) { menu.redraw(keep); }
+  function redraw(keep) { shortcuts(); menu.redraw(keep); drawTabs(); }
 
   function drawHead() {
     const n = grid.items.length;
     gname.textContent = cur ? cur.name : '';
     gcount.textContent = cur ? ' · ' + nf(n) + ' ' + word[n > 1 ? 1 : 0] : '';
-    gorder.textContent = !cur ? '' : cur.id === '@new' || cur.id === '@resume' || cur.id === '@seen' ? 'Les plus récents d’abord' : cur.id === '@fav' ? 'Dans l’ordre d’ajout' : 'Ordre du serveur';
-    head.__sub.textContent = ix && ix.at ? 'Catalogue à jour ' + ago(ix.at) : '';
+    gorder.textContent = (!cur ? '' : cur.id === '@new' || cur.id === '@resume' || cur.id === '@seen' ? 'Les plus récents d’abord' : cur.id === '@fav' ? 'Dans l’ordre d’ajout' : 'Ordre du serveur') + (ix && ix.at ? ' · à jour ' + ago(ix.at) : '');
   }
   let hintZone = '';
   function setHints(zone) {
     if (zone === hintZone) return; hintZone = zone; clear(hintBar);
     const h = zone === 'grid' ? [['OK', cur && cur.id === '@resume' ? 'Reprendre' : 'Ouvrir la fiche'], ['CH ▲▼', 'Page'], ['back', 'Revenir à la catégorie']]
       : zone === 'kbd' ? [['OK', 'Saisir'], ['◀', 'Catégories trouvées'], ['back', 'Fermer la recherche']]
-        : [['▲▼', 'Catégories'], ['OK ▶', 'Ouvrir la grille'], ['OK long', 'Épingler'], simple ? ['back', 'Retour'] : ['◀ / ', 'Menu']];
+        : zone === 'move' ? [['▲ ▼', 'Déplacer'], ['OK', 'Poser ici'], ['back', 'Annuler']]
+          : zone === 'tabs' ? [['◀ ▶', 'Onglets'], ['OK', 'Afficher'], ['▼', 'Liste']]
+            : [['▲▼', 'Catégories'], ['OK ▶', 'Ouvrir la grille'], ['OK long', 'Épingler, déplacer'], simple ? ['back', 'Retour'] : ['◀ / ', 'Menu']];
     const hb = hints(h); if (!simple && zone === 'cats') { const k = hb.lastChild.firstChild; k.innerHTML = '◀ / ' + icon('back'); }
     hintBar.appendChild(hb);
   }
-  const hook = (n) => { if (root.contains(n)) setHints(grid.el.contains(n) ? 'grid' : kbd.contains(n) ? 'kbd' : 'cats'); };
+  const hook = (n) => { if (root.contains(n)) setHints(menu.moving() ? 'move' : grid.el.contains(n) ? 'grid' : kbd.contains(n) ? 'kbd' : tabs.has(n) ? 'tabs' : 'cats'); };
 
   function pickSoon(c) { clearTimeout(pickT); pickT = setTimeout(() => pick(c), ix || c.smart ? 200 : 450); }
   async function pick(c, keepSel) {
     clearTimeout(pickT);
     if (same(cur, c) && grid.items.length && !keepSel) return;
-    const changed = !same(cur, c); cur = c; list.refreshAll();
+    const changed = !same(cur, c); cur = c; list.refreshAll(); drawTabs();
     const tok = ++token; clear(state);
     let items = c.smart ? smart(c.id) || [] : null;
     if (!items) {
@@ -182,9 +194,9 @@ export function vodPane(ctx, kind) {
     offCat = cat.on((ev) => { if (ev.type === 'vod-index' && ev.kind === kind) { ix = cat.idx[kind]; refreshKeep(); } });
     redraw(false);
     const pos = prefs.get(posKey, null);
-    const lists = { all: menu.all() };
-    let start = pos && lists.all.find((c) => c.id === pos.cat && !!c.smart === !!pos.smart);
-    if (!start) start = lists.all.find((c) => !c.smart) || lists.all[0];
+    const lists = { all: smartL.concat(menu.all()) };
+    let start = pos && lists.all.find((c) => String(c.id) === String(pos.cat) && !!c.smart === !!pos.smart);
+    if (!start) start = menu.rows().find((c) => !c.info) || lists.all.find((c) => !c.smart) || lists.all[0];
     if (start) {
       await pick(start);
       if (pos && pos.item != null && same(start, { id: pos.cat, smart: pos.smart })) { const i = grid.items.findIndex((x) => x.id === pos.item); if (i >= 0) grid.select(i, false); }
@@ -197,7 +209,7 @@ export function vodPane(ctx, kind) {
     if (searching) return;
     const inList = nav.cur && list.el.contains(nav.cur);
     redraw(true);
-    if (cur) { const again = menu.all().find((c) => same(c, cur)); if (again) pick(again, true); }
+    if (cur) { const again = findCat(cur); if (again) pick(again, true); }
     if (inList) list.focusSel();
     drawHead();
   }
@@ -210,7 +222,7 @@ export function vodPane(ctx, kind) {
       const ok = await load(); if (!ok) { nav.enterZone(root); return; }
       if (how === true && !searching) { // retour d'une fiche ou du lecteur : Favoris, Reprendre et Récemment regardés à jour
         const inList = nav.cur && list.el.contains(nav.cur); redraw(true);
-        if (cur && cur.smart) { const again = menu.all().find((c) => same(c, cur)); if (again) pick(again, true); }
+        if (cur && cur.smart) { const again = findCat(cur); if (again) pick(again, true); }
         if (inList) list.focusSel();
       }
       if (how === 'menu') return;
@@ -223,6 +235,14 @@ export function vodPane(ctx, kind) {
       const c0 = nav.cur;
       const inGrid = c0 && grid.el.contains(c0), inList = c0 && list.el.contains(c0), inQ = c0 === qbox;
       if (a === 'CH_UP' || a === 'CH_DOWN') { if (inGrid) { grid.page(a === 'CH_UP' ? -1 : 1); return true; } }
+      if (tabs.has(c0)) {
+        if (a === 'DOWN') { if (cur && cur.smart && grid.items.length) grid.enter(); else toCats(); return true; }
+        if (a === 'UP') return true;
+        if (a === 'LEFT' && c0 === tabs.firstChild) { if (!simple) ctx.toMenu(); return true; }
+        if (a === 'RIGHT' && c0 === tabs.lastChild) return true;
+        if (a === 'BACK') { toCats(); return true; } // Retour depuis les onglets : la liste des catégories, jamais un saut au menu
+        return false;
+      }
       if (menu.key(a, k)) return true;
       if (c0 && kbd.contains(c0)) return false;
       if (inGrid) {
@@ -231,9 +251,9 @@ export function vodPane(ctx, kind) {
       }
       if (inList || inQ) {
         if (a === 'RIGHT') {
-          if (searching) { if (inList) { const c = list.items[list.sel]; if (c && !c.h && !c.info && !c.act) { menu.closeSearch(true); openCat(c); } } else nav.focus(kbd.firstChild); return true; }
+          if (searching) { if (inList) { const c = list.items[list.sel]; if (c && !c.info) { menu.closeSearch(true); openCat(c); } } else nav.focus(kbd.firstChild); return true; }
           const c = inList ? list.items[list.sel] : cur;
-          if (c && !c.h && !c.info && !c.act) { if (!same(c, cur)) pick(c).then(() => grid.enter()); else if (grid.items.length) grid.enter(); }
+          if (c && !c.info) { if (!same(c, cur)) pick(c).then(() => grid.enter()); else if (grid.items.length) grid.enter(); }
           return true;
         }
         if (a === 'LEFT' || a === 'BACK') { if (!(simple && a === 'LEFT')) ctx.toMenu(); return true; }

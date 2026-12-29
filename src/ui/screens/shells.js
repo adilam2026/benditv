@@ -1,8 +1,8 @@
 import { el } from '../../core/util.js';
 import { app, registerScreen } from '../app.js';
 import { nav } from '../nav.js';
-import { badge } from '../icons.js';
-import { logoTopLeft, clock, gbtn, sidebar, hints, pill } from '../components.js';
+import { logoTopLeft, clock, gbtn, sidebar, hints } from '../components.js';
+import { ART_DEFS, art3d } from '../art3d.js';
 import { livePane } from '../panes/live.js';
 import { vodPane } from '../panes/vod.js';
 import { homePane, searchPane, favPane } from '../panes/home.js';
@@ -84,7 +84,10 @@ registerScreen('advanced', () => {
         // Retour depuis le menu en Films ou Séries : on revient à la catégorie, jamais sur Accueil.
         if (a === 'BACK' && (cur === 'movie' || cur === 'series')) { show(cur, true); return true; }
         if (a === 'BACK') { if (cur !== 'home') { show('home', false); nav.focus(side.items.home); return true; } return false; }
-        return false;
+        // ▲ ▼ restent dans le menu (les onglets de l'en-tête ne sont pas au-dessus de « Accueil »).
+        if ((a === 'UP' || a === 'DOWN') && !nav.move(a)) return true;
+        if ((a === 'UP' || a === 'DOWN') && !side.el.contains(nav.cur)) { nav.focus(side.items[a === 'UP' ? Object.keys(side.items)[0] : Object.keys(side.items).slice(-1)[0]]); }
+        return a === 'UP' || a === 'DOWN' ? true : false;
       }
       const p = panes[cur];
       if (p && p.key && p.key(a, k)) return true;
@@ -100,20 +103,23 @@ registerScreen('advanced', () => {
  *  la recherche reste dans chaque rubrique, et le bouton Recherche en haut à droite est gardé. */
 registerScreen('simple', () => {
   if (isExpired()) return expiredRedirect();
-  const root = el('div', { class: 'screen' });
+  const root = el('div', { class: 'screen r3home' });
   root.appendChild(logoTopLeft());
   const top = el('div', { 'data-zone': 'top', style: { display: 'flex', gap: '13.5px' } });
   const sB = gbtn('search', () => app.go('pane', { rubric: 'search' }), true);
   const gB = gbtn('gear', () => app.go('pane', { rubric: 'settings' }), true);
   top.appendChild(sB); top.appendChild(gB);
   const clk = clock([top]); root.appendChild(clk);
-  const tiles = el('div', { class: 'tiles', 'data-zone': 'tiles' });
-  const T = [['live', 'direct', 'Direct'], ['movie', 'films', 'Films'], ['series', 'series', 'Séries'], ['fav', 'favoris', 'Favoris']];
+  // Quatre cartes « Objets en relief » (maquette validée le 29 décembre) : liseré fin au repos, contour et halo rouges au focus.
+  root.insertAdjacentHTML('beforeend', ART_DEFS);
+  const h = new Date().getHours();
+  root.appendChild(el('div', { class: 'r3hello', text: (h >= 5 && h < 18 ? 'Bonjour.' : 'Bonsoir.') + ' Que voulez-vous regarder ?' }));
+  const tiles = el('div', { class: 'tiles r3tiles', 'data-zone': 'tiles' });
+  const T = [['live', 'Direct'], ['movie', 'Films'], ['series', 'Séries'], ['fav', 'Favoris']];
   const subs = {};
-  T.forEach(([id, b, label], i) => {
-    const t = el('div', { class: 'tile f' + (i === 0 ? ' default' : ''), html: badge(b) + '<b></b><small></small>' });
+  T.forEach(([id, label], i) => {
+    const t = el('div', { class: 'tile r3d r3-' + id + ' f' + (i === 0 ? ' default' : ''), html: art3d(id) + '<div class="r3t"><b></b><small></small></div>' });
     t.querySelector('b').textContent = label; subs[id] = t.querySelector('small');
-    if (id === 'live') t.appendChild(pill('EN DIRECT', 'live'));
     t.__ok = () => app.go('pane', { rubric: id }); tiles.appendChild(t);
   });
   root.appendChild(tiles);

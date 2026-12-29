@@ -24,6 +24,7 @@ async function top() { return p.evaluate(() => { const a = window.__tvp1.app.top
 async function shot(name, caption) { const f = String(shotN++).padStart(2, '0') + '-' + name + '.png'; await p.evaluate(() => { const t = document.querySelector('.toast'); if (t) t.style.display = 'none'; }); await p.screenshot({ path: join(OUT, 'captures', f) }); captures.push({ file: f, caption }); }
 async function focusText(label, sel) { return p.evaluate(([l, s2]) => { const b = [...document.querySelectorAll('.screen:last-child ' + (s2 || '.f'))].find((x) => x.textContent.trim() === l || x.textContent.includes(l)); if (b) window.__tvp1.nav.focus(b); return !!b; }, [label, sel || '']); }
 const where = () => p.evaluate(() => { const c = window.__tvp1.nav.cur; if (!c) return 'aucun'; if (c.closest('.side')) return 'menu:' + c.textContent.trim(); if (c.closest('.vx-grid')) return 'grille:' + c.__vi; if (c.closest('.vx-list')) return 'categorie:' + c.textContent.trim(); if (c.closest('.vx-kbd')) return 'clavier:' + c.textContent.trim(); if (c.closest('.vx-q')) return 'recherche'; return 'autre:' + c.className; });
+const upToSearch = async () => { for (let i = 0; i < 40 && (await where()) !== 'recherche'; i++) await key('ArrowUp', 1, 40); };
 const gridSel = () => p.evaluate(() => { const g = [...document.querySelectorAll('.screen:last-child .vx-grid')].find((x) => x.offsetParent); return g ? g.__ctrl.sel : -1; });
 const heading = () => p.evaluate(() => { const g = [...document.querySelectorAll('.vx-gh')].find((x) => x.offsetParent); return g ? g.textContent : ''; });
 const MENU = ['Accueil', 'TV en direct', 'Films', 'Séries', 'Guide TV', 'Favoris', 'Recherche', 'Réglages'];
@@ -69,7 +70,8 @@ try {
   ok('Focus sur la grille à l\'ouverture', /^grille/.test(await where()), await where());
   const cats = await p.evaluate(() => { const g = window.__tvp1.nav.cur.closest('.vodx'); const l = g.querySelector('.vx-list').__ctrl; return { rows: l.items.length, server: l.items.filter((x) => !x.h && !x.smart && !x.info && !x.act && !x.pin).length, smart: l.items.filter((x) => x.smart).map((x) => x.name), arabic: l.items.filter((x) => /[\u0600-\u06FF]/.test(x.name)).length, first: l.items.filter((x) => !x.h && !x.smart && !x.info && !x.act && !x.pin).slice(0, 3).map((x) => x.name) }; });
   ok('Toutes les catégories réelles du serveur, dans son ordre', cats.server === 470 && cats.first[0] === 'أفلام مغربية', cats.server + ' catégories affichées (10 vides masquées), ' + cats.arabic + ' en arabe ; premières : ' + cats.first.join(' / '));
-  ok('Catégories intelligentes en tête', cats.smart.join(',') === 'Tous les films,Ajoutés récemment', cats.smart.join(', ') + ' (Reprendre, Mes films favoris, Vus récemment masqués tant qu\'ils sont vides)');
+  const tabsN = await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .ptabs .ptab')].map((x) => x.firstChild.textContent.trim()));
+  ok('Catégories intelligentes en onglets, volet réservé aux catégories', tabsN.join(',') === 'Catégories,Tous les films,Mes films favoris,Ajoutés récemment' && cats.smart.length === 0, tabsN.join(', ') + ' (Reprendre et Vus récemment masqués tant qu\'ils sont vides)');
   ok('Compteurs par catégorie', await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow .ct')].length > 5), await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow')].slice(0, 4).map((r) => r.textContent).join(' | ')));
   await wait(500); await shot('avance-films-grille', 'Avancé, Films : focus sur la grille, catégorie à gauche, menu réduit à des icônes');
 
@@ -93,7 +95,7 @@ try {
   for (let i = 0; i < 8; i++) {
     await key('ArrowDown'); const ta = await p.evaluate(() => performance.now());
     await p.keyboard.press('Enter');
-    const tb = await p.evaluate(() => new Promise((r) => { const t = () => { const c = window.__tvp1.nav.cur; if (c && c.closest('.vx-grid')) requestAnimationFrame(() => r(performance.now())); else setTimeout(t, 5); }; t(); }));
+    const tb = await p.evaluate(() => new Promise((r) => { const s0 = performance.now(); const t = () => { const c = window.__tvp1.nav.cur; if (c && c.closest('.vx-grid')) requestAnimationFrame(() => r(performance.now())); else if (performance.now() - s0 > 4000) r(s0 + 99999); else setTimeout(t, 5); }; t(); }));
     sw.push(Math.round(tb - ta)); await key('Escape'); await wait(120);
   }
   const s2 = await (await fetch(BASE + '/__stats')).json();
@@ -116,7 +118,7 @@ try {
   ok('Après redémarrage : même catégorie, même affiche', afterBoot.h === before.h && afterBoot.w === before.w, afterBoot.h + ' · ' + afterBoot.w);
 
   // 5. Recherche rapide de catégories, en arabe (clavier ع) puis en latin.
-  await key('Escape'); await wait(200); await key('ArrowUp', 30, 40);
+  await key('Escape'); await wait(200); await upToSearch();
   ok('Haut en tête de liste → champ « Rechercher une catégorie »', (await where()) === 'recherche', await where());
   await key('Enter'); await wait(300);
   await focusText('ع', '.vx-kbd .key'); await key('Enter');
@@ -125,7 +127,7 @@ try {
   const arRes = await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow .nm')].map((x) => x.textContent));
   ok('Recherche en arabe « افلام » (sans hamza) trouve « أفلام … »', arRes.length >= 8 && arRes.every((x) => /أفلام/.test(x)), arRes.length + ' catégories : ' + arRes.slice(0, 3).join(' / '));
   await shot('avance-recherche-arabe', 'Recherche de catégories en arabe : résultats filtrés sur le téléviseur, clavier arabe');
-  await key('Escape'); await wait(300); await key('ArrowUp', 30, 40); await key('Enter'); await wait(200);
+  await key('Escape'); await wait(300); await upToSearch(); await key('Enter'); await wait(200);
   for (const ch of ['M', 'A', '|']) { if (ch === '|') break; await focusText(ch, '.vx-kbd .key'); await key('Enter', 1, 90); }
   const maRes = await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow .nm')].map((x) => x.textContent));
   ok('Recherche « MA »', maRes.some((x) => x === 'MA| Films marocains'), maRes.length + ' catégories');
@@ -142,7 +144,7 @@ try {
   await p.setViewportSize({ width: 1920, height: 1080 }); await wait(400);
   const dom = await p.evaluate(() => ({ cards: document.querySelectorAll('.screen:last-child .vx-grid .card').length, rows: document.querySelectorAll('.screen:last-child .vx-list .vitem').length }));
   // Défilement rapide (10 lignes, une touche toutes les 60 ms) : les affiches ne sont demandées qu'à l'arrêt.
-  await fetch(BASE + '/__reset'); await focusText('Tous les films', '.vx-list .lrow'); await key('Enter'); await wait(800);
+  await fetch(BASE + '/__reset'); await focusText('Tous les films', '.ptabs .ptab'); await key('Enter'); await wait(800);
   const pz0 = (await (await fetch(BASE + '/__stats')).json()).posters;
   await key('ArrowDown', 10, 60); await wait(800);
   const pz1 = (await (await fetch(BASE + '/__stats')).json()).posters;
@@ -157,9 +159,9 @@ try {
   await p.evaluate(() => { const v = document.querySelector('video'); if (v) v.currentTime = 35; }); await wait(1500); // arrêt à 35 s (comme après une avance rapide)
   for (let i = 0; i < 4 && (await top()) !== 'advanced'; i++) { await key('Escape'); await wait(700); }
   ok('Retour du lecteur et de la fiche vers Films', (await top()) === 'advanced' && !/^menu/.test(await where()), await where());
-  const smart2 = await p.evaluate(() => [...document.querySelectorAll('.vodx .vx-list .lrow.smart')].filter((x) => x.offsetParent).map((x) => x.textContent));
+  const smart2 = await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .ptabs .ptab')].filter((x) => x.offsetParent).map((x) => x.textContent));
   ok('Reprendre et Vus récemment apparaissent', smart2.some((x) => /Reprendre/.test(x)) && smart2.some((x) => /Vus récemment/.test(x)), smart2.join(' | '));
-  await focusText('Reprendre', '.vx-list .lrow.smart'); await key('Enter'); await wait(500);
+  await focusText('Reprendre', '.ptabs .ptab'); await key('Enter'); await wait(500);
   ok('Reprendre : affiche avec barre de progression', await p.evaluate(() => !!document.querySelector('.screen:last-child .vx-grid .card .pg')), await heading());
   await shot('avance-films-reprendre', 'Films : « Reprendre » (barre rouge, temps restant)');
 
@@ -183,7 +185,7 @@ try {
   await wait(800); await resetKeys(); await key('ArrowDown', 12, 120); await key('ArrowRight', 10, 120); await key('ArrowUp', 6, 120); const gk = await keysP95();
   await key('Escape'); await wait(300); await resetKeys(); await key('ArrowDown', 20, 120); await key('ArrowUp', 10, 120); const lk = await keysP95();
   const sw6 = [];
-  for (let i = 0; i < 5; i++) { await key('ArrowDown'); const ta = await p.evaluate(() => performance.now()); await p.keyboard.press('Enter'); const tb = await p.evaluate(() => new Promise((r) => { const t = () => { const c = window.__tvp1.nav.cur; if (c && c.closest('.vx-grid')) requestAnimationFrame(() => r(performance.now())); else setTimeout(t, 5); }; t(); })); sw6.push(Math.round(tb - ta)); await key('Escape'); await wait(150); }
+  for (let i = 0; i < 5; i++) { await key('ArrowDown'); const ta = await p.evaluate(() => performance.now()); await p.keyboard.press('Enter'); const tb = await p.evaluate(() => new Promise((r) => { const s0 = performance.now(); const t = () => { const c = window.__tvp1.nav.cur; if (c && c.closest('.vx-grid')) requestAnimationFrame(() => r(performance.now())); else if (performance.now() - s0 > 4000) r(s0 + 99999); else setTimeout(t, 5); }; t(); })); sw6.push(Math.round(tb - ta)); await key('Escape'); await wait(150); }
   const heap = await p.evaluate(() => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null));
   metrics.slowCpu = { rate: 6, filmsCachedOpenMs: metrics.slowFilmsCachedOpenMs, gridKeys: gk, listKeys: lk, categorySwitchMs: sw6, heapMb: heap };
   ok('Processeur ×6 : ouverture de Films avec catalogue en mémoire locale', metrics.slowFilmsCachedOpenMs < 2500, metrics.slowFilmsCachedOpenMs + ' ms');

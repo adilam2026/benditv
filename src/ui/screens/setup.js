@@ -176,7 +176,7 @@ registerScreen('mode', (p) => {
     c.appendChild(illustration(m.id));
     c.appendChild(el('h2', { text: m.title }));
     c.appendChild(el('p', { text: m.text }));
-    if (m.id === cur) c.appendChild(el('div', { class: 'rec', style: { color: '#45c3ff' }, html: icon('check') + '<span>Mode actuel</span>' }));
+    if (m.id === cur) c.appendChild(el('div', { class: 'rec', style: { color: '#ff4a55' }, html: icon('check') + '<span>Mode actuel</span>' }));
     else if (m.id === 'simple') c.appendChild(el('div', { class: 'rec', html: icon('check') + '<span>Recommandé</span>' }));
     c.__ok = () => {
       prefs.set('mode', m.id);

@@ -1,5 +1,5 @@
 // Contrôle de mise en page de l'écran TV en direct en 720p, 1080p et 4K (navigateur Chromium sans écran, PAS un téléviseur).
-// Vérifie la répartition 15/23/30/32 %, l'aperçu en 16:9, le lecteur calé sur l'aperçu, les libellés longs sur une ligne,
+// Vérifie la répartition (menu 15 %, volet compact 225 px, chaînes 30 %, aperçu ≈ 30 %), l'aperçu en 16:9, le lecteur calé sur l'aperçu, les libellés longs sur une ligne,
 // la distinction rubrique active / focus et la taille réelle du plus petit texte. Captures dans out/layout/.
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -87,15 +87,15 @@ for (const [label, w, h] of SIZES) {
     await shot('direct-apercu', 'Focus sur une chaîne au nom long, aperçu en cours');
     const near = (a, b, t) => Math.abs(a - b) <= t;
     ok(label + ' : menu 15 %', near(m.side, 15, 0.6), m.side + ' %');
-    ok(label + ' : bouquets 23 %', near(m.groups, 23, 1.5), m.groups + ' % (' + m.widths.groups + ' px)');
+    ok(label + ' : volet des bouquets compact (225 px de scène, maquette du 29 déc.)', near(m.widths.groups / m.zoom, 225, 1), m.groups + ' % (' + m.widths.groups + ' px)');
     ok(label + ' : chaînes 30 %', near(m.channels, 30, 1.5), m.channels + ' % (' + m.widths.channels + ' px)');
-    ok(label + ' : aperçu + programme 32 %', near(m.preview, 32, 1.5), m.preview + ' % (' + m.widths.preview + ' px)');
+    ok(label + ' : aperçu + programme ≈ 30 %', near(m.preview, 30.5, 1.5), m.preview + ' % (' + m.widths.preview + ' px)');
     ok(label + ' : aperçu en 16:9', near(m.pvRatio, 16 / 9, 0.012), m.pvRatio);
     ok(label + ' : vidéo calée sur l\'aperçu', m.vid && near(m.vid.l, m.pv.l, 2) && near(m.vid.t, m.pv.t, 2) && near(m.vid.w, m.pv.w, 2) && near(m.vid.h, m.pv.h, 2), m.vid ? [m.vid.l, m.vid.t, m.vid.w, m.vid.h].map(Math.round).join(',') + ' / ' + [m.pv.l, m.pv.t, m.pv.w, m.pv.h].map(Math.round).join(',') : 'pas de vidéo');
     ok(label + ' : libellés sur une seule ligne, rien ne déborde', m.multi === 0 && m.out === 0 && !m.infoOverflow, m.rows + ' lignes, ' + m.multi + ' sur plusieurs lignes, ' + m.out + ' débordent');
     ok(label + ' : numéros, logos et noms alignés', m.alignNum <= 1 && m.alignLogo <= 1 && m.alignName <= 1, 'écarts ' + m.alignNum + '/' + m.alignLogo + '/' + m.alignName + ' px');
     ok(label + ' : nom et titre du programme sur une ligne, résumé ≤ 2 lignes', m.h2Lines === 1 && m.ttlLines === 1 && m.descLines <= 2 && m.nextLines === 1 && m.infoFits, 'nom ' + m.h2Lines + ', titre ' + m.ttlLines + ', résumé ' + m.descLines + ', suivant ' + m.nextLines);
-    ok(label + ' : plus petit texte lisible', m.minFontPx >= 15, m.minFontCss + ' px de maquette → ' + m.minFontPx + ' px à l\'écran');
+    ok(label + ' : plus petit texte lisible (11 px de scène, compteurs)', m.minFontCss >= 11, m.minFontCss + ' px de maquette → ' + m.minFontPx + ' px à l\'écran');
 
     // Focus dans les bouquets : bouquet ouvert (sélection) et focus bien distincts.
     await key('ArrowLeft'); await key('ArrowDown'); await key('ArrowDown'); await wait(500);

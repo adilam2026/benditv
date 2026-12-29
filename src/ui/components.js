@@ -1,5 +1,6 @@
 import { el, fmtTime, fmtDate, fmtRemaining } from '../core/util.js';
 import { icon } from './icons.js';
+import { nav } from './nav.js';
 import { expiryOf } from '../data/sources.js';
 // Éléments d'interface partagés par les écrans (charte premium validée le 27 décembre 2026).
 
@@ -34,6 +35,27 @@ export function shead(title, sub, onBack) {
   h.appendChild(el('span', { text: title }));
   const s = el('span', { class: 'sub', text: sub || '' }); h.appendChild(s); h.__sub = s;
   return h;
+}
+/**
+ * Onglets en pastilles de l'en-tête (maquettes du 29 décembre) : Bouquets ou Catégories, puis les raccourcis
+ * (toutes, favoris, reprendre, récents) avec leur nombre. L'onglet actif est teinté de rouge ; le focus est rouge plein.
+ */
+export function ptabs(zone, onOk) {
+  const w = el('div', { class: 'ptabs', 'data-zone': zone });
+  const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+  w.draw = (items, active) => {
+    const had = nav.cur && w.contains(nav.cur) ? nav.cur.__id : null;
+    while (w.firstChild) w.firstChild.remove();
+    items.forEach((t) => {
+      const b = el('div', { class: 'ptab f noscale' + (t.id === active ? ' on' : '') });
+      b.appendChild(el('span', { text: t.name })); if (t.count != null) b.appendChild(el('b', { text: nf(t.count) }));
+      b.__id = t.id; b.__ok = () => onOk(t); w.appendChild(b);
+    });
+    if (had != null) { const n = [...w.children].find((x) => x.__id === had) || w.firstChild; if (n) nav.focus(n, { noScroll: true }); }
+  };
+  w.focusActive = () => { const n = w.querySelector('.ptab.on') || w.firstChild; if (n) nav.focus(n); return !!n; };
+  w.has = (n) => !!n && w.contains(n);
+  return w;
 }
 export function pageTitle(ic, text, sub) { return shead(text, sub); }
 

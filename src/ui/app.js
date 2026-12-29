@@ -65,11 +65,16 @@ export const app = {
 
   // Pile d'écrans --------------------------------------------------------------------------
   top() { return this.stack[this.stack.length - 1] || null; },
+  /** Thème clair (réglage local, sombre par défaut). Le lecteur, la fiche, le récepteur et l'écran d'expiration restent sombres. */
+  theme() {
+    const t = this.top(); const keepDark = t && /(^| )(detail|expired|playing|receiver)( |$)/.test(t.el.className);
+    document.body.classList.toggle('light', prefs.get('theme', 'dark') === 'light' && !keepDark);
+  },
   go(name, params) {
     const prev = this.top();
     if (prev) { prev.lastFocus = nav.cur; if (prev.leave) prev.leave(); prev.el.style.display = 'none'; }
     const s = screens[name](params || {}); s.name = name;
-    this.stack.push(s); this.root.appendChild(s.el);
+    this.stack.push(s); this.root.appendChild(s.el); this.theme();
     nav.layers = nav.layers.filter((l) => !l.screen); nav.layers.unshift({ el: s.el, screen: true });
     nav.cur = null;
     if (s.enter) s.enter(false); else nav.enterZone(s.el);
@@ -80,7 +85,7 @@ export const app = {
   back() {
     if (this.stack.length <= 1) return this.askExit();
     this.destroy(this.stack.pop());
-    const s = this.top(); s.el.style.display = '';
+    const s = this.top(); s.el.style.display = ''; this.theme();
     nav.layers = nav.layers.filter((l) => !l.screen); nav.layers.unshift({ el: s.el, screen: true });
     nav.cur = null;
     if (s.enter) s.enter(true, s.lastFocus);
@@ -109,13 +114,24 @@ export const app = {
     const m = this.modals[this.modals.length - 1];
     // Appui long sur OK (épingler un bouquet) : seulement sur les éléments qui le proposent (__long).
     // OK bref : action habituelle au relâchement. Appui maintenu LONG_MS : action longue, une seule fois.
-    if (k.action === 'OK' && !m) {
+    if (k.action === 'OK') {
       const p = this.press;
-      if (p) { if (perfNow() - p.t0 < 2500) return; this.cancelPress(); } // répétition automatique pendant l'appui
+      // Répétition automatique pendant l'appui, y compris après l'ouverture du menu de l'appui long.
+      if (p) { if (perfNow() - p.t0 < (p.done ? 10000 : 2500)) return; this.cancelPress(); }
+    }
+    if (k.action === 'OK' && !m) {
       const c = nav.cur;
       if (c && c.__long && document.body.contains(c)) {
         const np = this.press = { node: c, t0: perfNow(), done: false };
-        np.timer = setTimeout(() => { if (this.press === np && !np.done) { np.done = true; try { c.__long(c); } catch (er) { /* sans effet */ } } }, LONG_MS);
+        // Minuterie en retard (processeur occupé, appareil lent) : le relâchement attend peut-être dans la file ;
+        // on lui laisse le temps d'arriver avant de conclure à un appui long, pour qu'un OK bref ne devienne jamais un menu.
+        const fire = () => {
+          if (this.press !== np || np.done) return;
+          const late = perfNow() - np.t0 - LONG_MS;
+          if (late > 150 && !np.recheck) { np.recheck = true; np.timer = setTimeout(fire, 160); return; }
+          np.done = true; try { c.__long(c); } catch (er) { /* sans effet */ }
+        };
+        np.timer = setTimeout(fire, LONG_MS);
         return;
       }
     }
