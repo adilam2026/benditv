@@ -198,6 +198,9 @@ class PhoneCatTest {
     }
 
     private fun open(cls: Class<out Activity>): Activity {
+        // Un téléphone réel est en mode tactile : sans cela, l'émulateur piloté par le test donne le focus
+        // clavier à la première affiche et la grille remonte pour l'afficher.
+        instr.setInTouchMode(true)
         val before = top()
         val t = SystemClock.uptimeMillis()
         app.startActivity(Intent(app, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -292,7 +295,7 @@ class PhoneCatTest {
             posAfter = main { (grid(b).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
             posAfter > 0 && kotlin.math.abs(posAfter - posBefore) <= 6
         }
-        log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter")
+        log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter, focus ${main { b.currentFocus?.javaClass?.simpleName }}, tactile ${main { b.window.decorView.isInTouchMode }}")
         assertTrue("position retrouvée (avant $posBefore, après $posAfter)", back)
         log("mémoire : FR| ACTION, position $posBefore retrouvée")
         shot("cat-08-memoire-sombre")
