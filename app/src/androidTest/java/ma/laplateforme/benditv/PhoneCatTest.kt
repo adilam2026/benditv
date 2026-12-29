@@ -295,10 +295,14 @@ class PhoneCatTest {
             posAfter = main { (grid(b).layoutManager as GridLayoutManager).findFirstVisibleItemPosition() }
             posAfter > 0 && kotlin.math.abs(posAfter - posBefore) <= 6
         }
-        log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter, focus ${main { b.currentFocus?.javaClass?.simpleName }}, tactile ${main { b.window.decorView.isInTouchMode }}")
+        log("mémoire : position avant $posBefore, enregistrée $savedPos, après $posAfter, " + main {
+            val g = grid(b)
+            "écran ${System.identityHashCode(b)} haut=${top() === b}, grille ${g.adapter?.itemCount} titres, ${g.childCount} vues, h=${g.height}, décalage ${g.computeVerticalScrollOffset()} px, " +
+                "première vue n°${g.getChildAt(0)?.let { g.getChildAdapterPosition(it) }}"
+        })
+        shot("cat-08-memoire-sombre")
         assertTrue("position retrouvée (avant $posBefore, après $posAfter)", back)
         log("mémoire : FR| ACTION, position $posBefore retrouvée")
-        shot("cat-08-memoire-sombre")
 
         // Séries : même panneau, catégories des séries.
         val se = open(SeriesActivity::class.java)

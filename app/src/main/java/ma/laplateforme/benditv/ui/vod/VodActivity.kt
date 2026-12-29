@@ -498,7 +498,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 // Encore une fois après le premier dessin : la grille vient d'être mesurée.
                 grid.post {
                     if (lm.findFirstVisibleItemPosition() == 0) lm.scrollToPositionWithOffset(want, 0)
-                    Log.i("TVP-PERF", "téléphone position après dessin ${lm.findFirstVisibleItemPosition()}")
+                    Log.i("TVP-PERF", "téléphone position après dessin ${lm.findFirstVisibleItemPosition()} (écran ${System.identityHashCode(this)})")
                 }
                 return@launch
             }
