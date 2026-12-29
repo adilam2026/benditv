@@ -494,8 +494,12 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 restorePos = -1
                 val lm = grid.layoutManager as GridLayoutManager
                 lm.scrollToPositionWithOffset(want, 0)
+                Log.i("TVP-PERF", "téléphone reprise de la position $want sur ${rows.size} (grille ${grid.height} px)")
                 // Encore une fois après le premier dessin : la grille vient d'être mesurée.
-                grid.post { if (lm.findFirstVisibleItemPosition() == 0) lm.scrollToPositionWithOffset(want, 0) }
+                grid.post {
+                    if (lm.findFirstVisibleItemPosition() == 0) lm.scrollToPositionWithOffset(want, 0)
+                    Log.i("TVP-PERF", "téléphone position après dessin ${lm.findFirstVisibleItemPosition()}")
+                }
                 return@launch
             }
             if (isTv && want in rows.indices) {
@@ -509,6 +513,7 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                 return@launch
             }
             restorePos = -1
+            if (!isTv) Log.i("TVP-PERF", "téléphone grille en haut (want $want, ${rows.size} titres)")
             grid.scrollToPosition(0)
             if (isTv && focusGridAfterLoad) {
                 focusGridAfterLoad = false
