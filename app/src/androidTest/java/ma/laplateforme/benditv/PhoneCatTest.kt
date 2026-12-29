@@ -198,8 +198,11 @@ class PhoneCatTest {
     }
 
     private fun open(cls: Class<out Activity>): Activity {
+        val before = top()
         val t = SystemClock.uptimeMillis()
         app.startActivity(Intent(app, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        // Le nouvel écran, pas l'ancien encore affiché pendant la transition.
+        assertTrue("nouvel écran ${cls.simpleName}", waitUntil(15_000) { top().let { cls.isInstance(it) && it !== before } })
         val a = waitTop(cls)
         assertTrue("affiches affichées", waitUntil(10_000) { grid(a).childCount > 0 })
         log("MESURE ouverture ${cls.simpleName} jusqu'aux premières affiches : ${SystemClock.uptimeMillis() - t} ms")
@@ -428,6 +431,7 @@ class PhoneCatTest {
         // Mémoire : le bouquet est retrouvé en revenant sur Direct.
         val b = run {
             app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            assertTrue("nouvel écran Direct", waitUntil(15_000) { top().let { it is MainActivity && it !== a } })
             waitTop(MainActivity::class.java)
         }
         assertTrue("bouquet retrouvé", waitUntil(6000) { main { b.findViewById<TextView>(R.id.groupTitle).text.toString() }.startsWith("AR| BEIN") })
