@@ -1090,6 +1090,22 @@ open class VodActivity(private val kind: Int) : AppCompatActivity() {
                     if (focusGrid()) return true
                     return true
                 }
+                // BAS / HAUT dans le volet : rangée suivante gérée ici, pour que le focus ne bute jamais sur une
+                // rangée pas encore affichée (le nom s'agrandit au focus, la liste défile en même temps).
+                if (row != null && (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || e.keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
+                    val ad = catAdapter
+                    val p = list.getChildAdapterPosition(row)
+                    if (ad != null && p >= 0) {
+                        val t = p + if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
+                        if (t < 0) return super.dispatchKeyEvent(e)
+                        if (t >= ad.itemCount) return true
+                        val v = ad.rowAt(list, t)
+                        if (v != null && v.requestFocus()) return true
+                        list.scrollToPosition(t)
+                        list.post { ad.rowAt(list, t)?.requestFocus() }
+                        return true
+                    }
+                }
                 // GAUCHE depuis la première colonne d'affiches : retour sur la catégorie ouverte.
                 if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     val item = grid.findContainingItemView(f)

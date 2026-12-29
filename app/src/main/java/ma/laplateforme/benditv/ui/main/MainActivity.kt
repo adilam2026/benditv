@@ -693,6 +693,25 @@ class MainActivity : AppCompatActivity() {
             }
             if (handled) return true
         }
+        // BAS / HAUT dans le volet des bouquets (TV) : rangée suivante gérée ici, pour que le focus ne bute
+        // jamais sur une rangée pas encore affichée pendant le défilement.
+        if (isTv && e.action == KeyEvent.ACTION_DOWN && ::categoryAdapter.isInitialized &&
+            (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || e.keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
+            val row = currentFocus?.let { categoryList.findContainingItemView(it) }
+            val p = row?.let { categoryList.getChildAdapterPosition(it) } ?: -1
+            if (p >= 0) {
+                val t = p + if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
+                if (t >= 0) {
+                    if (t >= categoryAdapter.itemCount) return true
+                    fun rowAt(i: Int): View? = categoryList.findViewHolderForAdapterPosition(i)?.itemView?.let { it.findViewById<View>(R.id.row) ?: it }
+                    val v = rowAt(t)
+                    if (v != null && v.requestFocus()) return true
+                    categoryList.scrollToPosition(t)
+                    categoryList.post { rowAt(t)?.requestFocus() }
+                    return true
+                }
+            }
+        }
         return super.dispatchKeyEvent(e)
     }
 
