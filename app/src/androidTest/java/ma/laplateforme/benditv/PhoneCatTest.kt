@@ -171,8 +171,15 @@ class PhoneCatTest {
     }
 
     private fun fabNeverHides(a: Activity, list: RecyclerView, where: String) {
-        main { list.scrollToPosition((list.adapter?.itemCount ?: 1) - 1) }
-        Thread.sleep(700)
+        // La grille se charge par pages : on descend jusqu'au vrai bas de la liste.
+        var guard = 0
+        do {
+            main { list.scrollToPosition((list.adapter?.itemCount ?: 1) - 1) }
+            Thread.sleep(600)
+            main { list.smoothScrollBy(0, 20_000) }
+            Thread.sleep(900)
+        } while (main { list.canScrollVertically(1) } && guard++ < 40)
+        log("$where : bas de liste atteint (${main { list.adapter?.itemCount }} éléments, marge basse ${main { list.paddingBottom }} px)")
         val ok = main {
             val f = fab(a)
             if (f.visibility != View.VISIBLE) return@main true
@@ -218,7 +225,6 @@ class PhoneCatTest {
         assertTrue("catégorie affichée sous le titre : ${catName(a)}", catName(a).isNotBlank())
         checkLayout(a, "Films, panneau fermé")
         shot("cat-01-ferme-sombre")
-        fabNeverHides(a, grid(a), "Films")
 
         val t = SystemClock.uptimeMillis()
         openSheet(a, s)
@@ -247,6 +253,7 @@ class PhoneCatTest {
         assertTrue("nom en haut : ${catName(a)}", catName(a).startsWith("FR| COMÉDIE"))
         assertEquals("3 colonnes après le choix", 3, main { (grid(a).layoutManager as GridLayoutManager).spanCount })
         shot("cat-05-choisie-sombre")
+        fabNeverHides(a, grid(a), "Films, FR| COMÉDIE")
 
         // Changement sans remonter tout en haut : le panneau rouvre sur la catégorie choisie.
         main { grid(a).scrollToPosition(40) }
