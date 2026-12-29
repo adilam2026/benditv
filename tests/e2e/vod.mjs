@@ -67,9 +67,9 @@ try {
   ok('Catalogue des films demandé en une seule fois', (s1.api.get_vod_streams || 0) === 1, (s1.api.get_vod_streams || 0) + ' requête(s)');
   ok('Jamais deux requêtes du catalogue en même temps', s1.apiMax <= 1, 'au plus ' + s1.apiMax);
   ok('Focus sur la grille à l\'ouverture', /^grille/.test(await where()), await where());
-  const cats = await p.evaluate(() => { const g = window.__tvp1.nav.cur.closest('.vodx'); const l = g.querySelector('.vx-list').__ctrl; return { rows: l.items.length, server: l.items.filter((x) => !x.h && !x.smart).length, smart: l.items.filter((x) => x.smart).map((x) => x.name), arabic: l.items.filter((x) => /[\u0600-\u06FF]/.test(x.name)).length, first: l.items.filter((x) => !x.h && !x.smart).slice(0, 3).map((x) => x.name) }; });
+  const cats = await p.evaluate(() => { const g = window.__tvp1.nav.cur.closest('.vodx'); const l = g.querySelector('.vx-list').__ctrl; return { rows: l.items.length, server: l.items.filter((x) => !x.h && !x.smart && !x.info && !x.act && !x.pin).length, smart: l.items.filter((x) => x.smart).map((x) => x.name), arabic: l.items.filter((x) => /[\u0600-\u06FF]/.test(x.name)).length, first: l.items.filter((x) => !x.h && !x.smart && !x.info && !x.act && !x.pin).slice(0, 3).map((x) => x.name) }; });
   ok('Toutes les catégories réelles du serveur, dans son ordre', cats.server === 470 && cats.first[0] === 'أفلام مغربية', cats.server + ' catégories affichées (10 vides masquées), ' + cats.arabic + ' en arabe ; premières : ' + cats.first.join(' / '));
-  ok('Catégories intelligentes en tête', cats.smart.join(',') === 'Tous les contenus,Récemment ajoutés', cats.smart.join(', ') + ' (Favoris, Reprendre, Récemment regardés masqués tant qu\'ils sont vides)');
+  ok('Catégories intelligentes en tête', cats.smart.join(',') === 'Tous les films,Ajoutés récemment', cats.smart.join(', ') + ' (Reprendre, Mes films favoris, Vus récemment masqués tant qu\'ils sont vides)');
   ok('Compteurs par catégorie', await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow .ct')].length > 5), await p.evaluate(() => [...document.querySelectorAll('.screen:last-child .vx-list .lrow')].slice(0, 4).map((r) => r.textContent).join(' | ')));
   await wait(500); await shot('avance-films-grille', 'Avancé, Films : focus sur la grille, catégorie à gauche, menu réduit à des icônes');
 
@@ -142,13 +142,13 @@ try {
   await p.setViewportSize({ width: 1920, height: 1080 }); await wait(400);
   const dom = await p.evaluate(() => ({ cards: document.querySelectorAll('.screen:last-child .vx-grid .card').length, rows: document.querySelectorAll('.screen:last-child .vx-list .vitem').length }));
   // Défilement rapide (10 lignes, une touche toutes les 60 ms) : les affiches ne sont demandées qu'à l'arrêt.
-  await fetch(BASE + '/__reset'); await focusText('Tous les contenus', '.vx-list .lrow'); await key('Enter'); await wait(800);
+  await fetch(BASE + '/__reset'); await focusText('Tous les films', '.vx-list .lrow'); await key('Enter'); await wait(800);
   const pz0 = (await (await fetch(BASE + '/__stats')).json()).posters;
   await key('ArrowDown', 10, 60); await wait(800);
   const pz1 = (await (await fetch(BASE + '/__stats')).json()).posters;
   metrics.posters = { openAll: pz0, afterFastScroll10Rows: pz1 - pz0 };
   ok('Affiches chargées à la vue : ouverture puis défilement rapide de 10 lignes', pz0 <= 24 && pz1 - pz0 <= 24, pz0 + ' images à l\'ouverture, ' + (pz1 - pz0) + ' après le défilement (60 affiches traversées)');
-  await shot('avance-films-tous', 'Films : « Tous les contenus », affiches chargées à l\'arrêt du défilement');
+  await shot('avance-films-tous', 'Films : « Tous les films », affiches chargées à l\'arrêt du défilement');
   metrics.dom = dom; ok('Affiches créées seulement autour de la zone visible', dom.cards <= 30 && dom.rows <= 30, dom.cards + ' affiches et ' + dom.rows + ' lignes de catégories dans la page');
 
   // 7. Reprendre la lecture et Récemment regardés : un film lu puis arrêté à 35 s.
@@ -158,10 +158,10 @@ try {
   for (let i = 0; i < 4 && (await top()) !== 'advanced'; i++) { await key('Escape'); await wait(700); }
   ok('Retour du lecteur et de la fiche vers Films', (await top()) === 'advanced' && !/^menu/.test(await where()), await where());
   const smart2 = await p.evaluate(() => [...document.querySelectorAll('.vodx .vx-list .lrow.smart')].filter((x) => x.offsetParent).map((x) => x.textContent));
-  ok('Reprendre la lecture et Récemment regardés apparaissent', smart2.some((x) => /Reprendre/.test(x)) && smart2.some((x) => /regardés/.test(x)), smart2.join(' | '));
-  await focusText('Reprendre la lecture', '.vx-list .lrow'); await key('Enter'); await wait(500);
+  ok('Reprendre et Vus récemment apparaissent', smart2.some((x) => /Reprendre/.test(x)) && smart2.some((x) => /Vus récemment/.test(x)), smart2.join(' | '));
+  await focusText('Reprendre', '.vx-list .lrow.smart'); await key('Enter'); await wait(500);
   ok('Reprendre : affiche avec barre de progression', await p.evaluate(() => !!document.querySelector('.screen:last-child .vx-grid .card .pg')), await heading());
-  await shot('avance-films-reprendre', 'Films : « Reprendre la lecture » (barre rouge, temps restant)');
+  await shot('avance-films-reprendre', 'Films : « Reprendre » (barre rouge, temps restant)');
 
   // 8. Actualisation du catalogue en arrière-plan : le focus et la position ne bougent pas.
   await focusText('MA| Films marocains', '.vx-list .lrow'); await key('Enter'); await wait(300); await key('ArrowRight', 2); const w0 = await where();
@@ -197,7 +197,7 @@ try {
   const lastHead = await heading();
   await p.evaluate(() => { localStorage.setItem('tvp1.mode', JSON.stringify('simple')); }); await p.reload(); await boot(); await wait(1200);
   await key('ArrowRight'); await key('Enter'); await wait(1500);
-  const simp = await p.evaluate(() => { const pane = document.querySelector('.screen:last-child .vodx'); const l = pane && pane.querySelector('.vx-list').__ctrl; return pane ? { side: !!document.querySelector('.screen:last-child .side'), simple: pane.classList.contains('simple'), server: l.items.filter((x) => !x.h && !x.smart).length, smart: l.items.filter((x) => x.smart).length } : null; });
+  const simp = await p.evaluate(() => { const pane = document.querySelector('.screen:last-child .vodx'); const l = pane && pane.querySelector('.vx-list').__ctrl; return pane ? { side: !!document.querySelector('.screen:last-child .side'), simple: pane.classList.contains('simple'), server: l.items.filter((x) => !x.h && !x.smart && !x.info && !x.act && !x.pin).length, smart: l.items.filter((x) => x.smart).length } : null; });
   ok('Simplifié : pas de menu latéral, toutes les catégories du serveur', simp && !simp.side && simp.simple && simp.server === 470, JSON.stringify(simp));
   ok('Simplifié : position mémorisée reprise', (await heading()) === lastHead, lastHead + ' → ' + await heading());
   await shot('simplifie-films-grille', 'Simplifié, Films : catégories à gauche, cinq affiches par ligne');

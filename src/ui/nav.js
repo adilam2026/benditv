@@ -138,6 +138,7 @@ export class VirtualGrid {
         n.style.height = rowH + 'px';
         n.__focus = () => { this.sel = n.__vi; if (this.o.onFocus) this.o.onFocus(this.items[n.__vi], n.__vi); };
         n.__ok = () => { if (this.o.onOk) this.o.onOk(this.items[n.__vi], n.__vi, n); };
+        if (this.o.onLong) n.__long = () => { const it = this.items[n.__vi]; if (this.o.onLong(it, n.__vi, n) === false && this.o.onOk) this.o.onOk(it, n.__vi, n); };
         this.inner.appendChild(n); this.pool[i] = n;
       }
     }

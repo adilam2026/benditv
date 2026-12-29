@@ -135,7 +135,7 @@ export function hints(list) {
     const s = el('span');
     const k = el('span', { class: 'k' });
     if (p[0] === 'back') k.innerHTML = icon('back'); else k.textContent = p[0];
-    s.appendChild(k); s.appendChild(document.createTextNode(p[1]));
+    if (p[0]) s.appendChild(k); s.appendChild(document.createTextNode(p[1]));
     h.appendChild(s);
   });
   return h;

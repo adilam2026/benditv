@@ -68,7 +68,12 @@ sparkle:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 
 child:'<circle cx="12" cy="6" r="2.6"/><path d="M7 21l1.5-7h7L17 21M6 10.5l6 2 6-2"/>',
 power:'<path d="M12 3v8M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/>',
 globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
-msg:'<path d="M4 5h16v11H9l-5 4z"/>'
+msg:'<path d="M4 5h16v11H9l-5 4z"/>',
+pin:'<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
+pinf:'<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z" fill="currentColor"/><path d="M12 14v6.5"/>',
+bolt:'<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/>',
+grip:'<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
+updown:'<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>'
 };
 // Anciens noms gardés pour les écrans qui les utilisent encore.
 const ALIAS = { layers: 'series', subs: 'cc', rw: 'r10', ff: 'f10', chevron: 'chev', chart: 'pulse', bouquet: 'list' };

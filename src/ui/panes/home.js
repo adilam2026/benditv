@@ -6,12 +6,58 @@ import { shead, clock, gbtn, posterCard, resumeCard, channelRow, button, setBg, 
 import { resumeList, favorites, history } from '../../data/library.js';
 import { listSources } from '../../data/sources.js';
 import { playVod, playChannel } from '../playback.js';
+import { pinsOf } from '../../data/pins.js';
+import { bqVisual, splitName } from '../bqvis.js';
 // Accueil du mode Avancé (film à la une, Reprendre…), Recherche (clavier à l'écran, toutes les playlists) et Favoris.
 
 function strip(title, items, render, onOk) {
   const row = el('div', { class: 'row' }); row.appendChild(el('h2', { text: title }));
   const s = el('div', { class: 'strip', 'data-zone': 'row-' + title, 'data-scroll': 'x', 'data-pad': '60' });
   items.forEach((it) => { const c = render(it); c.classList.add('f'); c.__ok = () => onOk(it); s.appendChild(c); });
+  row.appendChild(s); return row;
+}
+const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+/** Bouquets épinglés sur ce téléviseur pour cette playlist, dans l'ordre choisi (bouquets encore présents). */
+function pinnedGroups(cat, srcId) {
+  if (!cat.live) return [];
+  const byId = {}; cat.live.groups.forEach((g) => { byId[String(g.id)] = g; });
+  return pinsOf(srcId, 'live').map((id) => byId[id]).filter(Boolean);
+}
+/** Carte d'un bouquet : visuel (drapeau, thème ou logos des chaînes), nom et nombre de chaînes. */
+function bqCard(cat, g) {
+  const c = el('div', { class: 'bqcard' });
+  c.appendChild(bqVisual(g.name, cat.channelsOf(g.id).slice(0, 12)));
+  const t = el('div', { class: 'bqt' }); const sn = splitName(g.name); const b = el('b'); if (sn.pfx) b.appendChild(el('small', { class: 'pfx', text: sn.pfx })); b.appendChild(document.createTextNode(sn.rest)); t.appendChild(b); t.appendChild(el('span', { text: nf(g.count) + (g.count > 1 ? ' chaînes' : ' chaîne') }));
+  c.appendChild(t); return c;
+}
+function addCard(label, sub, onOk) {
+  const c = el('div', { class: 'bqcard add f', html: '<div class="bqv add">' + icon('pin') + '</div>' });
+  const t = el('div', { class: 'bqt' }); t.appendChild(el('b', { text: label })); if (sub) t.appendChild(el('span', { text: sub })); c.appendChild(t);
+  c.__ok = onOk; return c;
+}
+function rowHead(title, ic, sub) {
+  const h = el('h2', { class: 'rh' }); if (ic) h.insertAdjacentHTML('beforeend', icon(ic, 'red'));
+  h.appendChild(el('span', { text: title })); if (sub) h.appendChild(el('small', { text: sub })); return h;
+}
+/** Rangée « Bouquets favoris » (Accueil et Favoris). */
+function bouquetRow(ctx, src, cat, opts) {
+  opts = opts || {};
+  const gs = pinnedGroups(cat, src.id);
+  const row = el('div', { class: 'row bqrow' });
+  row.appendChild(rowHead(opts.title || 'Bouquets favoris', 'pinf', gs.length ? (opts.sub || 'épinglés sur ce téléviseur · dans votre ordre') : null));
+  const openG = (g) => ctx.open('live', { src: src.id, id: g.id });
+  const choose = () => ctx.open('live', { src: src.id, menu: true });
+  if (!gs.length) {
+    const box = el('div', { class: 'bqempty', 'data-zone': 'bq-empty' });
+    box.insertAdjacentHTML('beforeend', '<div class="pinic">' + icon('pin') + '</div>');
+    const tx = el('div', { class: 'tx' }); tx.appendChild(el('b', { text: 'Aucun bouquet favori sur ce téléviseur' }));
+    tx.appendChild(el('p', { text: 'Épinglez vos bouquets préférés pour les retrouver ici, dans l’ordre de votre choix. Tous les bouquets restent dans Direct.' }));
+    box.appendChild(tx); box.appendChild(button('Choisir mes bouquets', choose, { primary: true, ic: 'pin' }));
+    row.appendChild(box); return row;
+  }
+  const s = el('div', { class: 'strip', 'data-zone': 'row-bouquets', 'data-scroll': 'x', 'data-pad': '60' });
+  gs.forEach((g) => { const c = bqCard(cat, g); c.classList.add('f'); c.__ok = () => openG(g); s.appendChild(c); });
+  s.appendChild(addCard(opts.addLabel || 'Gérer mes bouquets', 'Dans Direct', choose));
   row.appendChild(s); return row;
 }
 const chipRow = (c) => { const n = channelRow(c, { noNum: true, logoCls: 'lg2' }); n.classList.add('glass', 'chcard'); return n; };
@@ -54,10 +100,11 @@ export function homePane(ctx) {
       const h = new Date().getHours();
       hero.appendChild(el('h1', { text: h >= 18 || h < 4 ? 'Bonsoir' : 'Bonjour' }));
       hero.appendChild(el('p', { text: src.name }));
-      const act = el('div', { class: 'actions' }); act.appendChild(button('TV en direct', () => ctx.open('live'), { primary: true, ic: 'tv' })); hero.appendChild(act);
+      const act = el('div', { class: 'actions' }); act.appendChild(button('Direct', () => ctx.open('live'), { primary: true, ic: 'tv' })); hero.appendChild(act);
       hero.classList.add('plain');
     }
     scroller.appendChild(hero);
+    scroller.appendChild(bqSlot); await drawBouquets();
     if (resumes.length) scroller.appendChild(strip('Reprendre', resumes, (r) => resumeCard(r), openResume));
     const favCh = favorites(src.id, 'live');
     if (favCh.length && cat.live) scroller.appendChild(strip('Chaînes favorites', favCh.map((f) => cat.byKey[f.k]).filter(Boolean).slice(0, 20), chipRow, (c) => openChannel(src, c)));
@@ -65,12 +112,20 @@ export function homePane(ctx) {
     const hist = history(src.id, 'live').slice(0, 12);
     if (hist.length && cat.live) scroller.appendChild(strip('Regardées récemment', hist.map((h) => cat.byKey[h.k]).filter(Boolean), chipRow, (c) => openChannel(src, c)));
   }
+  // Bouquets favoris : seule cette rangée est redessinée quand on épingle, retire ou réordonne (pas de rechargement).
+  const bqSlot = el('div', { class: 'bqslot' });
+  async function drawBouquets() {
+    if (!src) return;
+    if (pinsOf(src.id, 'live').length && !cat.live) { try { await cat.loadLive(); } catch (e) { /* hors ligne : rangée vide */ } }
+    clear(bqSlot); bqSlot.appendChild(bouquetRow(ctx, src, cat));
+  }
+  const offPins = app.on('pins', (e) => { if (built && e && e.kind === 'live') drawBouquets(); });
   let built = null;
   return {
     el: root,
     async enter(how) { if (!built) built = build(); await built; if (how !== 'menu') nav.enterZone(scroller.querySelector('[data-zone]')); },
     refresh() { built = null; },
-    destroy() { if (clk.__stop) clk.__stop(); },
+    destroy() { offPins(); if (clk.__stop) clk.__stop(); },
   };
 }
 
@@ -144,21 +199,61 @@ export function searchPane(ctx) {
   };
 }
 
+/** Favoris (29 décembre) : quatre parties, de grandes cartes et un accès direct.
+ *  Mes bouquets favoris (épinglés sur ce téléviseur), Mes chaînes favorites, Mes films favoris, Mes séries favorites.
+ *  Les favoris individuels gardent leurs règles actuelles ; seuls les bouquets épinglés sont propres au téléviseur. */
 export function favPane(ctx) {
-  const root = el('div', { class: 'pane' });
+  const root = el('div', { class: 'pane favx' });
   root.appendChild(shead('Favoris', '', ctx.full ? () => ctx.toMenu() : null));
-  const clk = clock([gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
+  const clk = clock(ctx.full ? [] : [gbtn('search', () => ctx.open('search'))]); root.appendChild(clk);
   const rows = el('div', { class: 'rows', 'data-scroll': 'y', 'data-pad': '30', style: { top: '66px' } }); root.appendChild(rows);
-  root.appendChild(hints([['OK', 'Ouvrir'], ['back', ctx.full ? 'Retour' : 'Menu']]));
+  root.appendChild(hints([['OK', 'Ouvrir'], ['▲ ▼', 'Parties'], ['back', ctx.full ? 'Retour' : 'Menu']]));
+  const emptyRow = (title, msg) => {
+    const row = el('div', { class: 'row' }); row.appendChild(rowHead(title));
+    const e = el('div', { class: 'favempty' }); e.appendChild(el('b', { text: msg[0] })); e.appendChild(el('span', { text: msg[1] })); row.appendChild(e); return row;
+  };
+  const counted = (r, n) => { r.firstChild.lastChild.textContent += ' · ' + n; return r; };
+  let sig = '';
   async function build() {
-    clear(rows); const src = app.source; if (!src) return;
+    const src = app.source; if (!src) { clear(rows); return true; }
     const cat = app.catalog(src); try { await cat.loadLive(); } catch (e) { /* hors ligne : favoris des films seulement */ }
+    const gs = pinnedGroups(cat, src.id);
     const ch = favorites(src.id, 'live').map((f) => cat.byKey && cat.byKey[f.k]).filter(Boolean);
     const mv = favorites(src.id, 'movie'), sr = favorites(src.id, 'series');
-    if (ch.length) rows.appendChild(strip('Chaînes · ' + ch.length, ch, chipRow, (c) => openChannel(src, c)));
-    if (mv.length) rows.appendChild(strip('Films · ' + mv.length, mv, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { h: 150 }), (f) => app.go('detail', { src, item: f.ref, kind: 'movie' })));
-    if (sr.length) rows.appendChild(strip('Séries · ' + sr.length, sr, (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { kind: 'series', h: 150 }), (f) => app.go('detail', { src, item: f.ref, kind: 'series' })));
-    if (!rows.firstChild) rows.appendChild(emptyState('Aucun favori pour le moment. Sur une chaîne, appuyez sur la touche jaune ; sur un film, choisissez le cœur.'));
+    // Rien n'a changé depuis le dernier passage : l'écran reste tel quel (focus et défilement compris).
+    const s2 = [src.id, gs.map((g) => g.id).join(','), ch.map((c) => c.k).join(','), mv.map((f) => f.k).join(','), sr.map((f) => f.k).join(',')].join('|');
+    if (s2 === sig && rows.firstChild) return false;
+    sig = s2; clear(rows);
+    if (!gs.length && !ch.length && !mv.length && !sr.length) {
+      const box = el('div', { class: 'favnone', 'data-zone': 'fav-none' });
+      box.insertAdjacentHTML('beforeend', '<div class="pinic">' + icon('heart') + '</div>');
+      box.appendChild(el('h2', { text: 'Pas encore de favoris' }));
+      box.appendChild(el('p', { text: 'Épinglez un bouquet ou ajoutez une chaîne, un film ou une série à vos favoris. Tout ce que vous gardez apparaîtra ici, rangé en quatre parties.' }));
+      const act = el('div', { class: 'actions' });
+      act.appendChild(button('Aller au Direct', () => ctx.open('live'), { primary: true, ic: 'tv' }));
+      act.appendChild(button('Films', () => ctx.open('movie'), { ic: 'film' }));
+      act.appendChild(button('Séries', () => ctx.open('series'), { ic: 'series' }));
+      box.appendChild(act); rows.appendChild(box); return true;
+    }
+    rows.appendChild(bouquetRow(ctx, src, cat, { title: 'Mes bouquets favoris', sub: gs.length + ' · ce téléviseur', addLabel: 'Ajouter un bouquet' }));
+    const poster = (kind) => (f) => posterCard(Object.assign({ name: f.n, poster: f.poster }, f.ref || {}), { kind, h: 150 });
+    rows.appendChild(ch.length ? counted(strip('Mes chaînes favorites', ch, chipRow, (c) => openChannel(src, c)), ch.length)
+      : emptyRow('Mes chaînes favorites', ['Aucune chaîne favorite', 'Dans Direct, appuyez sur la touche jaune sur une chaîne.']));
+    rows.appendChild(mv.length ? counted(strip('Mes films favoris', mv, poster('movie'), (f) => app.go('detail', { src, item: f.ref, kind: 'movie' })), mv.length)
+      : emptyRow('Mes films favoris', ['Aucun film favori', 'Sur la fiche d’un film, choisissez « Ajouter aux favoris ».']));
+    rows.appendChild(sr.length ? counted(strip('Mes séries favorites', sr, poster('series'), (f) => app.go('detail', { src, item: f.ref, kind: 'series' })), sr.length)
+      : emptyRow('Mes séries favorites', ['Aucune série favorite', 'Sur la fiche d’une série, choisissez « Ajouter aux favoris ».']));
+    return true;
   }
-  return { el: root, async enter(how) { await build(); if (how !== 'menu') nav.enterZone(rows.querySelector('[data-zone]') || rows); }, destroy() { if (clk.__stop) clk.__stop(); } };
+  const offPins = app.on('pins', () => { sig = ''; });
+  return {
+    el: root,
+    async enter(how, last) {
+      const changed = await build();
+      if (how === 'menu') return;
+      if (!changed && last && root.contains(last) && document.body.contains(last)) { nav.focus(last); return; }
+      nav.enterZone(rows.querySelector('[data-zone]') || rows);
+    },
+    destroy() { offPins(); if (clk.__stop) clk.__stop(); },
+  };
 }

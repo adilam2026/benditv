@@ -8,6 +8,7 @@ import { vodPane } from '../panes/vod.js';
 import { homePane, searchPane, favPane } from '../panes/home.js';
 import { settingsPane } from '../panes/settings.js';
 import { favorites } from '../../data/library.js';
+import { pinsOf } from '../../data/pins.js';
 import { isExpired } from '../../data/license.js';
 // Mode Avancé (menu fixe à gauche + rubriques) et mode Simplifié (quatre grandes rubriques, rien d'autre).
 
@@ -41,7 +42,7 @@ registerScreen('advanced', () => {
   const root = el('div', { class: 'screen' });
   const content = el('div', { class: 'content' });
   const panes = {}; let cur = null;
-  const ctx = { full: false, open: (id) => (id === 'guide' ? openGuide() : show(id, true)), toMenu: () => toMenu() };
+  const ctx = { full: false, open: (id, arg) => { if (id === 'guide') return openGuide(); if (arg) { app.pendingGroup = arg; if (panes[id]) panes[id].lastFocus = null; } show(id, true); }, toMenu: () => toMenu() };
   const side = sidebar((id, ok) => { if (!ok) return; if (id === 'guide') openGuide(); else show(id, true); });
   side.setSource(app.source);
   root.appendChild(side.el); root.appendChild(content);
@@ -54,11 +55,11 @@ registerScreen('advanced', () => {
       if (!panes[id]) { panes[id] = makePane(id, ctx); content.appendChild(panes[id].el); }
       panes[id].el.style.display = '';
       const p = panes[id];
-      if (focus) { if (p.lastFocus && p.el.contains(p.lastFocus) && document.body.contains(p.lastFocus)) { if (p.enter) p.enter('menu'); nav.focus(p.lastFocus); } else if (p.enter) p.enter(); else nav.enterZone(p.el); }
+      if (focus) { if (!app.pendingGroup && p.lastFocus && p.el.contains(p.lastFocus) && document.body.contains(p.lastFocus)) { if (p.enter) p.enter('menu'); nav.focus(p.lastFocus); } else if (p.enter) p.enter(); else nav.enterZone(p.el); }
       else if (p.enter) p.enter('menu');
       return;
     }
-    if (focus) { const p = panes[id]; if (p.lastFocus && p.el.contains(p.lastFocus) && document.body.contains(p.lastFocus)) nav.focus(p.lastFocus); else if (p.enter) p.enter(); else nav.enterZone(p.el); }
+    if (focus) { const p = panes[id]; if (!app.pendingGroup && p.lastFocus && p.el.contains(p.lastFocus) && document.body.contains(p.lastFocus)) nav.focus(p.lastFocus); else if (p.enter) p.enter(); else nav.enterZone(p.el); }
   }
   // Menu réduit (Films, Séries) : il se déploie avec ses libellés dès que le focus y entre.
   const sideHook = (n) => { side.el.classList.toggle('open', !!n && side.el.contains(n)); };
@@ -95,7 +96,8 @@ registerScreen('advanced', () => {
   };
 });
 
-/** Mode Simplifié : quatre grandes rubriques (TV en direct au départ). Recherche et Réglages en haut à droite. */
+/** Mode Simplifié : quatre grandes rubriques, Direct, Films, Séries et Favoris (29 décembre). Réglages en haut à droite ;
+ *  la recherche reste dans chaque rubrique, et le bouton Recherche en haut à droite est gardé. */
 registerScreen('simple', () => {
   if (isExpired()) return expiredRedirect();
   const root = el('div', { class: 'screen' });
@@ -106,7 +108,7 @@ registerScreen('simple', () => {
   top.appendChild(sB); top.appendChild(gB);
   const clk = clock([top]); root.appendChild(clk);
   const tiles = el('div', { class: 'tiles', 'data-zone': 'tiles' });
-  const T = [['live', 'direct', 'TV en direct'], ['movie', 'films', 'Films'], ['series', 'series', 'Séries'], ['fav', 'favoris', 'Favoris']];
+  const T = [['live', 'direct', 'Direct'], ['movie', 'films', 'Films'], ['series', 'series', 'Séries'], ['fav', 'favoris', 'Favoris']];
   const subs = {};
   T.forEach(([id, b, label], i) => {
     const t = el('div', { class: 'tile f' + (i === 0 ? ' default' : ''), html: badge(b) + '<b></b><small></small>' });
@@ -115,18 +117,22 @@ registerScreen('simple', () => {
     t.__ok = () => app.go('pane', { rubric: id }); tiles.appendChild(t);
   });
   root.appendChild(tiles);
-  root.appendChild(hints([['◀ ▶', 'Choisir'], ['OK', 'Ouvrir']]));
+  root.appendChild(hints([['◀ ▶', 'Choisir'], ['OK', 'Ouvrir'], ['', 'La recherche est dans chaque rubrique']]));
   let gen = 0;
   async function drawCounts() {
     const src = app.source; const g = ++gen; if (!src) return;
     const fv = favorites(src.id);
     const fl = fv.filter((x) => x.kind === 'live').length, fo = fv.length - fl;
-    subs.fav.textContent = fv.length ? [fl ? fl + (fl > 1 ? ' chaînes' : ' chaîne') : '', fo ? fo + (fo > 1 ? ' films et séries' : ' film ou série') : ''].filter(Boolean).join(', ') : 'Vos chaînes et films préférés';
+    void fl; void fo; subs.fav.textContent = 'Bouquets, chaînes, films';
+    const pc = pinsOf(src.id, 'live').length;
     subs.movie.textContent = 'Par catégorie'; subs.series.textContent = 'Saisons et épisodes';
     const cat = app.catalog(src);
     try {
       await cat.loadLive(); if (g !== gen) return;
-      const n = cat.live ? cat.live.channels.length : 0; subs.live.textContent = n ? nf(n) + (n > 1 ? ' chaînes' : ' chaîne') : 'Aucune chaîne';
+      const n = cat.live ? cat.live.channels.length : 0;
+      const known = {}; (cat.live ? cat.live.groups : []).forEach((x) => { known[String(x.id)] = 1; });
+      const pn = pinsOf(src.id, 'live').filter((id) => known[id]).length; void pc;
+      subs.live.textContent = pn ? pn + (pn > 1 ? ' bouquets favoris' : ' bouquet favori') : (n ? nf(n) + (n > 1 ? ' chaînes' : ' chaîne') : 'Aucune chaîne');
       if (cat.live && cat.live.m3uVod) {
         const cnt = (k) => { const v = cat.live.m3uVod[k]; let s = 0; Object.keys(v.items).forEach((c) => { s += v.items[c].length; }); return s; };
         const m = cnt('movies'), s = cnt('series');
@@ -151,7 +157,7 @@ registerScreen('simple', () => {
 registerScreen('pane', (p) => {
   const root = el('div', { class: 'screen' });
   const content = el('div', { class: 'content full' }); root.appendChild(content);
-  const pane = makePane(p.rubric, { full: true, open: (id) => (id === 'guide' ? openGuide() : app.replace('pane', { rubric: id })), toMenu: () => app.back() });
+  const pane = makePane(p.rubric, { full: true, open: (id, arg) => { if (id === 'guide') return openGuide(); if (arg) { app.pendingGroup = arg; app.go('pane', { rubric: id }); } else app.replace('pane', { rubric: id }); }, toMenu: () => app.back() });
   content.appendChild(pane.el);
   return {
     el: root,

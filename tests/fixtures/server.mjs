@@ -28,6 +28,8 @@ const SCATS = ['Policier', 'Animation', 'Découverte'].map((n, i) => ({ category
 
 /** Libellés longs (test de mise en page) : nom de chaîne, bouquet et programme qui ne tiennent pas sur une ligne. */
 let LONG = false;
+/** Noms de bouquets réalistes (pays et thèmes) pour les tests des Bouquets favoris. */
+export function liveNames(names) { names.forEach((n, i) => { if (CATS[i]) CATS[i].category_name = n; }); }
 export function longNames() {
   LONG = true;
   CH[1].name = 'Chaîne Internationale d\'Information Continue Édition Spéciale HD';

@@ -3,6 +3,7 @@ import { XtreamClient } from './xtream.js';
 import { StalkerClient } from './stalker.js';
 import { randomHex } from '../core/hash.js';
 import { hostName } from '../core/util.js';
+import { forgetPins } from './pins.js';
 // Playlists et sources de l'utilisateur. Les identifiants sont chiffrés au repos.
 
 export const TYPE_LABEL = { m3u: 'Playlist M3U', xtream: 'Compte Xtream', stalker: 'Portail MAC' };
@@ -43,5 +44,5 @@ export async function addSource(def, opts) {
 }
 export function renameSource(id, name) { save(listSources().map((s) => (s.id === id ? Object.assign({}, s, { name }) : s))); }
 export function updateSource(id, patch) { save(listSources().map((s) => (s.id === id ? Object.assign({}, s, patch) : s))); }
-export function removeSource(id) { save(listSources().filter((s) => s.id !== id)); if (prefs.get('activeSource') === id) prefs.remove('activeSource'); }
+export function removeSource(id) { forgetPins(id); save(listSources().filter((s) => s.id !== id)); if (prefs.get('activeSource') === id) prefs.remove('activeSource'); }
 export function expiryOf(src) { return src && src.account && src.account.expiresAt ? src.account.expiresAt : 0; }

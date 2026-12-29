@@ -6,17 +6,16 @@ import { icon } from '../icons.js';
 import { shead, clock, gbtn, emptyState, hints, setBg } from '../components.js';
 import { favorites, history, resumeList } from '../../data/library.js';
 import { openResume } from './home.js';
+import { catMenu, sameCat } from '../catmenu.js';
 // Films et Séries (maquettes validées le 28 décembre 2026) : trois zones, de gauche à droite.
 // Avancé : menu réduit à des icônes, colonne de catégories, grille de six affiches.
 // Simplifié : pas de menu latéral, la même colonne de catégories, grille de cinq affiches.
-// Les catégories sont celles du serveur, dans son ordre et avec ses noms ; « Pour vous » vient en tête.
+// Les catégories sont celles du serveur, dans son ordre et avec ses noms. Menu en trois parties (29 décembre) :
+// Raccourcis, catégories épinglées sur ce téléviseur, toutes les catégories du serveur.
 // Un seul index local par catalogue : changer de catégorie ne redemande rien au serveur.
 
 const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
-const AR = 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'.split('').concat(['ء', 'ة', 'ى']);
-const LAT = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-const DIG = '0123456789'.split('');
-const same = (a, b) => !!a && !!b && a.id === b.id && !!a.smart === !!b.smart;
+const same = sameCat;
 
 function ago(at) {
   const m = Math.max(0, Math.round((Date.now() - at) / 60000));
@@ -34,16 +33,14 @@ export function vodPane(ctx, kind) {
   const src = app.source; const cat = app.catalog(src);
   const posKey = 'vodpos:' + (src ? src.id : '-') + ':' + kind;
 
-  // Colonne des catégories : recherche rapide en haut, puis la liste virtualisée (des centaines de lignes).
-  const col = el('div', { class: 'vx-cats' }); root.appendChild(col);
-  const qz = el('div', { 'data-zone': 'vxq' });
-  const qbox = el('div', { class: 'vx-q f noscale', html: icon('search') });
-  const qtxt = el('span', { class: 'qt', text: 'Rechercher une catégorie' }); qbox.appendChild(qtxt);
-  const input = el('input', { class: 'vx-in', autocomplete: 'off', spellcheck: 'false' }); input.setAttribute('autocapitalize', 'off'); qbox.appendChild(input);
-  qz.appendChild(qbox); col.appendChild(qz);
-  const list = new VirtualGrid({ zone: 'vxcats', rowH: 28, gap: 2, pad: 4, overscan: 2, key: (c) => (c.h ? 'h:' : c.smart ? 's:' : 'c:') + c.id,
-    skip: (c) => !!c.h, render: renderRow, onFocus: (c) => { if (!c.h) pickSoon(c); }, onOk: (c) => { if (!c.h) openCat(c); } });
-  list.el.classList.add('vx-list'); col.appendChild(list.el);
+  // Colonne des catégories : recherche fixe en haut, puis la liste virtualisée en trois parties (des centaines de lignes).
+  const vcol = el('div', { class: 'vx-cats' }); root.appendChild(vcol);
+  const menu = catMenu({ kind, src, zone: 'vxcats', rowH: 28, gap: 2, host: root,
+    shortcuts: () => shortcuts(), server: () => serverCats(), countOf: (c) => countOf(c), isSel: (c) => same(cur, c),
+    onFocus: (c) => pickSoon(c), onOpen: (c) => openCat(c),
+    onSearch: (on) => { searching = on; root.classList.toggle('searching', on); }, afterClose: () => toCats() });
+  vcol.appendChild(menu.col);
+  const list = menu.list; const qbox = menu.qbox; const kbd = menu.kbd;
 
   // Grille d'affiches.
   const G = simple ? { cols: 5, post: 170, rowH: 194, gap: 12 } : { cols: 6, post: 140, rowH: 176, gap: 14 };
@@ -54,23 +51,11 @@ export function vodPane(ctx, kind) {
   grid.el.classList.add('vx-grid'); root.appendChild(grid.el);
   const state = el('div', { class: 'vx-state' }); root.appendChild(state);
 
-  // Clavier de la recherche de catégories (il recouvre la grille le temps de la recherche).
-  const kbd = el('div', { class: 'vx-kbd', 'data-zone': 'vxkbd' }); kbd.style.display = 'none'; root.appendChild(kbd);
-  let layout = 'lat';
   const hintBar = el('div'); root.appendChild(hintBar);
 
-  let server = [], cur = null, token = 0, loaded = false, ix = null, query = '', searching = false, pickT = 0, offCat = null;
-  let lists = { rows: [], all: [] };
+  let server = [], cur = null, token = 0, loaded = false, ix = null, searching = false, pickT = 0, offCat = null;
   const smartCache = {};
 
-  function renderRow(c) {
-    if (c.h) { const r = el('div', { class: 'vx-h' }); r.appendChild(el('b', { text: c.name })); if (c.count != null) r.appendChild(el('span', { text: nf(c.count) })); return r; }
-    const r = el('div', { class: 'lrow' + (same(cur, c) ? ' sel' : '') + (c.smart ? ' smart' : '') });
-    if (c.ic) r.insertAdjacentHTML('beforeend', icon(c.ic));
-    r.appendChild(el('span', { class: 'nm', text: c.name }));
-    const n = countOf(c); if (n != null) r.appendChild(el('span', { class: 'ct', text: nf(n) }));
-    return r;
-  }
   // Affiche : l'image n'est demandée qu'une fois la grille arrêtée (pas pendant un défilement rapide) ;
   // une image déjà vue s'affiche tout de suite (cache du navigateur du téléviseur).
   function renderCard(x) {
@@ -115,27 +100,23 @@ export function vodPane(ctx, kind) {
     }
     smartCache[id] = out; return out;
   }
-  function buildList() {
+  const SC = kind === 'movie'
+    ? [['@all', 'Tous les films', 'grid'], ['@resume', 'Reprendre', 'play'], ['@fav', 'Mes films favoris', 'star'], ['@new', 'Ajoutés récemment', 'plus'], ['@seen', 'Vus récemment', 'clock']]
+    : [['@all', 'Toutes les séries', 'grid'], ['@resume', 'Reprendre', 'play'], ['@fav', 'Mes séries favorites', 'star'], ['@new', 'Ajoutées récemment', 'plus'], ['@seen', 'Vues récemment', 'clock']];
+  function shortcuts() {
     Object.keys(smartCache).forEach((k) => delete smartCache[k]);
-    const S = [['@all', 'Tous les contenus', 'grid'], ['@fav', 'Favoris', 'star'], ['@new', 'Récemment ajoutés', 'plus'], ['@resume', 'Reprendre la lecture', 'play'], ['@seen', 'Récemment regardés', 'clock']];
-    const sm = S.map((s) => ({ id: s[0], name: s[1], ic: s[2], smart: true })).filter((c) => { const l = smart(c.id); return l && l.length; });
+    return SC.map((s) => ({ id: s[0], name: s[1], ic: s[2], smart: true })).filter((c) => { const l = smart(c.id); return l && l.length; });
+  }
+  function serverCats() {
     let cats = server;
     if (ix) {
       const known = {}; server.forEach((c) => { known[String(c.id)] = 1; });
       cats = server.filter((c) => ix.counts[String(c.id)]); // catégories vides masquées
       Object.keys(ix.counts).filter((k) => !known[k]).forEach((k) => cats.push({ id: k, name: k ? 'Catégorie ' + k : 'Sans catégorie' }));
     }
-    const q = fold(query.trim());
-    const match = (c) => !q || fold(c.name).indexOf(q) >= 0;
-    const smf = sm.filter(match), cf = cats.filter(match);
-    const rows = [];
-    if (smf.length) { rows.push({ h: 1, id: 'p', name: 'Pour vous' }); smf.forEach((c) => rows.push(c)); }
-    if (cf.length) rows.push({ h: 1, id: 's', name: q ? (cf.length > 1 ? cf.length + ' catégories trouvées' : '1 catégorie trouvée') : 'Catégories du serveur', count: q ? null : cf.length });
-    cf.forEach((c) => rows.push(c));
-    if (q && !rows.length) rows.push({ h: 1, id: 'none', name: 'Aucune catégorie trouvée' });
-    return { rows, all: sm.concat(cats) };
+    return cats;
   }
-  function redraw(keep) { lists = buildList(); list.setItems(lists.rows, keep); }
+  function redraw(keep) { menu.redraw(keep); }
 
   function drawHead() {
     const n = grid.items.length;
@@ -149,7 +130,7 @@ export function vodPane(ctx, kind) {
     if (zone === hintZone) return; hintZone = zone; clear(hintBar);
     const h = zone === 'grid' ? [['OK', cur && cur.id === '@resume' ? 'Reprendre' : 'Ouvrir la fiche'], ['CH ▲▼', 'Page'], ['back', 'Revenir à la catégorie']]
       : zone === 'kbd' ? [['OK', 'Saisir'], ['◀', 'Catégories trouvées'], ['back', 'Fermer la recherche']]
-        : [['▲▼', 'Catégories'], ['OK ▶', 'Ouvrir la grille'], simple ? ['back', 'Retour'] : ['◀ / ', 'Menu']];
+        : [['▲▼', 'Catégories'], ['OK ▶', 'Ouvrir la grille'], ['OK long', 'Épingler'], simple ? ['back', 'Retour'] : ['◀ / ', 'Menu']];
     const hb = hints(h); if (!simple && zone === 'cats') { const k = hb.lastChild.firstChild; k.innerHTML = '◀ / ' + icon('back'); }
     hintBar.appendChild(hb);
   }
@@ -177,40 +158,14 @@ export function vodPane(ctx, kind) {
     if (!items.length) state.appendChild(emptyState('Cette catégorie est vide.'));
     savePos();
   }
-  function openCat(c) { if (searching) closeSearch(true); pick(c).then(() => { if (grid.items.length) grid.enter(); else toCats(); }); }
+  function openCat(c) { pick(c).then(() => { if (grid.items.length) grid.enter(); else toCats(); }); }
   function openItem(x) {
     savePos();
     if (x.__resume) { openResume(x.__resume); return; }
     app.go('detail', { src: app.source, item: x, kind, cat: cur && cur.name });
   }
-  function toCats() {
-    const i = cur ? list.items.findIndex((c) => !c.h && same(c, cur)) : -1;
-    if (i >= 0) list.select(i, true); else if (!list.enter()) nav.focus(qbox);
-  }
+  function toCats() { menu.toSel(cur, true); }
   function savePos() { if (!cur) return; const x = grid.items[grid.sel]; prefs.set(posKey, { cat: cur.id, smart: !!cur.smart, item: x ? x.id : null }); }
-
-  // Recherche de catégories : la colonne se filtre à chaque lettre ; clavier latin, arabe et chiffres.
-  function drawKbd() {
-    clear(kbd);
-    const key = (label, fn, cls, html) => { const k = el('div', { class: 'key f noscale' + (cls ? ' ' + cls : '') }); if (html) k.innerHTML = html; else k.textContent = label; k.__ok = fn; kbd.appendChild(k); return k; };
-    (layout === 'ar' ? AR : layout === 'dig' ? DIG : LAT).forEach((c) => key(c, () => setQuery(query + c), layout === 'ar' ? 'ar' : ''));
-    key('Espace', () => setQuery(query + ' '), 'w2');
-    key('Effacer', () => setQuery(query.slice(0, -1)), 'w2');
-    key(layout === 'ar' ? 'ABC' : 'ع', () => { layout = layout === 'ar' ? 'lat' : 'ar'; drawKbd(); nav.focus(kbd.firstChild); }, 'w1 ar');
-    key(layout === 'dig' ? 'ABC' : '123', () => { layout = layout === 'dig' ? 'lat' : 'dig'; drawKbd(); nav.focus(kbd.firstChild); }, 'w1');
-    key('', () => { input.value = query; input.focus(); }, 'w2', icon('msg') + '<span>Clavier TV</span>');
-    key('Fermer', () => closeSearch(), 'w2');
-  }
-  function setQuery(q) { query = q; qtxt.textContent = q || 'Rechercher une catégorie'; qbox.classList.toggle('has', !!q); redraw(false); }
-  input.addEventListener('input', () => setQuery(input.value));
-  input.__done = () => { setQuery(input.value); nav.focus(kbd.firstChild); };
-  function openSearch() { layout = 'lat'; searching = true; root.classList.add('searching'); kbd.style.display = ''; drawKbd(); nav.focus(kbd.firstChild); }
-  function closeSearch(silent) {
-    searching = false; root.classList.remove('searching'); kbd.style.display = 'none';
-    query = ''; qtxt.textContent = 'Rechercher une catégorie'; qbox.classList.remove('has'); redraw(false);
-    if (!silent) toCats();
-  }
-  qbox.__ok = () => (searching ? nav.focus(kbd.firstChild) : openSearch());
 
   async function load() {
     if (loaded) return true;
@@ -227,12 +182,13 @@ export function vodPane(ctx, kind) {
     offCat = cat.on((ev) => { if (ev.type === 'vod-index' && ev.kind === kind) { ix = cat.idx[kind]; refreshKeep(); } });
     redraw(false);
     const pos = prefs.get(posKey, null);
+    const lists = { all: menu.all() };
     let start = pos && lists.all.find((c) => c.id === pos.cat && !!c.smart === !!pos.smart);
     if (!start) start = lists.all.find((c) => !c.smart) || lists.all[0];
     if (start) {
       await pick(start);
       if (pos && pos.item != null && same(start, { id: pos.cat, smart: pos.smart })) { const i = grid.items.findIndex((x) => x.id === pos.item); if (i >= 0) grid.select(i, false); }
-      const li = list.items.indexOf(start); if (li >= 0) list.select(li, false);
+      menu.toSel(start, false);
     }
     return true;
   }
@@ -241,7 +197,7 @@ export function vodPane(ctx, kind) {
     if (searching) return;
     const inList = nav.cur && list.el.contains(nav.cur);
     redraw(true);
-    if (cur) { const again = lists.all.find((c) => same(c, cur)); if (again) pick(again, true); }
+    if (cur) { const again = menu.all().find((c) => same(c, cur)); if (again) pick(again, true); }
     if (inList) list.focusSel();
     drawHead();
   }
@@ -254,7 +210,7 @@ export function vodPane(ctx, kind) {
       const ok = await load(); if (!ok) { nav.enterZone(root); return; }
       if (how === true && !searching) { // retour d'une fiche ou du lecteur : Favoris, Reprendre et Récemment regardés à jour
         const inList = nav.cur && list.el.contains(nav.cur); redraw(true);
-        if (cur && cur.smart) { const again = lists.all.find((c) => same(c, cur)); if (again) pick(again, true); }
+        if (cur && cur.smart) { const again = menu.all().find((c) => same(c, cur)); if (again) pick(again, true); }
         if (inList) list.focusSel();
       }
       if (how === 'menu') return;
@@ -265,29 +221,21 @@ export function vodPane(ctx, kind) {
     destroy() { savePos(); if (clk.__stop) clk.__stop(); if (offCat) offCat(); const i = nav.hooks.indexOf(hook); if (i >= 0) nav.hooks.splice(i, 1); },
     key(a, k) {
       const c0 = nav.cur;
-      const inGrid = c0 && grid.el.contains(c0), inList = c0 && list.el.contains(c0), inKbd = c0 && kbd.contains(c0), inQ = c0 === qbox;
-      if (a === 'CH_UP' || a === 'CH_DOWN') { if (inGrid) grid.page(a === 'CH_UP' ? -1 : 1); else if (inList) list.page(a === 'CH_UP' ? -1 : 1); return true; }
-      if (inKbd) {
-        if (a === 'BACK') { closeSearch(); return true; }
-        if (a === 'DIGIT') { setQuery(query + k.digit); return true; }
-        if (a === 'LEFT' && !nav.move('LEFT')) { if (!list.enter()) nav.focus(qbox); return true; }
-        return a === 'LEFT';
-      }
+      const inGrid = c0 && grid.el.contains(c0), inList = c0 && list.el.contains(c0), inQ = c0 === qbox;
+      if (a === 'CH_UP' || a === 'CH_DOWN') { if (inGrid) { grid.page(a === 'CH_UP' ? -1 : 1); return true; } }
+      if (menu.key(a, k)) return true;
+      if (c0 && kbd.contains(c0)) return false;
       if (inGrid) {
         if (a === 'BACK' || (a === 'LEFT' && grid.sel % G.cols === 0)) { savePos(); toCats(); return true; }
         return false;
       }
       if (inList || inQ) {
         if (a === 'RIGHT') {
-          if (searching) { if (inList) openCat(list.items[list.sel]); else nav.focus(kbd.firstChild); return true; }
+          if (searching) { if (inList) { const c = list.items[list.sel]; if (c && !c.h && !c.info && !c.act) { menu.closeSearch(true); openCat(c); } } else nav.focus(kbd.firstChild); return true; }
           const c = inList ? list.items[list.sel] : cur;
-          if (c && !c.h) { if (!same(c, cur)) pick(c).then(() => grid.enter()); else if (grid.items.length) grid.enter(); }
+          if (c && !c.h && !c.info && !c.act) { if (!same(c, cur)) pick(c).then(() => grid.enter()); else if (grid.items.length) grid.enter(); }
           return true;
         }
-        if (a === 'UP' && inList && !list.move('UP')) { nav.focus(qbox); return true; }
-        if (a === 'UP' && inQ) return true;
-        if (a === 'DOWN' && inQ) { if (!list.enter()) return true; return true; }
-        if (a === 'BACK' && searching) { closeSearch(); return true; }
         if (a === 'LEFT' || a === 'BACK') { if (!(simple && a === 'LEFT')) ctx.toMenu(); return true; }
       }
       return false;

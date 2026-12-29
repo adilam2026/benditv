@@ -12,6 +12,7 @@ import { APP_VERSION } from '../core/config.js';
 // Cœur de l'interface : scène 960×540 agrandie à l'écran, pile d'écrans avec retour du focus,
 // répartition des touches de la télécommande, fenêtres de dialogue et messages courts.
 
+const LONG_MS = 650; // appui long sur OK (épingler)
 const screens = {};
 export function registerScreen(name, factory) { screens[name] = factory; }
 
@@ -30,6 +31,8 @@ export const app = {
     player.on('opening', () => this.host.classList.add('on'));
     player.on('stopped', () => this.host.classList.remove('on'));
     document.addEventListener('keydown', (e) => this.onKey(e), true);
+    document.addEventListener('keyup', (e) => this.onKeyUp(e), true);
+    window.addEventListener('blur', () => this.cancelPress());
     bindPointer();
     // Coupure réseau : un message reste affiché tant que la connexion n'est pas revenue.
     window.addEventListener('offline', () => this.toast('Connexion Internet perdue. La lecture reprendra dès son retour.', 36e5));
@@ -104,6 +107,18 @@ export const app = {
     }
     e.preventDefault(); e.stopPropagation();
     const m = this.modals[this.modals.length - 1];
+    // Appui long sur OK (épingler un bouquet) : seulement sur les éléments qui le proposent (__long).
+    // OK bref : action habituelle au relâchement. Appui maintenu LONG_MS : action longue, une seule fois.
+    if (k.action === 'OK' && !m) {
+      const p = this.press;
+      if (p) { if (perfNow() - p.t0 < 2500) return; this.cancelPress(); } // répétition automatique pendant l'appui
+      const c = nav.cur;
+      if (c && c.__long && document.body.contains(c)) {
+        const np = this.press = { node: c, t0: perfNow(), done: false };
+        np.timer = setTimeout(() => { if (this.press === np && !np.done) { np.done = true; try { c.__long(c); } catch (er) { /* sans effet */ } } }, LONG_MS);
+        return;
+      }
+    }
     let handled = false;
     if (m) handled = m.key ? m.key(k.action, k) : false;
     else { const s = this.top(); if (s && s.key) handled = s.key(k.action, k); }
@@ -116,6 +131,16 @@ export const app = {
     // Mesure jusqu'à l'image suivante : la touche est « ressentie » quand l'écran a changé.
     requestAnimationFrame(() => { const kk = this.perf.keys; kk.push(perfNow() - t0); if (kk.length > 200) kk.shift(); });
   },
+
+  onKeyUp(e) {
+    const p = this.press; if (!p) return;
+    const k = keyAction(e); if (!k || k.action !== 'OK') return;
+    e.preventDefault(); this.cancelPress();
+    if (p.done || !document.body.contains(p.node)) return;
+    const s = this.top(); if (s && s.key && s.key('OK', k)) return;
+    if (nav.cur === p.node) nav.ok();
+  },
+  cancelPress() { const p = this.press; if (p) { clearTimeout(p.timer); this.press = null; } },
 
   // Fenêtres --------------------------------------------------------------------------------
   /** Ouvre une fenêtre modale. build(box, close) remplit la boîte. Renvoie { close }. */
@@ -243,13 +268,18 @@ function bindPointer() {
     const layer = nav.rootEl(); if (layer && !layer.contains(t)) return;
     nav.focus(t, { noScroll: true });
   });
+  let down = null;
+  document.addEventListener('mousedown', (e) => { const t = e.target && e.target.closest ? e.target.closest('.f') : null; down = t && t.__long ? { t, at: perfNow() } : null; }, true);
   document.addEventListener('click', (e) => {
     if (e.isTrusted === false) return;
+    const d = down; down = null;
     const t = e.target && e.target.closest ? e.target.closest('.f') : null;
     if (!t) return;
     const layer = nav.rootEl(); if (layer && !layer.contains(t)) return;
     if (t.tagName === 'INPUT') { t.focus(); return; }
-    e.preventDefault(); nav.focus(t, { noScroll: true }); if (t.__ok) t.__ok(t);
+    e.preventDefault(); nav.focus(t, { noScroll: true });
+    if (d && d.t === t && t.__long && perfNow() - d.at >= LONG_MS) { t.__long(t); return; } // appui long de la Magic Remote
+    if (t.__ok) t.__ok(t);
   }, true);
   void pointer; void PLATFORM;
 }
